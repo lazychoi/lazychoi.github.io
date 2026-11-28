@@ -6,38 +6,57 @@ import json
 import urllib.request
 import urllib.error
 
-# Table configurations: (supabase_table_name, local_json_filename)
+# Table configurations: (supabase_table_name, local_json_filename, project_source)
 TABLES_TO_BACKUP = [
-    ('terms', 'backup-terms.json'),
-    ('history_timeline', 'backup-history.json'),
-    ('genealogy_nodes', 'backup-genealogy_nodes.json'),
-    ('genealogy_datasets', 'backup-genealogy_datasets.json'),
-    ('hanja_dict', 'backup-hanja_dict.json'),
-    ('reading_books', 'backup-reading_books.json'),
-    ('reading_recommendations', 'backup-reading_recommendations.json')
+    ('terms', 'backup-terms.json', 'main'),
+    ('history_timeline', 'backup-history.json', 'main'),
+    ('genealogy_nodes', 'backup-genealogy_nodes.json', 'main'),
+    ('genealogy_datasets', 'backup-genealogy_datasets.json', 'main'),
+    ('hanja_dict', 'backup-hanja_dict.json', 'main'),
+    ('reading_books', 'backup-reading_books.json', 'main'),
+    ('reading_recommendations', 'backup-reading_recommendations.json', 'main'),
+    ('meal_restaurants', 'backup-meal_restaurants.json', 'meals'),
+    ('meal_menus', 'backup-meal_menus.json', 'meals'),
+    ('meal_entries', 'backup-meal_entries.json', 'meals')
 ]
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+def extract_credentials_from_js(js_rel_path, url_var_pattern, key_var_pattern):
+    """Extracts Supabase URL and Key from a frontend JS file."""
+    js_path = os.path.join(BASE_DIR, js_rel_path)
+    if not os.path.exists(js_path):
+        return None, None
+    try:
+        with open(js_path, 'r', encoding='utf-8') as f:
+            content = f.read()
+            url_match = re.search(rf"const\s+{url_var_pattern}\s*=\s*['\"]([^'\"]+)['\"]", content)
+            key_match = re.search(rf"const\s+{key_var_pattern}\s*=\s*['\"]([^'\"]+)['\"]", content)
+            if url_match and key_match:
+                return url_match.group(1), key_match.group(1)
+    except Exception as e:
+        print(f"[-] Warning: Failed to parse {js_rel_path}: {e}")
+    return None, None
+
 def get_supabase_credentials():
     """Extracts Supabase credentials dynamically from js/farm.js."""
-    farm_js_path = os.path.join(BASE_DIR, 'js', 'farm.js')
-    
-    if os.path.exists(farm_js_path):
-        try:
-            with open(farm_js_path, 'r', encoding='utf-8') as f:
-                content = f.read()
-                # Find supabaseUrl and supabaseKey matching double or single quotes
-                url_match = re.search(r"const\s+supabaseUrl\s*=\s*['\"]([^'\"]+)['\"]", content)
-                key_match = re.search(r"const\s+supabaseKey\s*=\s*['\"]([^'\"]+)['\"]", content)
-                if url_match and key_match:
-                    return url_match.group(1), key_match.group(1)
-        except Exception as e:
-            print(f"[-] Warning: Failed to parse farm.js: {e}")
-            
+    url, key = extract_credentials_from_js(os.path.join('js', 'farm.js'), 'supabaseUrl', 'supabaseKey')
+    if url and key:
+        return url, key
+
     # Fallback to environment variables
     url = os.environ.get('SUPABASE_URL')
     key = os.environ.get('SUPABASE_KEY')
+    return url, key
+
+def get_meals_supabase_credentials():
+    """Extracts HRM Supabase credentials dynamically from js/meals.js."""
+    url, key = extract_credentials_from_js(os.path.join('js', 'meals.js'), 'SUPABASE_URL', 'SUPABASE_KEY')
+    if url and key:
+        return url, key
+
+    url = os.environ.get('MEALS_SUPABASE_URL')
+    key = os.environ.get('MEALS_SUPABASE_KEY')
     return url, key
 
 def fetch_table_data(supabase_url, supabase_key, table_name):
@@ -98,27 +117,39 @@ def backup_to_json(data, filename):
     print(f"[+] Saved JSON backup to: {backup_file_path}")
 
 def main():
-    url, key = get_supabase_credentials()
-    
-    if not url or not key:
-        print("[-] Error: Supabase URL and Key could not be found.")
+    main_url, main_key = get_supabase_credentials()
+    meals_url, meals_key = get_meals_supabase_credentials()
+
+    if not main_url or not main_key:
+        print("[-] Error: Main Supabase URL and Key could not be found.")
         print("    Please run this script from the workspace directory containing 'farm.js',")
         print("    or set the SUPABASE_URL and SUPABASE_KEY environment variables.")
         sys.exit(1)
-        
-    print(f"[+] Using Supabase URL: {url}")
-    
-    for table_name, filename in TABLES_TO_BACKUP:
+
+    print(f"[+] Using Main Supabase URL: {main_url}")
+    if meals_url and meals_key:
+        print(f"[+] Using Meals (hrm) Supabase URL: {meals_url}")
+    else:
+        print("[-] Warning: Meals Supabase credentials not found; skipping meal_* tables.")
+
+    for table_name, filename, source in TABLES_TO_BACKUP:
+        if source == 'meals':
+            if not meals_url or not meals_key:
+                continue
+            target_url, target_key = meals_url, meals_key
+        else:
+            target_url, target_key = main_url, main_key
+
         # 1. Fetch data
-        data = fetch_table_data(url, key, table_name)
-        
+        data = fetch_table_data(target_url, target_key, table_name)
+
         if not data:
             print(f"[-] Warning: No data fetched for '{table_name}'. Backup aborted.")
             continue
-            
+
         # 2. Backup to JSON
         backup_to_json(data, filename)
-    
+
     print("[+] All done!")
 
 if __name__ == "__main__":

@@ -54,25 +54,35 @@ window.addEventListener('DOMContentLoaded', () => {
     loadAllEvents();
 
     // 1. Supabase 인증 리스너 등록
+    let timelineAuthSyncSeq = 0;
     supabaseClient.auth.onAuthStateChange((event, session) => {
         const user = session?.user;
-        isLoggedIn = !!user;
+        const seq = ++timelineAuthSyncSeq;
 
-        if (user) {
-            const adminNick = user.email.split('@')[0];
-            authStatusText.innerHTML = `🟢 ${adminNick}`;
-            btnLogin.style.display = 'none';
-            btnLogout.style.display = 'inline-flex';
-            btnShowAddModal.style.display = 'inline-flex';
-        } else {
-            authStatusText.innerHTML = '';
-            btnLogin.style.display = 'inline-flex';
-            btnLogout.style.display = 'none';
-            btnShowAddModal.style.display = 'none';
-        }
+        setTimeout(async () => {
+            const roleInfo = user && window.AppAuthRole
+                ? await window.AppAuthRole.fetchUserRole(supabaseClient, user)
+                : { isAdmin: !!user };
+            if (seq !== timelineAuthSyncSeq) return;
 
-        // 로그인 상태가 변경되면 수정/삭제 버튼이 렌더링되거나 사라져야 하므로 타임라인 재렌더링
-        renderTimeline();
+            isLoggedIn = !!user && roleInfo.isAdmin;
+
+            if (user) {
+                const adminNick = user.email ? user.email.split('@')[0] : 'user';
+                authStatusText.textContent = `🟢 ${adminNick}`;
+                btnLogin.style.display = 'none';
+                btnLogout.style.display = 'inline-flex';
+                btnShowAddModal.style.display = isLoggedIn ? 'inline-flex' : 'none';
+            } else {
+                authStatusText.textContent = '';
+                btnLogin.style.display = 'inline-flex';
+                btnLogout.style.display = 'none';
+                btnShowAddModal.style.display = 'none';
+            }
+
+            // 로그인/권한 상태가 변경되면 수정/삭제 버튼이 렌더링되거나 사라져야 하므로 타임라인 재렌더링
+            renderTimeline();
+        }, 0);
     });
 
     // 2. 실시간 검색 이벤트 등록 (input 이벤트)

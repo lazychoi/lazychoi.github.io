@@ -56,6 +56,8 @@ let currentSortAsc = true;
 let selectedBookIds = new Set();
 let activeDetailBookId = null;
 let isLoggedIn = false;
+let hasAuthSession = false;
+let authSyncSeq = 0;
 let currentUserEmail = '';
 let hasSyncedAuthState = false;
 let hasRestoredInterruptedDraftModal = false;
@@ -578,17 +580,21 @@ function updateAuthUI() {
   const booksHeaderTop = document.getElementById('booksHeaderTop');
   const btnEmptyAddBook = document.getElementById('btnEmptyAddBook');
 
-  if (isLoggedIn) {
-    const adminNick = currentUserEmail ? currentUserEmail.split('@')[0] : 'admin';
-    if (authStatusText) authStatusText.innerHTML = `🟢 ${escapeHtml(adminNick)}`;
+  if (hasAuthSession) {
+    const adminNick = currentUserEmail ? currentUserEmail.split('@')[0] : 'user';
+    if (authStatusText) authStatusText.textContent = `🟢 ${adminNick}`;
     if (btnLogin) btnLogin.style.display = 'none';
     if (btnLogout) btnLogout.style.display = 'inline-flex';
+  } else {
+    if (authStatusText) authStatusText.textContent = '';
+    if (btnLogin) btnLogin.style.display = 'inline-flex';
+    if (btnLogout) btnLogout.style.display = 'none';
+  }
+
+  if (isLoggedIn) {
     if (booksHeaderTop) booksHeaderTop.style.display = 'flex';
     if (btnEmptyAddBook) btnEmptyAddBook.style.display = 'inline-flex';
   } else {
-    if (authStatusText) authStatusText.innerHTML = '';
-    if (btnLogin) btnLogin.style.display = 'inline-flex';
-    if (btnLogout) btnLogout.style.display = 'none';
     if (booksHeaderTop) booksHeaderTop.style.display = 'none';
     if (btnEmptyAddBook) btnEmptyAddBook.style.display = 'none';
 
@@ -622,23 +628,38 @@ function bindAuthEvents() {
   if (supabaseClient) {
     supabaseClient.auth.onAuthStateChange((event, session) => {
       const user = session?.user;
-      const nextLoggedIn = !!user;
-      const nextEmail = user?.email || '';
-      const authChanged = !hasSyncedAuthState || nextLoggedIn !== isLoggedIn || nextEmail !== currentUserEmail;
+      const seq = ++authSyncSeq;
 
-      hasSyncedAuthState = true;
-      isLoggedIn = nextLoggedIn;
-      currentUserEmail = nextEmail;
+      setTimeout(async () => {
+        const roleInfo = user && window.AppAuthRole
+          ? await window.AppAuthRole.fetchUserRole(supabaseClient, user)
+          : { isAdmin: !!user };
+        if (seq !== authSyncSeq) return;
 
-      if (authChanged) {
-        updateAuthUI();
+        const nextSession = !!user;
+        const nextLoggedIn = !!user && roleInfo.isAdmin;
+        const nextEmail = user?.email || '';
+        const authChanged =
+          !hasSyncedAuthState ||
+          nextSession !== hasAuthSession ||
+          nextLoggedIn !== isLoggedIn ||
+          nextEmail !== currentUserEmail;
 
-        if (user) {
-          seedBackupBooksToSupabaseIfEmpty();
-          seedRecommendedToSupabaseIfEmpty();
-          maybeRestoreInterruptedQuoteModal();
+        hasSyncedAuthState = true;
+        hasAuthSession = nextSession;
+        isLoggedIn = nextLoggedIn;
+        currentUserEmail = nextEmail;
+
+        if (authChanged) {
+          updateAuthUI();
+
+          if (isLoggedIn) {
+            seedBackupBooksToSupabaseIfEmpty();
+            seedRecommendedToSupabaseIfEmpty();
+            maybeRestoreInterruptedQuoteModal();
+          }
         }
-      }
+      }, 0);
     });
   }
 

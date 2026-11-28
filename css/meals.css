@@ -1,0 +1,1532 @@
+/* ══════════════════════════════════════════════════════
+   meals.css — 모바일 우선(Mobile-First) 식비 계산 앱 스타일시트
+   - index.html / nav.js 와 완전히 분리된 독립 스타일
+   ══════════════════════════════════════════════════════ */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
+
+:root {
+  --bg-page: #f1f5f9;
+  --bg-gradient: linear-gradient(160deg, #f8fafc 0%, #e2e8f0 100%);
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --border: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --green: #059669;
+  --green-soft: rgba(5, 150, 105, 0.12);
+  --amber: #d97706;
+  --amber-soft: rgba(217, 119, 6, 0.12);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.1);
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --target-size: 40px;
+  --topbar-height: 58px;
+  --bottom-nav-height: 62px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-padding-top: calc(var(--topbar-height) + 12px + env(safe-area-inset-top, 0px));
+  scroll-padding-bottom: calc(var(--bottom-nav-height) + 16px + env(safe-area-inset-bottom, 0px));
+}
+
+body {
+  font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg-gradient);
+  background-attachment: fixed;
+  color: var(--text-main);
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+  padding-bottom: calc(var(--bottom-nav-height) + 24px + env(safe-area-inset-bottom, 0px));
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+p, li {
+  text-wrap: pretty;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:where(button, select, textarea, input:not([type="checkbox"], [type="radio"])) {
+  min-block-size: var(--target-size);
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── Top Bar ── */
+.meals-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.meals-topbar-inner {
+  max-width: 920px;
+  margin: 0 auto;
+  min-block-size: var(--topbar-height);
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.meals-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.meals-brand-icon {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.meals-brand-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.meals-brand-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.role-badge.role-admin {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(37, 99, 235, 0.25);
+}
+
+.role-badge.role-editor {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: rgba(5, 150, 105, 0.25);
+}
+
+.role-badge.role-guest {
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--text-muted);
+}
+
+.role-badge.role-pending {
+  background: var(--amber-soft);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.3);
+}
+
+.meals-auth-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.user-email-label {
+  display: none;
+  font-size: 12px;
+  color: var(--text-muted);
+  max-inline-size: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Tab Navigation (Mobile: Bottom Bar, Desktop: Top Bar) ── */
+.meals-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid var(--border);
+  padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.meals-tablist {
+  max-width: 920px;
+  margin: 0 auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+}
+
+.meals-tab {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-block-size: var(--bottom-nav-height);
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  transition: color 0.15s ease;
+}
+
+.meals-tab .tab-icon {
+  font-size: 19px;
+  line-height: 1.1;
+}
+
+.meals-tab[aria-selected="true"] {
+  color: var(--accent);
+}
+
+/* 선택 인디케이터: 색상 외에 도형(border-block)을 함께 사용하여 접근성(WCAG 1.4.1) 준수 */
+.meals-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 18%;
+  border-block-start: 3px solid var(--accent);
+  border-radius: 0 0 3px 3px;
+}
+
+/* ── Main Content ── */
+.meals-main {
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 14px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.meals-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.meals-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.card-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.wrap-header {
+  flex-wrap: wrap;
+}
+
+.card-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-subtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ── Buttons ── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 15px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn-secondary {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--text-main);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--text-main);
+}
+
+.btn-danger {
+  background: var(--danger-soft);
+  border-color: rgba(220, 38, 38, 0.3);
+  color: var(--danger);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.18);
+}
+
+.btn-sm {
+  min-block-size: 36px;
+  padding: 6px 11px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+.btn-lg {
+  min-block-size: 48px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.btn-icon {
+  min-inline-size: var(--target-size);
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.btn-link-sm {
+  min-block-size: 28px;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ── Forms ── */
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.label-with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.field-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.field-hint code {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 4px;
+  font-size: 11.5px;
+}
+
+.signup-notice {
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: #1e40af;
+  line-height: 1.45;
+}
+
+.form-control,
+.date-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-main);
+  font-size: 16px; /* iOS Safari 자동 확대 방지 */
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-control:focus,
+.date-input:focus,
+.qty-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  background: #ffffff;
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.entry-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ── Alert / Readonly Notice ── */
+.meals-alert {
+  border-radius: var(--radius-card);
+  padding: 12px 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.meals-alert-warning {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.readonly-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+  background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+  border-color: rgba(37, 99, 235, 0.2);
+}
+
+.readonly-notice p {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+/* ── Date Nav & Daily KPI ── */
+.date-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.date-input-wrap {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-input-wrap .date-input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.weekday-pill {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+}
+
+.daily-kpi-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.daily-kpi-item {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.daily-kpi-total {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  border-color: rgba(37, 99, 235, 0.25);
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+}
+
+.kpi-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.kpi-value {
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.daily-kpi-total .kpi-label {
+  font-size: 13.5px;
+  color: #1e40af;
+}
+
+.daily-kpi-total .kpi-value {
+  font-size: 1.3rem;
+  color: #1d4ed8;
+}
+
+/* ── Segment Toggle & Chips ── */
+.segment-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.segment-btn {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 8px 10px;
+  transition: all 0.15s ease;
+}
+
+.segment-btn.active {
+  background: #ffffff;
+  color: var(--accent);
+  border-color: rgba(37, 99, 235, 0.28);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+/* ── Quantity Stepper ── */
+.qty-control-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qty-stepper {
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
+  gap: 8px;
+  align-items: center;
+}
+
+.stepper-btn {
+  min-block-size: 46px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-main);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.stepper-btn:active {
+  background: #e2e8f0;
+}
+
+.qty-input {
+  min-block-size: 46px;
+  text-align: center;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.qty-quick-chips,
+.preset-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-btn {
+  min-block-size: 36px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chip-btn.active {
+  background: var(--accent-soft);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: var(--accent);
+}
+
+/* ── Live Calculation Bar ── */
+.calc-submit-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.calc-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+}
+
+.calc-formula {
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.calc-total {
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+/* ── Daily Entries List ── */
+.entry-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.entry-item {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.entry-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.entry-item-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.entry-item-headline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.meal-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.meal-type-badge.lunch {
+  background: var(--amber-soft);
+  color: #b45309;
+}
+
+.meal-type-badge.dinner {
+  background: rgba(79, 70, 229, 0.12);
+  color: #4338ca;
+}
+
+.entry-restaurant-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.entry-menu-detail {
+  font-size: 14px;
+  color: var(--text-main);
+}
+
+.entry-memo-text {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.entry-item-amount {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.entry-item-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.empty-inline {
+  text-align: center;
+  padding: 24px 12px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+/* ── Summary Panel ── */
+.summary-filter-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.range-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.month-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.month-input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.date-range-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.summary-kpi-card {
+  background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+  border-color: rgba(37, 99, 235, 0.22);
+}
+
+.summary-period-badge {
+  display: inline-block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(37, 99, 235, 0.1);
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.summary-kpi-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.summary-kpi-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(37, 99, 235, 0.15);
+}
+
+.summary-grand-total {
+  font-size: 1.6rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #1d4ed8;
+}
+
+.summary-kpi-subgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.summary-kpi-mini {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.summary-kpi-mini strong {
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ── Responsive Data Tables (modern-web-guidance: responsive-table) ── */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.meals-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+
+.meals-table th,
+.meals-table td {
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.meals-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.meals-table thead th {
+  background: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.meals-table tbody th {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.meals-table .num-col {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meals-table .total-cell {
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.meals-table tfoot td,
+.meals-table tfoot th {
+  background: #f1f5f9;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  border-top: 2px solid var(--border-strong);
+}
+
+.settlement-row {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.settlement-row:hover {
+  background: rgba(37, 99, 235, 0.04);
+}
+
+.settlement-row.selected-filter {
+  background: rgba(37, 99, 235, 0.09);
+}
+
+.restaurant-note-sub {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.day-subtotal-row td {
+  background: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* Narrow container (< 600px) stacked card layout with injected column labels */
+@container (width < 600px) {
+  .meals-table,
+  .meals-table thead,
+  .meals-table tbody,
+  .meals-table tfoot,
+  .meals-table tr,
+  .meals-table th,
+  .meals-table td {
+    display: block;
+  }
+
+  .meals-table thead {
+    display: none;
+  }
+
+  .meals-table tbody tr,
+  .meals-table tfoot tr {
+    margin-block-end: 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--surface-subtle);
+  }
+
+  .meals-table tbody tr.selected-filter {
+    border-color: var(--accent);
+    background: #eff6ff;
+  }
+
+  .meals-table tbody tr.day-subtotal-row {
+    background: #eef2ff;
+    border-color: rgba(37, 99, 235, 0.2);
+  }
+
+  .meals-table tbody tr.day-subtotal-row td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+  }
+
+  .meals-table tbody tr.day-subtotal-row td.empty-mobile-cell {
+    display: none;
+  }
+
+  .meals-table tbody th {
+    background: #eef2f7;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 14.5px;
+  }
+
+  .meals-table tfoot th {
+    background: #dbeafe;
+    color: #1e40af;
+    padding: 9px 12px;
+  }
+
+  .meals-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.05);
+    text-align: right;
+  }
+
+  .meals-table td:last-child {
+    border-bottom: none;
+  }
+
+  .meals-table td::before {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .settlement-table {
+    --label-2: "중식";
+    --label-3: "석식";
+    --label-4: "건수·인분";
+    --label-5: "지급할 금액";
+  }
+
+  .settlement-table td:nth-child(2)::before { content: var(--label-2); }
+  .settlement-table td:nth-child(3)::before { content: var(--label-3); }
+  .settlement-table td:nth-child(4)::before { content: var(--label-4); }
+  .settlement-table td:nth-child(5)::before { content: var(--label-5); }
+
+  .entries-table {
+    --label-2: "구분";
+    --label-3: "식당";
+    --label-4: "메뉴";
+    --label-5: "단가";
+    --label-6: "인분";
+    --label-7: "금액";
+    --label-8: "메모";
+    --label-9: "관리";
+  }
+
+  .entries-table td:nth-child(2)::before { content: var(--label-2); }
+  .entries-table td:nth-child(3)::before { content: var(--label-3); }
+  .entries-table td:nth-child(4)::before { content: var(--label-4); }
+  .entries-table td:nth-child(5)::before { content: var(--label-5); }
+  .entries-table td:nth-child(6)::before { content: var(--label-6); }
+  .entries-table td:nth-child(7)::before { content: var(--label-7); }
+  .entries-table td:nth-child(8)::before { content: var(--label-8); }
+  .entries-table td:nth-child(9)::before { content: var(--label-9); }
+
+  .entries-table td[data-empty="true"] {
+    display: none;
+  }
+}
+
+/* ── Restaurants & Menus Management ── */
+.restaurants-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.restaurant-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.restaurant-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.restaurant-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.restaurant-card-title h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.status-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--text-muted);
+}
+
+.restaurant-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.menu-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.menu-row-name {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.menu-row-price {
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.menu-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* ── Account Management (Admin) ── */
+.guide-steps {
+  margin-top: 10px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-main);
+}
+
+.guide-steps code {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 5px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-row {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.account-email {
+  font-size: 14.5px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.account-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.account-controls input {
+  flex: 1;
+  min-inline-size: 140px;
+}
+
+/* ── Modal Dialogs (modern-web-guidance: light-dismiss-a-dialog + prevent-page-scroll-under-modal-dialog) ── */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.meals-dialog {
+  width: min(94vw, 460px);
+  max-block-size: min(90dvh, 720px);
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: #ffffff;
+  color: var(--text-main);
+  padding: 20px;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.22);
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.dialog-header h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.dialog-close-btn {
+  min-inline-size: 36px;
+  min-block-size: 36px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--target-size);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.checkbox-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.inline-calc {
+  margin-top: 2px;
+}
+
+/* ── Toast ── */
+.meals-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--bottom-nav-height) + 14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 90;
+  background: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  max-inline-size: calc(100vw - 32px);
+  text-align: center;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24);
+}
+
+/* ── Desktop & Tablet Enhancements (>= 768px) ── */
+@media (min-width: 768px) {
+  body {
+    padding-bottom: 40px;
+  }
+
+  .user-email-label {
+    display: inline-block;
+  }
+
+  .meals-tabbar {
+    position: sticky;
+    top: var(--topbar-height);
+    bottom: auto;
+    border-top: none;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0;
+  }
+
+  .meals-tab {
+    flex: 0 1 auto;
+    flex-direction: row;
+    gap: 7px;
+    min-block-size: 46px;
+    padding: 8px 18px;
+    font-size: 14px;
+  }
+
+  .meals-tab .tab-icon {
+    font-size: 16px;
+  }
+
+  .meals-tab[aria-selected="true"]::after {
+    inset-block-start: auto;
+    inset-block-end: 0;
+    inset-inline: 10%;
+    border-block-start: none;
+    border-block-end: 3px solid var(--accent);
+    border-radius: 3px 3px 0 0;
+  }
+
+  .meals-main {
+    padding: 20px 20px 40px;
+    gap: 18px;
+  }
+
+  .meals-card {
+    padding: 20px 22px;
+  }
+
+  .form-row-2 {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .daily-kpi-grid {
+    grid-template-columns: 1fr 1fr 1.2fr;
+  }
+
+  .daily-kpi-total {
+    grid-column: auto;
+  }
+
+  .qty-control-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .qty-stepper {
+    width: 220px;
+    flex-shrink: 0;
+  }
+
+  .calc-submit-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .calc-preview {
+    flex: 1;
+  }
+
+  .calc-submit-bar .btn-block {
+    width: auto;
+    min-inline-size: 180px;
+  }
+
+  .summary-kpi-subgrid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .meals-toast {
+    bottom: 24px;
+  }
+}
+
+/* ── Print Stylesheet (월간 / 기간 정산서 인쇄용) ── */
+.only-print {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    padding: 0 !important;
+    color: #000000 !important;
+  }
+
+  .meals-topbar,
+  .meals-tabbar,
+  .no-print,
+  .meals-toast,
+  dialog {
+    display: none !important;
+  }
+
+  .only-print {
+    display: block !important;
+  }
+
+  .print-header {
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #000000;
+  }
+
+  .print-header h1 {
+    font-size: 20px;
+    margin-bottom: 4px;
+  }
+
+  .meals-main {
+    max-width: 100%;
+    padding: 0;
+  }
+
+  .meals-card {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    break-inside: avoid-page;
+  }
+
+  .table-wrapper {
+    overflow: visible !important;
+    container-type: normal !important;
+  }
+}

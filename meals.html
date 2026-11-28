@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>식비 계산</title>
+
+  <!-- 독립 PWA 메타 태그 (index.html과 분리된 meals.html 전용) -->
+  <link rel="manifest" href="meals-manifest.json">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="식비 계산">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+
+  <link rel="stylesheet" href="css/meals.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="js/auth-role.js"></script>
+  <script defer src="js/meals.js"></script>
+</head>
+
+<body>
+  <!-- 상단 고정 헤더 -->
+  <header class="meals-topbar">
+    <div class="meals-topbar-inner">
+      <div class="meals-brand">
+        <span class="meals-brand-icon" aria-hidden="true">🍽️</span>
+        <div class="meals-brand-text">
+          <h1 class="meals-brand-title">식비 계산</h1>
+          <span id="roleBadge" class="role-badge role-guest">조회 전용</span>
+        </div>
+      </div>
+      <div class="meals-auth-actions">
+        <span id="userEmailLabel" class="user-email-label"></span>
+        <button type="button" id="btnSignup" class="btn btn-secondary btn-sm">회원가입</button>
+        <button type="button" id="btnLogin" class="btn btn-primary btn-sm">로그인</button>
+        <button type="button" id="btnLogout" class="btn btn-danger btn-sm" hidden>로그아웃</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 탭 내비게이션 (모바일: 하단 고정 바 / 데스크톱: 상단 탭 바) -->
+  <nav class="meals-tabbar" aria-label="식비 앱 화면 전환">
+    <div id="mealsTablist" class="meals-tablist" role="tablist" aria-label="식비 관리 메뉴">
+      <button type="button" role="tab" id="tabDaily" class="meals-tab" data-tab="daily" aria-selected="true">
+        <span class="tab-icon" aria-hidden="true">✏️</span>
+        <span class="tab-label">일일 기록</span>
+      </button>
+      <button type="button" role="tab" id="tabSummary" class="meals-tab" data-tab="summary" aria-selected="false">
+        <span class="tab-icon" aria-hidden="true">📊</span>
+        <span class="tab-label">기간 정산</span>
+      </button>
+      <button type="button" role="tab" id="tabRestaurants" class="meals-tab" data-tab="restaurants" aria-selected="false">
+        <span class="tab-icon" aria-hidden="true">🏪</span>
+        <span class="tab-label">식당·메뉴</span>
+      </button>
+      <button type="button" role="tab" id="tabAccounts" class="meals-tab" data-tab="accounts" aria-selected="false" hidden>
+        <span class="tab-icon" aria-hidden="true">👥</span>
+        <span class="tab-label">계정 관리</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="meals-main">
+    <!-- DB/동기화 안내 배너 -->
+    <div id="dbWarningBanner" class="meals-alert meals-alert-warning" hidden>
+      <strong>Supabase 테이블 연결 필요:</strong>
+      <span id="dbWarningText"></span>
+    </div>
+
+    <!-- ============================================================
+         탭 1: 일일 식비 기록
+         ============================================================ -->
+    <section id="panelDaily" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabDaily" tabindex="0">
+      <!-- 날짜 이동 바 -->
+      <div class="meals-card date-nav-card">
+        <div class="date-nav-row">
+          <button type="button" id="btnPrevDay" class="btn btn-secondary btn-icon" aria-label="이전 날짜">◀</button>
+          <div class="date-input-wrap">
+            <input type="date" id="dailyDateInput" class="date-input" aria-label="식사 날짜 선택">
+            <span id="dailyWeekdayLabel" class="weekday-pill"></span>
+          </div>
+          <button type="button" id="btnNextDay" class="btn btn-secondary btn-icon" aria-label="다음 날짜">▶</button>
+          <button type="button" id="btnToday" class="btn btn-ghost btn-sm">오늘</button>
+        </div>
+
+        <!-- 하루 식비 요약 -->
+        <div class="daily-kpi-grid" aria-live="polite">
+          <div class="daily-kpi-item">
+            <span class="kpi-label">☀️ 중식</span>
+            <strong id="dailyLunchTotal" class="kpi-value">0원</strong>
+          </div>
+          <div class="daily-kpi-item">
+            <span class="kpi-label">🌙 석식</span>
+            <strong id="dailyDinnerTotal" class="kpi-value">0원</strong>
+          </div>
+          <div class="daily-kpi-item daily-kpi-total">
+            <span class="kpi-label">하루 총 식비</span>
+            <strong id="dailyGrandTotal" class="kpi-value">0원</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- 로그인 권한 없을 때 안내 -->
+      <div id="dailyReadonlyNotice" class="meals-card readonly-notice" hidden>
+        <p>식비를 기록하거나 식당·메뉴를 추가하려면 기록 권한이 있는 계정으로 로그인하세요.</p>
+        <button type="button" id="btnInlineLogin" class="btn btn-primary btn-block">로그인하여 식비 기록하기</button>
+      </div>
+
+      <!-- 빠른 식비 입력 폼 (권한 보유 시) -->
+      <section id="dailyEntryCard" class="meals-card entry-form-card" aria-labelledby="entryFormHeading" hidden>
+        <div class="card-header-row">
+          <h2 id="entryFormHeading" class="card-title">식비 기록하기</h2>
+          <span class="card-subtitle">항목을 선택하면 금액이 자동 계산됩니다</span>
+        </div>
+
+        <form id="dailyEntryForm" class="entry-form">
+          <!-- 중식 / 석식 세그먼트 토글 -->
+          <div class="form-group">
+            <span class="field-label">식사 구분</span>
+            <div class="segment-group" role="radiogroup" aria-label="식사 구분">
+              <button type="button" id="btnMealLunch" class="segment-btn active" data-meal-type="lunch" aria-pressed="true">
+                ☀️ 중식
+              </button>
+              <button type="button" id="btnMealDinner" class="segment-btn" data-meal-type="dinner" aria-pressed="false">
+                🌙 석식
+              </button>
+            </div>
+          </div>
+
+          <!-- 식당 & 메뉴 선택 -->
+          <div class="form-row-2">
+            <div class="form-group">
+              <div class="label-with-action">
+                <label for="entryRestaurantSelect" class="field-label">식당</label>
+                <button type="button" id="btnQuickAddRestaurant" class="btn-link-sm">+ 식당 추가</button>
+              </div>
+              <select id="entryRestaurantSelect" class="form-control" required>
+                <option value="">식당을 선택하세요</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <div class="label-with-action">
+                <label for="entryMenuSelect" class="field-label">메뉴</label>
+                <button type="button" id="btnQuickAddMenu" class="btn-link-sm">+ 메뉴 추가</button>
+              </div>
+              <select id="entryMenuSelect" class="form-control" required disabled>
+                <option value="">먼저 식당을 선택하세요</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 인분 수 선택 -->
+          <div class="form-group">
+            <label for="entryQuantityInput" class="field-label">인분 수</label>
+            <div class="qty-control-row">
+              <div class="qty-stepper">
+                <button type="button" id="btnQtyMinus" class="stepper-btn" aria-label="1인분 감소">−</button>
+                <input type="number" id="entryQuantityInput" class="qty-input" min="1" max="999" step="1" value="1" inputmode="numeric" required>
+                <button type="button" id="btnQtyPlus" class="stepper-btn" aria-label="1인분 증가">+</button>
+              </div>
+              <div class="qty-quick-chips" aria-label="인분 빠른 선택">
+                <button type="button" class="chip-btn active" data-qty="1">1인분</button>
+                <button type="button" class="chip-btn" data-qty="2">2인분</button>
+                <button type="button" class="chip-btn" data-qty="3">3인분</button>
+                <button type="button" class="chip-btn" data-qty="4">4인분</button>
+                <button type="button" class="chip-btn" data-qty="5">5인분</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 메모 -->
+          <div class="form-group">
+            <label for="entryMemoInput" class="field-label">메모 (선택)</label>
+            <input type="text" id="entryMemoInput" class="form-control" placeholder="예: 외부 손님 1명 포함, 특식 등" maxlength="120">
+          </div>
+
+          <!-- 실시간 계산 미리보기 + 저장 버튼 -->
+          <div class="calc-submit-bar">
+            <div class="calc-preview" aria-live="polite">
+              <span id="calcFormulaText" class="calc-formula">메뉴를 선택하세요</span>
+              <strong id="calcTotalText" class="calc-total">0원</strong>
+            </div>
+            <button type="submit" id="btnSubmitEntry" class="btn btn-primary btn-lg btn-block" disabled>
+              식비 기록 추가
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 선택한 날짜의 식비 내역 -->
+      <section class="meals-card" aria-labelledby="dailyListHeading">
+        <div class="card-header-row">
+          <h2 id="dailyListHeading" class="card-title">
+            <span id="dailyListDateTitle">오늘</span> 식비 내역
+            <span id="dailyEntriesCount" class="count-pill">0건</span>
+          </h2>
+        </div>
+        <div id="dailyEntriesList" class="entry-card-list"></div>
+      </section>
+    </section>
+
+    <!-- ============================================================
+         탭 2: 기간 정산 · 내역 조회
+         ============================================================ -->
+    <section id="panelSummary" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabSummary" hidden>
+      <!-- 조회 기간 & 필터 컨트롤 -->
+      <div class="meals-card summary-filter-card no-print">
+        <div class="segment-group" role="radiogroup" aria-label="조회 기간 방식">
+          <button type="button" id="btnModeMonth" class="segment-btn active" data-range-mode="month" aria-pressed="true">
+            월간 조회
+          </button>
+          <button type="button" id="btnModeRange" class="segment-btn" data-range-mode="range" aria-pressed="false">
+            기간 지정
+          </button>
+        </div>
+
+        <!-- 월간 선택 -->
+        <div id="monthControlWrap" class="range-subpanel">
+          <div class="month-nav-row">
+            <button type="button" id="btnPrevMonth" class="btn btn-secondary btn-icon" aria-label="이전 달">◀</button>
+            <input type="month" id="summaryMonthInput" class="form-control month-input" aria-label="정산 연월 선택">
+            <button type="button" id="btnNextMonth" class="btn btn-secondary btn-icon" aria-label="다음 달">▶</button>
+            <button type="button" id="btnThisMonth" class="btn btn-ghost btn-sm">이번달</button>
+          </div>
+        </div>
+
+        <!-- 시작일 ~ 종료일 지정 -->
+        <div id="rangeControlWrap" class="range-subpanel" hidden>
+          <div class="date-range-inputs">
+            <div class="form-group">
+              <label for="summaryStartDate" class="field-label">시작일</label>
+              <input type="date" id="summaryStartDate" class="form-control">
+            </div>
+            <div class="form-group">
+              <label for="summaryEndDate" class="field-label">종료일</label>
+              <input type="date" id="summaryEndDate" class="form-control">
+            </div>
+          </div>
+          <div class="preset-chip-row">
+            <button type="button" class="chip-btn" data-preset="this_month">이번 달</button>
+            <button type="button" class="chip-btn" data-preset="last_month">지난 달</button>
+            <button type="button" class="chip-btn" data-preset="last_7">최근 7일</button>
+            <button type="button" class="chip-btn" data-preset="last_30">최근 30일</button>
+          </div>
+        </div>
+
+        <!-- 식당 / 식사 구분 필터 -->
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="summaryRestaurantFilter" class="field-label">식당 필터</label>
+            <select id="summaryRestaurantFilter" class="form-control">
+              <option value="all">전체 식당</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="summaryMealTypeFilter" class="field-label">구분 필터</label>
+            <select id="summaryMealTypeFilter" class="form-control">
+              <option value="all">전체 (중식 + 석식)</option>
+              <option value="lunch">☀️ 중식만</option>
+              <option value="dinner">🌙 석식만</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 인쇄용 정산 제목 -->
+      <div class="print-header only-print">
+        <h1>식비 정산서</h1>
+        <p id="printPeriodLabel"></p>
+      </div>
+
+      <!-- 전체 기간 요약 KPI -->
+      <div class="meals-card summary-kpi-card">
+        <div class="summary-period-badge" id="summaryPeriodText">-</div>
+        <div class="summary-kpi-grid">
+          <div class="summary-kpi-main">
+            <span class="kpi-label">총 지급 식비 합계</span>
+            <strong id="summaryTotalAmount" class="summary-grand-total">0원</strong>
+          </div>
+          <div class="summary-kpi-subgrid">
+            <div class="summary-kpi-mini">
+              <span class="kpi-label">식사 일수</span>
+              <strong id="summaryDaysCount">0일</strong>
+            </div>
+            <div class="summary-kpi-mini">
+              <span class="kpi-label">총 건수 / 인분</span>
+              <strong id="summaryCountServings">0건 · 0인분</strong>
+            </div>
+            <div class="summary-kpi-mini">
+              <span class="kpi-label">☀️ 중식 합계</span>
+              <strong id="summaryLunchAmount">0원</strong>
+            </div>
+            <div class="summary-kpi-mini">
+              <span class="kpi-label">🌙 석식 합계</span>
+              <strong id="summaryDinnerAmount">0원</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 식당별 지급할 금액 정산 -->
+      <section class="meals-card" aria-labelledby="settlementHeading">
+        <div class="card-header-row">
+          <div>
+            <h2 id="settlementHeading" class="card-title">식당별 지급 금액</h2>
+            <p class="card-subtitle no-print">식당을 누르면 아래 상세 내역을 해당 식당만 필터링합니다</p>
+          </div>
+          <button type="button" id="btnResetRestaurantFilter" class="btn btn-ghost btn-sm no-print" hidden>전체 보기</button>
+        </div>
+
+        <div id="settlementEmptyState" class="empty-inline" hidden>선택한 기간에 등록된 식비 내역이 없습니다.</div>
+
+        <div id="settlementTableWrap" tabindex="0" role="region" aria-labelledby="settlementHeading" class="table-wrapper" hidden>
+          <table class="meals-table settlement-table">
+            <caption class="visually-hidden">선택한 기간 동안 식당별 지급할 식비 합계</caption>
+            <thead>
+              <tr>
+                <th scope="col">식당</th>
+                <th scope="col" class="num-col">중식</th>
+                <th scope="col" class="num-col">석식</th>
+                <th scope="col" class="num-col">건수·인분</th>
+                <th scope="col" class="num-col">지급할 금액</th>
+              </tr>
+            </thead>
+            <tbody id="settlementTableBody"></tbody>
+            <tfoot id="settlementTableFoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- 기간 상세 내역 출력 -->
+      <section class="meals-card" aria-labelledby="summaryEntriesHeading">
+        <div class="card-header-row wrap-header">
+          <h2 id="summaryEntriesHeading" class="card-title">
+            기간 식비 내역 <span id="summaryEntriesCount" class="count-pill">0건</span>
+          </h2>
+          <div class="toolbar-actions no-print">
+            <button type="button" id="btnCopySettlement" class="btn btn-secondary btn-sm">📋 정산 복사</button>
+            <button type="button" id="btnExportCsv" class="btn btn-secondary btn-sm">⬇️ CSV</button>
+            <button type="button" id="btnPrintSummary" class="btn btn-secondary btn-sm">🖨️ 인쇄</button>
+          </div>
+        </div>
+
+        <div id="summaryEntriesEmpty" class="empty-inline" hidden>표시할 식비 내역이 없습니다.</div>
+
+        <div id="entriesTableWrap" tabindex="0" role="region" aria-labelledby="summaryEntriesHeading" class="table-wrapper" hidden>
+          <table class="meals-table entries-table">
+            <caption class="visually-hidden">선택한 기간의 날짜별 식비 상세 내역</caption>
+            <thead>
+              <tr>
+                <th scope="col">날짜</th>
+                <th scope="col">구분</th>
+                <th scope="col">식당</th>
+                <th scope="col">메뉴</th>
+                <th scope="col" class="num-col">단가</th>
+                <th scope="col" class="num-col">인분</th>
+                <th scope="col" class="num-col">금액</th>
+                <th scope="col">메모</th>
+                <th scope="col" class="action-col no-print">관리</th>
+              </tr>
+            </thead>
+            <tbody id="summaryEntriesTableBody"></tbody>
+            <tfoot id="summaryEntriesTableFoot"></tfoot>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- ============================================================
+         탭 3: 식당 · 메뉴 관리
+         ============================================================ -->
+    <section id="panelRestaurants" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabRestaurants" hidden>
+      <div class="meals-card section-top-card">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">식당 및 메뉴 관리</h2>
+            <p class="card-subtitle">메뉴 가격을 수정해도 기존 식비 내역 금액은 그대로 보존됩니다</p>
+          </div>
+          <button type="button" id="btnAddRestaurant" class="btn btn-primary btn-sm" hidden>+ 식당 추가</button>
+        </div>
+      </div>
+
+      <div id="restaurantsList" class="restaurants-stack"></div>
+    </section>
+
+    <!-- ============================================================
+         탭 4: 하위 계정 관리 (관리자 전용)
+         ============================================================ -->
+    <section id="panelAccounts" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabAccounts" hidden>
+      <div class="meals-card guide-card">
+        <h2 class="card-title">하위 계정 생성 및 권한 승인</h2>
+        <p class="card-subtitle">식비 계산 앱에만 기록할 수 있는 하위 계정(<code>meal_editor</code>)을 승인·관리합니다.</p>
+        <ol class="guide-steps">
+          <li><strong>사용자 신청:</strong> 상단 <strong>회원가입</strong> 버튼에서 아이디(<code>@hrm.app</code> 자동 변환) 또는 이메일과 비밀번호로 가입을 신청합니다. (또는 Supabase Dashboard → <code>Authentication</code> → <code>Users</code> → <strong>Add user</strong>로 직접 추가할 수 있습니다.)</li>
+          <li><strong>관리자 승인:</strong> 아래 목록에서 <strong>새로고침</strong>을 누른 뒤 <code>승인 대기</code> 계정의 <strong>승인 (식비 권한 부여)</strong> 버튼을 누르면 즉시 <code>user_roles</code>에 등록됩니다.</li>
+        </ol>
+      </div>
+
+      <div class="meals-card">
+        <div class="card-header-row">
+          <h3 class="card-title">등록된 계정 목록</h3>
+          <button type="button" id="btnRefreshAccounts" class="btn btn-secondary btn-sm">새로고침</button>
+        </div>
+        <div id="accountsListWrap" class="accounts-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 토스트 알림 -->
+  <div id="mealsToast" class="meals-toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- ============================================================
+       모달 다이얼로그 (closedby="any" + JS light-dismiss 폴백)
+       ============================================================ -->
+  <!-- 1. 로그인 모달 -->
+  <dialog id="loginDialog" class="meals-dialog" closedby="any" aria-labelledby="loginDialogTitle">
+    <div class="dialog-header">
+      <h2 id="loginDialogTitle">🔒 로그인</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="loginDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="loginForm" class="dialog-form">
+      <div class="form-group">
+        <label for="loginEmail" class="field-label">아이디 또는 이메일</label>
+        <input type="text" id="loginEmail" class="form-control" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="아이디 또는 이메일 (예: kim)" required>
+        <small class="field-hint">@ 없이 아이디만 입력하면 <code>@hrm.app</code> 계정으로 로그인합니다.</small>
+      </div>
+      <div class="form-group">
+        <label for="loginPassword" class="field-label">비밀번호</label>
+        <input type="password" id="loginPassword" class="form-control" autocomplete="current-password" placeholder="••••••••" required>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="loginDialog">취소</button>
+        <button type="submit" id="btnSubmitLogin" class="btn btn-primary">로그인</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 1-2. 회원가입 신청 모달 -->
+  <dialog id="signupDialog" class="meals-dialog" closedby="any" aria-labelledby="signupDialogTitle">
+    <div class="dialog-header">
+      <h2 id="signupDialogTitle">📝 회원가입 신청</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="signupDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="signupForm" class="dialog-form">
+      <div class="form-group">
+        <label for="signupIdentifier" class="field-label">아이디 또는 이메일 (필수)</label>
+        <input type="text" id="signupIdentifier" class="form-control" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="아이디 (예: kim) 또는 이메일" required>
+        <small class="field-hint">@ 없이 아이디만 입력하면 <code>아이디@hrm.app</code>으로 신청됩니다.</small>
+      </div>
+      <div class="form-group">
+        <label for="signupDisplayName" class="field-label">이름 / 별명 (선택)</label>
+        <input type="text" id="signupDisplayName" class="form-control" placeholder="예: 김OO, 총무팀" maxlength="40">
+      </div>
+      <div class="form-group">
+        <label for="signupPassword" class="field-label">비밀번호 (6자 이상)</label>
+        <input type="password" id="signupPassword" class="form-control" autocomplete="new-password" minlength="6" placeholder="••••••••" required>
+      </div>
+      <div class="form-group">
+        <label for="signupPasswordConfirm" class="field-label">비밀번호 확인</label>
+        <input type="password" id="signupPasswordConfirm" class="form-control" autocomplete="new-password" minlength="6" placeholder="••••••••" required>
+      </div>
+      <p class="signup-notice">회원가입 신청 후 관리자가 <strong>계정 관리</strong>에서 승인해야 식비 기록 권한이 활성화됩니다.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="signupDialog">취소</button>
+        <button type="submit" id="btnSubmitSignup" class="btn btn-primary">가입 신청</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 2. 식당 추가/수정 모달 -->
+  <dialog id="restaurantDialog" class="meals-dialog" closedby="any" aria-labelledby="restaurantDialogTitle">
+    <div class="dialog-header">
+      <h2 id="restaurantDialogTitle">🏪 식당 추가</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="restaurantDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="restaurantForm" class="dialog-form">
+      <input type="hidden" id="restaurantEditId">
+      <div class="form-group">
+        <label for="restaurantNameInput" class="field-label">식당 이름 (필수)</label>
+        <input type="text" id="restaurantNameInput" class="form-control" placeholder="예: 한솥도시락, 백반집" required maxlength="60">
+      </div>
+      <div class="form-group">
+        <label for="restaurantNoteInput" class="field-label">메모 (선택)</label>
+        <input type="text" id="restaurantNoteInput" class="form-control" placeholder="" maxlength="120">
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="restaurantActiveInput" checked>
+        <span>일일 식비 입력 목록에 표시 (활성)</span>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="restaurantDialog">취소</button>
+        <button type="submit" id="btnSubmitRestaurant" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 3. 메뉴 추가/수정 모달 -->
+  <dialog id="menuDialog" class="meals-dialog" closedby="any" aria-labelledby="menuDialogTitle">
+    <div class="dialog-header">
+      <h2 id="menuDialogTitle">🍲 메뉴 추가</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="menuDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="menuForm" class="dialog-form">
+      <input type="hidden" id="menuEditId">
+      <div class="form-group">
+        <label for="menuRestaurantSelect" class="field-label">식당 선택 (필수)</label>
+        <select id="menuRestaurantSelect" class="form-control" required></select>
+      </div>
+      <div class="form-group">
+        <label for="menuNameInput" class="field-label">메뉴 이름 (필수)</label>
+        <input type="text" id="menuNameInput" class="form-control" placeholder="예: 김치찌개, 제육볶음" required maxlength="60">
+      </div>
+      <div class="form-group">
+        <label for="menuPriceInput" class="field-label">가격 (원, 필수)</label>
+        <input type="number" id="menuPriceInput" class="form-control" min="0" step="100" inputmode="numeric" placeholder="예: 9000" required>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="menuActiveInput" checked>
+        <span>일일 식비 입력 목록에 표시 (활성)</span>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="menuDialog">취소</button>
+        <button type="submit" id="btnSubmitMenu" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 4. 식비 내역 수정 모달 -->
+  <dialog id="editEntryDialog" class="meals-dialog" closedby="any" aria-labelledby="editEntryDialogTitle">
+    <div class="dialog-header">
+      <h2 id="editEntryDialogTitle">✏️ 식비 내역 수정</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="editEntryDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="editEntryForm" class="dialog-form">
+      <input type="hidden" id="editEntryId">
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="editEntryDate" class="field-label">날짜</label>
+          <input type="date" id="editEntryDate" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label for="editEntryMealType" class="field-label">구분</label>
+          <select id="editEntryMealType" class="form-control" required>
+            <option value="lunch">☀️ 중식</option>
+            <option value="dinner">🌙 석식</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="editEntryRestaurantSelect" class="field-label">식당</label>
+          <select id="editEntryRestaurantSelect" class="form-control" required></select>
+        </div>
+        <div class="form-group">
+          <label for="editEntryMenuSelect" class="field-label">메뉴</label>
+          <select id="editEntryMenuSelect" class="form-control" required></select>
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="editEntryUnitPrice" class="field-label">단가 (원)</label>
+          <input type="number" id="editEntryUnitPrice" class="form-control" min="0" step="100" inputmode="numeric" required>
+        </div>
+        <div class="form-group">
+          <label for="editEntryQuantity" class="field-label">인분</label>
+          <input type="number" id="editEntryQuantity" class="form-control" min="1" max="999" step="1" inputmode="numeric" required>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="editEntryMemo" class="field-label">메모</label>
+        <input type="text" id="editEntryMemo" class="form-control" maxlength="120">
+      </div>
+
+      <div class="calc-preview inline-calc" aria-live="polite">
+        <span id="editCalcFormula" class="calc-formula">0원 × 1인분</span>
+        <strong id="editCalcTotal" class="calc-total">0원</strong>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" id="btnDeleteFromEditModal" class="btn btn-danger" style="margin-right: auto;">삭제</button>
+        <button type="button" class="btn btn-secondary" data-close-dialog="editEntryDialog">취소</button>
+        <button type="submit" id="btnSubmitEditEntry" class="btn btn-primary">수정 저장</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+
+</html>

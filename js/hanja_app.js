@@ -1838,26 +1838,37 @@ function initAuth() {
     return;
   }
 
+  let hanjaAuthSyncSeq = 0;
+
   // 로그인 상태 변화 리스너
   supabaseClient.auth.onAuthStateChange((event, session) => {
     const user = session?.user;
-    isLoggedIn = !!user;
+    const seq = ++hanjaAuthSyncSeq;
 
-    if (user) {
-      const adminNick = user.email ? user.email.split('@')[0] : 'admin';
-      if (authStatusText) authStatusText.innerHTML = `🟢 ${adminNick}`;
-      if (btnLogin) btnLogin.style.display = 'none';
-      if (btnLogout) btnLogout.style.display = 'inline-flex';
-      if (allFilesLoaded && pendingSupabaseSyncItems.length > 0 && !supabaseSyncCompleted) {
-        syncPendingHanjaToSupabase();
+    setTimeout(async () => {
+      const roleInfo = user && window.AppAuthRole
+        ? await window.AppAuthRole.fetchUserRole(supabaseClient, user)
+        : { isAdmin: !!user };
+      if (seq !== hanjaAuthSyncSeq) return;
+
+      isLoggedIn = !!user && roleInfo.isAdmin;
+
+      if (user) {
+        const adminNick = user.email ? user.email.split('@')[0] : 'user';
+        if (authStatusText) authStatusText.textContent = `🟢 ${adminNick}`;
+        if (btnLogin) btnLogin.style.display = 'none';
+        if (btnLogout) btnLogout.style.display = 'inline-flex';
+        if (isLoggedIn && allFilesLoaded && pendingSupabaseSyncItems.length > 0 && !supabaseSyncCompleted) {
+          syncPendingHanjaToSupabase();
+        }
+      } else {
+        if (authStatusText) authStatusText.textContent = '';
+        if (btnLogin) btnLogin.style.display = 'inline-flex';
+        if (btnLogout) btnLogout.style.display = 'none';
       }
-    } else {
-      if (authStatusText) authStatusText.innerHTML = '';
-      if (btnLogin) btnLogin.style.display = 'inline-flex';
-      if (btnLogout) btnLogout.style.display = 'none';
-    }
 
-    updateAppAuthState();
+      updateAppAuthState();
+    }, 0);
   });
 
   // 로그인 모달 열기

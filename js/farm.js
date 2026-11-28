@@ -5,7 +5,8 @@ const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
 
 let terms = [];
 let editingId = null; // 수정 시 DB 고유 ID를 보관 (동음이의어 지원)
-let isLoggedIn = false; // 로그인 상태 여부
+let isLoggedIn = false; // 관리자(admin) 편집 권한 여부
+let authSyncSeq = 0;
 
 // HTML 특수문자 이스케이프 유틸리티
 function escapeHtml(str) {
@@ -199,23 +200,32 @@ window.addEventListener('DOMContentLoaded', () => {
     // Listen to Auth State Changes
     supabaseClient.auth.onAuthStateChange((event, session) => {
         const user = session?.user;
-        isLoggedIn = !!user;
+        const seq = ++authSyncSeq;
 
-        if (user) {
-            const adminNick = user.email.split('@')[0];
-            authStatusText.innerHTML = `🟢 ${adminNick}`;
-            btnLogin.style.display = 'none';
-            btnLogout.style.display = 'inline-flex';
-            btnShowAddModal.style.display = 'inline-flex';
-        } else {
-            authStatusText.innerHTML = '';
-            btnLogin.style.display = 'inline-flex';
-            btnLogout.style.display = 'none';
-            btnShowAddModal.style.display = 'none';
-        }
+        setTimeout(async () => {
+            const roleInfo = user && window.AppAuthRole
+                ? await window.AppAuthRole.fetchUserRole(supabaseClient, user)
+                : { isAdmin: !!user };
+            if (seq !== authSyncSeq) return;
 
-        // 로그인 상태에 따른 검색 리스트 실시간 리렌더링
-        searchTerms();
+            isLoggedIn = !!user && roleInfo.isAdmin;
+
+            if (user) {
+                const adminNick = user.email ? user.email.split('@')[0] : 'user';
+                authStatusText.textContent = `🟢 ${adminNick}`;
+                btnLogin.style.display = 'none';
+                btnLogout.style.display = 'inline-flex';
+                btnShowAddModal.style.display = isLoggedIn ? 'inline-flex' : 'none';
+            } else {
+                authStatusText.textContent = '';
+                btnLogin.style.display = 'inline-flex';
+                btnLogout.style.display = 'none';
+                btnShowAddModal.style.display = 'none';
+            }
+
+            // 로그인/권한 상태에 따른 검색 리스트 실시간 리렌더링
+            searchTerms();
+        }, 0);
     });
 
     // Login Dialog Events

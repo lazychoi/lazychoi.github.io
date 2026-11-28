@@ -150,6 +150,8 @@ class DynamicGenealogyApp {
     this.highlightedSearchIndex = -1;
     this.currentDatasetKey = 'greek';
     this.currentUser = null;
+    this.signedInUser = null;
+    this.authSyncSeq = 0;
     this.isEditMode = false;
 
     // 그리스 로마 신화 표기 모드 및 다중 부모 전승 상태
@@ -267,8 +269,20 @@ class DynamicGenealogyApp {
     if (!supabaseClient) return;
 
     supabaseClient.auth.onAuthStateChange((event, session) => {
-      this.currentUser = session?.user || null;
-      this.updateAuthUI();
+      const user = session?.user || null;
+      const seq = ++this.authSyncSeq;
+
+      setTimeout(async () => {
+        const roleInfo = user && window.AppAuthRole
+          ? await window.AppAuthRole.fetchUserRole(supabaseClient, user)
+          : { isAdmin: !!user };
+        if (seq !== this.authSyncSeq) return;
+
+        this.signedInUser = user;
+        this.currentUser = user && roleInfo.isAdmin ? user : null;
+        this.updateAuthUI();
+        this.render();
+      }, 0);
     });
   }
 
@@ -281,21 +295,23 @@ class DynamicGenealogyApp {
     const btnImportCsv = document.getElementById('btnImportCsv');
     const btnExportCsv = document.getElementById('btnExportCsv');
 
-    if (this.currentUser) {
-      if (authStatusText) authStatusText.textContent = `${this.currentUser.email}`;
+    if (this.signedInUser) {
+      if (authStatusText) authStatusText.textContent = `${this.signedInUser.email}`;
       if (btnLogin) btnLogin.style.display = 'none';
       if (btnLogout) btnLogout.style.display = 'inline-flex';
-
-      // 로그인 상태에서만 편집 관련 버튼들 노출
-      if (btnToggleEditor) btnToggleEditor.style.display = 'inline-flex';
-      if (btnImportCsv) btnImportCsv.style.display = 'inline-flex';
-      if (btnExportCsv) btnExportCsv.style.display = 'inline-flex';
     } else {
       if (authStatusText) authStatusText.textContent = '';
       if (btnLogin) btnLogin.style.display = 'inline-flex';
       if (btnLogout) btnLogout.style.display = 'none';
+    }
 
-      // 로그아웃 상태에서는 편집 관련 버튼들 모두 숨김
+    if (this.currentUser) {
+      // 관리자 로그인 상태에서만 편집 관련 버튼들 노출
+      if (btnToggleEditor) btnToggleEditor.style.display = 'inline-flex';
+      if (btnImportCsv) btnImportCsv.style.display = 'inline-flex';
+      if (btnExportCsv) btnExportCsv.style.display = 'inline-flex';
+    } else {
+      // 비로그인 또는 하위 계정에서는 편집 관련 버튼들 모두 숨김
       if (btnToggleEditor) btnToggleEditor.style.display = 'none';
       if (btnImportCsv) btnImportCsv.style.display = 'none';
       if (btnExportCsv) btnExportCsv.style.display = 'none';
@@ -2918,7 +2934,10 @@ class DynamicGenealogyApp {
             this.loginError.style.display = 'block';
           } else {
             this.authModal.classList.remove('active');
-            this.isEditMode = true;
+            const roleInfo = data?.user && window.AppAuthRole
+              ? await window.AppAuthRole.fetchUserRole(supabaseClient, data.user)
+              : { isAdmin: !!data?.user };
+            this.isEditMode = roleInfo.isAdmin;
             this.updateEditModeBtn();
             this.render();
           }
