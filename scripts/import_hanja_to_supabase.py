@@ -5,6 +5,7 @@ scripts/import_hanja_to_supabase.py
 
 data/ 디렉터리 내의 h01ga.txt ~ h15.txt 15개 한자 사전 데이터 파일을 읽어
 Supabase의 hanja_dict 테이블에 배치(Batch)로 업로드하는 스크립트입니다.
+DB 용량 절감을 위해 기본적으로 뜻(meaning)이 있는 항목만 업로드하며,
 중단 시 이어서 전송(Resume) 및 지수 백오프 자동 재시도를 지원합니다.
 """
 
@@ -29,12 +30,14 @@ def parse_args():
     parser.add_argument('--url', default=DEFAULT_SUPABASE_URL, help="Supabase 프로젝트 URL")
     parser.add_argument('--key', default=DEFAULT_SUPABASE_KEY, help="Supabase API Key")
     parser.add_argument('--batch-size', type=int, default=2000, help="한 번에 전송할 레코드 수 (기본: 2000)")
-    parser.add_argument('--meaning-only', action='store_true', help="뜻(meaning)이 있는 데이터만 입력")
+    meaning_group = parser.add_mutually_exclusive_group()
+    meaning_group.add_argument('--meaning-only', action='store_true', help="뜻(meaning)이 있는 데이터만 입력 (기본값)")
+    meaning_group.add_argument('--include-empty-meaning', action='store_true', help="뜻(meaning)이 비어 있는 단순 단어/음 매핑도 함께 입력")
     parser.add_argument('--dry-run', action='store_true', help="실제 전송 없이 데이터 파싱 및 통계만 확인")
     parser.add_argument('--reset-progress', action='store_true', help="이전 진행 상태를 초기화하고 1번부터 시작")
     return parser.parse_args()
 
-def load_all_hanja_files(meaning_only=False):
+def load_all_hanja_files(meaning_only=True):
     manifest_path = os.path.join(DATA_DIR, 'manifest.json')
     if os.path.exists(manifest_path):
         with open(manifest_path, 'r', encoding='utf-8') as f:
@@ -172,7 +175,8 @@ def clear_progress():
 
 def main():
     args = parse_args()
-    records = load_all_hanja_files(meaning_only=args.meaning_only)
+    meaning_only = not args.include_empty_meaning
+    records = load_all_hanja_files(meaning_only=meaning_only)
 
     if args.dry_run:
         print("\n🔍 [--dry-run] 실제 전송 없이 검증을 마쳤습니다.")

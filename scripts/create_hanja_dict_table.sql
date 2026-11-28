@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS public.hanja_dict (
 );
 
 -- 인덱스 생성 (조회 및 증분 동기화 속도 최적화)
-CREATE INDEX IF NOT EXISTS idx_hanja_dict_lookup ON public.hanja_dict (hanja, korean);
+-- (hanja, korean) 복합 인덱스는 UNIQUE 제약(hanja_dict_hanja_korean_unique)이 이미 생성하므로 중복 인덱스는 제거
+DROP INDEX IF EXISTS public.idx_hanja_dict_lookup;
 CREATE INDEX IF NOT EXISTS idx_hanja_dict_korean ON public.hanja_dict (korean);
 CREATE INDEX IF NOT EXISTS idx_hanja_dict_updated_at ON public.hanja_dict (updated_at DESC, id DESC);
 
