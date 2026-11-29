@@ -16,7 +16,8 @@
     : null;
 
   const DEFAULT_AUTH_DOMAIN = 'hrm.app';
-  const LOCAL_CACHE_KEY = 'meals_app_cache_v1';
+  const LEGACY_CACHE_KEY = 'meals_app_cache_v1';
+  const CACHE_KEY_PREFIX = 'meals_app_cache_v2_';
   const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
   const CURRENCY_FORMATTER = new Intl.NumberFormat('ko-KR');
 
@@ -27,8 +28,13 @@
     role: null, // 'admin' | 'meal_editor' | null
     isAdmin: false,
     canEditMeals: false,
+    authResolved: false,
+    roleFallback: false,
     authSyncSeq: 0,
+    loadedUserId: null,
+    dataLoadSeq: 0,
     dbMissingTables: false,
+    dbMigrationRequired: false,
 
     restaurants: [],
     menus: [],
@@ -170,12 +176,27 @@
     }
   }
 
-  // ── 로컬 캐시 ──
-  function saveLocalCache() {
+  // ── 사용자별 로컬 캐시 및 메모리 격리 ──
+  function getLocalCacheKey(userId) {
+    return userId ? `${CACHE_KEY_PREFIX}${userId}` : '';
+  }
+
+  function hasMealAccess() {
+    return Boolean(
+      state.authResolved &&
+      state.user?.id &&
+      state.canEditMeals &&
+      !state.roleFallback
+    );
+  }
+
+  function saveLocalCache(userId = state.user?.id) {
+    if (!userId || !state.canEditMeals || state.roleFallback || state.dbMigrationRequired) return;
     try {
       localStorage.setItem(
-        LOCAL_CACHE_KEY,
+        getLocalCacheKey(userId),
         JSON.stringify({
+          ownerId: userId,
           restaurants: state.restaurants,
           menus: state.menus,
           entries: state.entries
@@ -184,11 +205,13 @@
     } catch (_) {}
   }
 
-  function loadLocalCache() {
+  function loadLocalCache(userId = state.user?.id) {
+    if (!userId || !state.canEditMeals || state.roleFallback) return false;
     try {
-      const raw = localStorage.getItem(LOCAL_CACHE_KEY);
+      const raw = localStorage.getItem(getLocalCacheKey(userId));
       if (!raw) return false;
       const parsed = JSON.parse(raw);
+      if (parsed.ownerId !== userId) return false;
       if (Array.isArray(parsed.restaurants)) state.restaurants = parsed.restaurants;
       if (Array.isArray(parsed.menus)) state.menus = parsed.menus;
       if (Array.isArray(parsed.entries)) state.entries = parsed.entries;
@@ -196,6 +219,34 @@
     } catch (_) {
       return false;
     }
+  }
+
+  function clearAllUserCaches() {
+    try {
+      localStorage.removeItem(LEGACY_CACHE_KEY);
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(CACHE_KEY_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((key) => localStorage.removeItem(key));
+    } catch (_) {}
+  }
+
+  function clearUserMealData() {
+    state.dataLoadSeq += 1;
+    state.loadedUserId = null;
+    state.restaurants = [];
+    state.menus = [];
+    state.entries = [];
+    state.selectedRestaurantId = '';
+    state.selectedMenuId = '';
+    state.summaryRestaurantFilter = 'all';
+    state.summaryMealTypeFilter = 'all';
+    state.authUsers = [];
+    state.accountsLoaded = false;
   }
 
   // ── 모달 light-dismiss 폴백 (modern-web-guidance: light-dismiss-a-dialog) ──
@@ -240,6 +291,8 @@
       accounts: { tab: 'tabAccounts', panel: 'panelAccounts' }
     };
 
+    const canShowPanels = hasMealAccess();
+
     Object.entries(tabMap).forEach(([key, ids]) => {
       const tabEl = document.getElementById(ids.tab);
       const panelEl = document.getElementById(ids.panel);
@@ -248,9 +301,11 @@
         tabEl.setAttribute('aria-selected', String(isSelected));
       }
       if (panelEl) {
-        panelEl.hidden = !isSelected;
+        panelEl.hidden = !canShowPanels || !isSelected;
       }
     });
+
+    if (!canShowPanels) return;
 
     if (tabName === 'summary') {
       renderSummaryView();
@@ -270,10 +325,74 @@
   }
 
   // ── 인증 & 역할 UI 동기화 ──
+  async function syncAuthSession(session) {
+    const user = session?.user || null;
+    const seq = ++state.authSyncSeq;
+
+    if (!user) {
+      clearUserMealData();
+      state.user = null;
+      state.role = null;
+      state.isAdmin = false;
+      state.canEditMeals = false;
+      state.roleFallback = false;
+      state.authResolved = true;
+      state.dbMigrationRequired = false;
+      setDbWarning('');
+      updateAuthUI();
+      return;
+    }
+
+    const roleInfo = window.AppAuthRole
+      ? await window.AppAuthRole.fetchUserRole(supabaseClient, user)
+      : { role: null, isAdmin: false, canEditMeals: false };
+    if (seq !== state.authSyncSeq) return;
+
+    const isFallback = Boolean(roleInfo.fallback);
+    const prevUserId = state.user?.id || null;
+
+    state.user = user;
+    state.roleFallback = isFallback;
+    state.role = isFallback ? null : roleInfo.role;
+    state.isAdmin = !isFallback && roleInfo.isAdmin;
+    state.canEditMeals = !isFallback && roleInfo.canEditMeals;
+    state.authResolved = true;
+
+    if (isFallback) {
+      clearUserMealData();
+      state.dbMigrationRequired = true;
+      setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해야 다중 사용자 식비 앱을 사용할 수 있습니다.');
+      updateAuthUI();
+      return;
+    }
+
+    if (!state.canEditMeals) {
+      clearUserMealData();
+      setDbWarning('');
+      updateAuthUI();
+      return;
+    }
+
+    if (prevUserId && prevUserId !== user.id) {
+      clearUserMealData();
+    }
+
+    updateAuthUI();
+
+    if (state.loadedUserId !== user.id) {
+      clearUserMealData();
+      state.loadedUserId = user.id;
+      await loadAllMealData(user.id);
+    }
+  }
+
   function bindAuth() {
     const btnSignup = document.getElementById('btnSignup');
     const btnLogin = document.getElementById('btnLogin');
-    const btnInlineLogin = document.getElementById('btnInlineLogin');
+    const btnGateLogin = document.getElementById('btnGateLogin');
+    const btnGateSignup = document.getElementById('btnGateSignup');
+    const btnGateRecheck = document.getElementById('btnGateRecheck');
+    const btnGateLogout = document.getElementById('btnGateLogout');
     const btnLogout = document.getElementById('btnLogout');
     const loginDialog = document.getElementById('loginDialog');
     const loginForm = document.getElementById('loginForm');
@@ -288,18 +407,42 @@
       if (signupDialog && !signupDialog.open) signupDialog.showModal();
     };
 
+    const handleLogout = async () => {
+      if (!supabaseClient) return;
+      clearAllUserCaches();
+      clearUserMealData();
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) {
+        alert('로그아웃 실패: ' + error.message);
+      } else {
+        showToast('로그아웃되었습니다.');
+      }
+    };
+
     if (btnSignup) btnSignup.addEventListener('click', openSignup);
     if (btnLogin) btnLogin.addEventListener('click', openLogin);
-    if (btnInlineLogin) btnInlineLogin.addEventListener('click', openLogin);
+    if (btnGateLogin) btnGateLogin.addEventListener('click', openLogin);
+    if (btnGateSignup) btnGateSignup.addEventListener('click', openSignup);
+    if (btnLogout) btnLogout.addEventListener('click', handleLogout);
+    if (btnGateLogout) btnGateLogout.addEventListener('click', handleLogout);
 
-    if (btnLogout) {
-      btnLogout.addEventListener('click', async () => {
+    if (btnGateRecheck) {
+      btnGateRecheck.addEventListener('click', async () => {
         if (!supabaseClient) return;
-        const { error } = await supabaseClient.auth.signOut();
-        if (error) {
-          alert('로그아웃 실패: ' + error.message);
-        } else {
-          showToast('로그아웃되었습니다.');
+        btnGateRecheck.disabled = true;
+        btnGateRecheck.textContent = '확인 중...';
+        try {
+          const { data, error } = await supabaseClient.auth.getSession();
+          if (error) throw error;
+          await syncAuthSession(data?.session || null);
+          if (!state.canEditMeals && !state.roleFallback) {
+            showToast('아직 승인 대기 상태입니다. 관리자에게 승인을 요청해 주세요.');
+          }
+        } catch (err) {
+          alert('권한 확인 실패: ' + err.message);
+        } finally {
+          btnGateRecheck.disabled = false;
+          btnGateRecheck.textContent = '권한 다시 확인';
         }
       });
     }
@@ -386,7 +529,7 @@
           signupDialog.close();
 
           if (data?.session) {
-            alert('회원가입 신청이 완료되었습니다.\n관리자가 [계정 관리]에서 승인하면 식비를 기록할 수 있습니다.');
+            alert('회원가입 신청이 완료되었습니다.\n관리자가 [계정 관리]에서 승인하면 본인만의 식비를 기록할 수 있습니다.');
           } else {
             alert('회원가입 신청이 완료되었습니다.\n관리자 승인 후 아이디와 비밀번호로 로그인할 수 있습니다.');
           }
@@ -401,22 +544,8 @@
 
     if (supabaseClient) {
       supabaseClient.auth.onAuthStateChange((event, session) => {
-        const user = session?.user || null;
-        const seq = ++state.authSyncSeq;
-
-        setTimeout(async () => {
-          const roleInfo = user && window.AppAuthRole
-            ? await window.AppAuthRole.fetchUserRole(supabaseClient, user)
-            : { role: null, isAdmin: false, canEditMeals: false };
-          if (seq !== state.authSyncSeq) return;
-
-          state.user = user;
-          state.role = roleInfo.role;
-          state.isAdmin = !!user && roleInfo.isAdmin;
-          state.canEditMeals = !!user && roleInfo.canEditMeals;
-          state.accountsLoaded = false;
-
-          updateAuthUI();
+        setTimeout(() => {
+          syncAuthSession(session);
         }, 0);
       });
     }
@@ -428,10 +557,19 @@
     const btnSignup = document.getElementById('btnSignup');
     const btnLogin = document.getElementById('btnLogin');
     const btnLogout = document.getElementById('btnLogout');
+    const mealsTabbar = document.getElementById('mealsTabbar');
     const tabAccounts = document.getElementById('tabAccounts');
     const dailyEntryCard = document.getElementById('dailyEntryCard');
-    const dailyReadonlyNotice = document.getElementById('dailyReadonlyNotice');
     const btnAddRestaurant = document.getElementById('btnAddRestaurant');
+
+    const authGateCard = document.getElementById('authGateCard');
+    const authGateTitle = document.getElementById('authGateTitle');
+    const authGateDesc = document.getElementById('authGateDesc');
+    const authGateAccount = document.getElementById('authGateAccount');
+    const btnGateLogin = document.getElementById('btnGateLogin');
+    const btnGateSignup = document.getElementById('btnGateSignup');
+    const btnGateRecheck = document.getElementById('btnGateRecheck');
+    const btnGateLogout = document.getElementById('btnGateLogout');
 
     if (state.user) {
       if (btnSignup) btnSignup.hidden = true;
@@ -457,7 +595,7 @@
         roleBadge.textContent = '승인 대기';
         roleBadge.classList.add('role-pending');
       } else {
-        roleBadge.textContent = '조회 전용';
+        roleBadge.textContent = '로그인 필요';
         roleBadge.classList.add('role-guest');
       }
     }
@@ -466,26 +604,76 @@
       tabAccounts.hidden = !state.isAdmin;
     }
     if (!state.isAdmin && state.activeTab === 'accounts') {
-      switchTab('daily');
+      state.activeTab = 'daily';
     }
 
-    if (dailyEntryCard) dailyEntryCard.hidden = !state.canEditMeals;
-    if (dailyReadonlyNotice) dailyReadonlyNotice.hidden = state.canEditMeals;
-    if (btnAddRestaurant) btnAddRestaurant.hidden = !state.canEditMeals;
+    const canAccess = hasMealAccess();
+    document.body.classList.toggle('meals-locked', !canAccess);
 
-    if (state.user && !state.canEditMeals && dailyReadonlyNotice) {
-      dailyReadonlyNotice.querySelector('p').textContent =
-        '현재 계정은 식비 기록 권한이 아직 부여되지 않았습니다. 관리자에게 meal_editor 권한 부여를 요청하세요.';
-    } else if (dailyReadonlyNotice) {
-      dailyReadonlyNotice.querySelector('p').textContent =
-        '식비를 기록하거나 식당·메뉴를 추가하려면 기록 권한이 있는 계정으로 로그인하세요.';
+    if (mealsTabbar) mealsTabbar.hidden = !canAccess;
+    if (dailyEntryCard) dailyEntryCard.hidden = !canAccess;
+    if (btnAddRestaurant) btnAddRestaurant.hidden = !canAccess;
+
+    if (authGateCard) {
+      authGateCard.hidden = canAccess;
+      if (!canAccess) {
+        if (!state.authResolved) {
+          if (authGateTitle) authGateTitle.textContent = '인증 상태를 확인하는 중...';
+          if (authGateDesc) authGateDesc.textContent = '잠시만 기다려 주세요.';
+          if (authGateAccount) authGateAccount.hidden = true;
+          if (btnGateLogin) btnGateLogin.hidden = true;
+          if (btnGateSignup) btnGateSignup.hidden = true;
+          if (btnGateRecheck) btnGateRecheck.hidden = true;
+          if (btnGateLogout) btnGateLogout.hidden = true;
+        } else if (!state.user) {
+          if (authGateTitle) authGateTitle.textContent = '로그인이 필요합니다';
+          if (authGateDesc) {
+            authGateDesc.textContent = '식당·메뉴·식비 내역은 계정별로 완전히 분리되어 관리됩니다. 본인 계정으로 로그인하거나 회원가입을 신청해 주세요.';
+          }
+          if (authGateAccount) authGateAccount.hidden = true;
+          if (btnGateLogin) btnGateLogin.hidden = false;
+          if (btnGateSignup) btnGateSignup.hidden = false;
+          if (btnGateRecheck) btnGateRecheck.hidden = true;
+          if (btnGateLogout) btnGateLogout.hidden = true;
+        } else if (state.roleFallback) {
+          if (authGateTitle) authGateTitle.textContent = '데이터베이스 마이그레이션 필요';
+          if (authGateDesc) {
+            authGateDesc.textContent = '다중 사용자 격리 기능을 사용하려면 Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 먼저 실행해야 합니다.';
+          }
+          if (authGateAccount) {
+            authGateAccount.textContent = `계정: ${formatAccountIdentifier(state.user.email || '')}`;
+            authGateAccount.hidden = false;
+          }
+          if (btnGateLogin) btnGateLogin.hidden = true;
+          if (btnGateSignup) btnGateSignup.hidden = true;
+          if (btnGateRecheck) btnGateRecheck.hidden = false;
+          if (btnGateLogout) btnGateLogout.hidden = false;
+        } else {
+          if (authGateTitle) authGateTitle.textContent = '관리자 승인 대기 중';
+          if (authGateDesc) {
+            authGateDesc.textContent = '관리자가 [계정 관리]에서 사용 권한을 승인하면 본인만의 식비 기록과 정산을 이용할 수 있습니다. 다른 사용자의 식비 데이터에는 접근할 수 없습니다.';
+          }
+          if (authGateAccount) {
+            authGateAccount.textContent = `신청 계정: ${formatAccountIdentifier(state.user.email || '')}`;
+            authGateAccount.hidden = false;
+          }
+          if (btnGateLogin) btnGateLogin.hidden = true;
+          if (btnGateSignup) btnGateSignup.hidden = true;
+          if (btnGateRecheck) btnGateRecheck.hidden = false;
+          if (btnGateLogout) btnGateLogout.hidden = false;
+        }
+      }
     }
 
-    renderAllViews();
+    switchTab(state.activeTab);
+    if (canAccess) {
+      renderAllViews();
+    }
   }
 
-  // ── Supabase 데이터 로딩 (페이지네이션으로 1,000건 제한 우회) ──
-  async function fetchAllRows(tableName, orderSpecs) {
+  // ── Supabase 데이터 로딩 (사용자별 필터 + 페이지네이션으로 1,000건 제한 우회) ──
+  async function fetchAllRows(tableName, orderSpecs, userId) {
+    if (!userId) return [];
     let all = [];
     let page = 0;
     const pageSize = 1000;
@@ -495,6 +683,7 @@
       let query = supabaseClient
         .from(tableName)
         .select('*')
+        .eq('user_id', userId)
         .range(page * pageSize, (page + 1) * pageSize - 1);
 
       for (const ord of orderSpecs) {
@@ -519,45 +708,62 @@
     return all;
   }
 
-  async function loadAllMealData() {
-    if (!supabaseClient) {
-      loadLocalCache();
-      renderAllViews();
+  async function loadAllMealData(expectedUserId = state.user?.id) {
+    if (!supabaseClient || !expectedUserId || !state.canEditMeals || state.roleFallback) {
+      clearUserMealData();
+      updateAuthUI();
       return;
     }
+
+    const loadSeq = ++state.dataLoadSeq;
 
     try {
       const [restaurants, menus, entries] = await Promise.all([
         fetchAllRows('meal_restaurants', [
           { column: 'sort_order', ascending: true },
           { column: 'id', ascending: true }
-        ]),
+        ], expectedUserId),
         fetchAllRows('meal_menus', [
           { column: 'sort_order', ascending: true },
           { column: 'id', ascending: true }
-        ]),
+        ], expectedUserId),
         fetchAllRows('meal_entries', [
           { column: 'meal_date', ascending: false },
           { column: 'id', ascending: false }
-        ])
+        ], expectedUserId)
       ]);
+
+      if (loadSeq !== state.dataLoadSeq || state.user?.id !== expectedUserId) {
+        return;
+      }
 
       state.restaurants = restaurants || [];
       state.menus = menus || [];
       state.entries = entries || [];
       state.dbMissingTables = false;
+      state.dbMigrationRequired = false;
       setDbWarning('');
-      saveLocalCache();
+      saveLocalCache(expectedUserId);
     } catch (err) {
+      if (loadSeq !== state.dataLoadSeq || state.user?.id !== expectedUserId) {
+        return;
+      }
       console.error('[Meals] Failed to load data:', err);
       const msg = String(err.message || '').toLowerCase();
-      if (msg.includes('does not exist') || msg.includes('404') || err.code === '42P01' || err.code === 'PGRST205') {
+      const code = String(err.code || '');
+
+      if (code === '42703' || (msg.includes('user_id') && msg.includes('does not exist'))) {
+        state.dbMigrationRequired = true;
+        clearUserMealData();
+        setDbWarning('다중 사용자 DB 마이그레이션이 필요합니다. Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해 주세요.');
+      } else if (msg.includes('does not exist') || msg.includes('404') || code === '42P01' || code === 'PGRST205') {
         state.dbMissingTables = true;
+        clearUserMealData();
         setDbWarning('Supabase SQL Editor에서 scripts/create_meal_tables.sql 을 실행하면 DB 저장이 활성화됩니다.');
       } else {
         setDbWarning('데이터 조회 중 오류가 발생했습니다: ' + err.message);
+        loadLocalCache(expectedUserId);
       }
-      loadLocalCache();
     }
 
     renderAllViews();
@@ -818,7 +1024,7 @@
 
   async function handleDailyEntrySubmit(e) {
     e.preventDefault();
-    if (!state.canEditMeals || !supabaseClient) return;
+    if (!hasMealAccess() || !supabaseClient) return;
 
     const restaurant = state.restaurants.find((r) => String(r.id) === String(state.selectedRestaurantId));
     const menu = state.menus.find((m) => String(m.id) === String(state.selectedMenuId));
@@ -831,6 +1037,7 @@
     const submitBtn = document.getElementById('btnSubmitEntry');
 
     const payload = {
+      user_id: state.user.id,
       meal_date: state.dailyDate,
       meal_type: state.dailyMealType,
       restaurant_id: restaurant.id,
@@ -840,8 +1047,8 @@
       unit_price: Number(menu.price) || 0,
       quantity: Math.max(1, Number(state.quantity) || 1),
       memo: (memoInput?.value || '').trim(),
-      recorded_by: state.user?.id || null,
-      recorded_by_email: state.user?.email || ''
+      recorded_by: state.user.id,
+      recorded_by_email: state.user.email || ''
     };
 
     submitBtn.disabled = true;
@@ -1195,8 +1402,10 @@
     const filterSuffix = state.summaryRestaurantFilter !== 'all'
       ? ` · ${state.summaryRestaurantFilter.replace(/^name:/, '')}`
       : '';
+    const accountLabel = state.user?.email ? formatAccountIdentifier(state.user.email) : '';
+    const accountSuffix = accountLabel ? ` · 계정: ${accountLabel}` : '';
     if (periodTextEl) periodTextEl.textContent = `${range.label}${filterSuffix}`;
-    if (printPeriodLabel) printPeriodLabel.textContent = `정산 기간: ${range.label}${filterSuffix}`;
+    if (printPeriodLabel) printPeriodLabel.textContent = `정산 기간: ${range.label}${filterSuffix}${accountSuffix}`;
     if (btnResetFilter) btnResetFilter.hidden = state.summaryRestaurantFilter === 'all';
 
     // KPI 집계 (현재 필터 기준)
@@ -1445,9 +1654,11 @@
       state.summaryRestaurantFilter === 'all' ? periodEntries : filteredEntries
     );
     const total = filteredEntries.reduce((acc, e) => acc + getEntryTotalPrice(e), 0);
+    const accountLabel = state.user?.email ? formatAccountIdentifier(state.user.email) : '';
+    const accountTag = accountLabel ? ` (${accountLabel})` : '';
 
     const lines = [
-      `[식비 정산 내역] ${range.label}`,
+      `[식비 정산 내역${accountTag}] ${range.label}`,
       `총 합계: ${formatWon(total)} (${filteredEntries.length}건)`,
       '',
       '■ 식당별 지급 금액'
@@ -1632,7 +1843,7 @@
 
   async function handleEditEntrySubmit(e) {
     e.preventDefault();
-    if (!state.canEditMeals || !supabaseClient) return;
+    if (!hasMealAccess() || !supabaseClient) return;
 
     const id = Number(document.getElementById('editEntryId').value);
     const restVal = document.getElementById('editEntryRestaurantSelect').value;
@@ -1684,11 +1895,15 @@
         .from('meal_entries')
         .update(payload)
         .eq('id', id)
+        .eq('user_id', state.user.id)
         .select();
       if (error) throw error;
+      if (!Array.isArray(data) || !data[0]) {
+        throw new Error('본인이 작성한 식비 내역만 수정할 수 있습니다.');
+      }
 
       const idx = state.entries.findIndex((item) => Number(item.id) === id);
-      if (idx !== -1 && Array.isArray(data) && data[0]) {
+      if (idx !== -1) {
         state.entries[idx] = data[0];
         state.entries.sort((a, b) => (b.meal_date.localeCompare(a.meal_date)) || (b.id - a.id));
         saveLocalCache();
@@ -1708,7 +1923,7 @@
   }
 
   async function deleteEntry(entryId) {
-    if (!state.canEditMeals || !supabaseClient) return false;
+    if (!hasMealAccess() || !supabaseClient) return false;
     const entry = state.entries.find((e) => Number(e.id) === Number(entryId));
     if (!entry) return false;
 
@@ -1716,8 +1931,16 @@
     if (!ok) return false;
 
     try {
-      const { error } = await supabaseClient.from('meal_entries').delete().eq('id', entryId);
+      const { data, error } = await supabaseClient
+        .from('meal_entries')
+        .delete()
+        .eq('id', entryId)
+        .eq('user_id', state.user.id)
+        .select('id');
       if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) {
+        throw new Error('본인이 작성한 식비 내역만 삭제할 수 있습니다.');
+      }
 
       state.entries = state.entries.filter((e) => Number(e.id) !== Number(entryId));
       saveLocalCache();
@@ -1782,7 +2005,7 @@
 
   async function handleRestaurantSubmit(e) {
     e.preventDefault();
-    if (!state.canEditMeals || !supabaseClient) return;
+    if (!hasMealAccess() || !supabaseClient) return;
 
     const editId = document.getElementById('restaurantEditId').value;
     const name = document.getElementById('restaurantNameInput').value.trim();
@@ -1801,16 +2024,20 @@
           .from('meal_restaurants')
           .update({ name, note, is_active: isActive, updated_at: new Date().toISOString() })
           .eq('id', Number(editId))
+          .eq('user_id', state.user.id)
           .select();
         if (error) throw error;
+        if (!Array.isArray(data) || !data[0]) {
+          throw new Error('본인이 등록한 식당만 수정할 수 있습니다.');
+        }
         const idx = state.restaurants.findIndex((r) => Number(r.id) === Number(editId));
-        if (idx !== -1 && Array.isArray(data) && data[0]) state.restaurants[idx] = data[0];
+        if (idx !== -1) state.restaurants[idx] = data[0];
         showToast(`'${name}' 식당 정보를 수정했습니다.`);
       } else {
         const nextOrder = state.restaurants.reduce((max, r) => Math.max(max, Number(r.sort_order) || 0), 0) + 1;
         const { data, error } = await supabaseClient
           .from('meal_restaurants')
-          .insert([{ name, note, is_active: isActive, sort_order: nextOrder }])
+          .insert([{ user_id: state.user.id, name, note, is_active: isActive, sort_order: nextOrder }])
           .select();
         if (error) throw error;
         if (Array.isArray(data) && data[0]) {
@@ -1827,7 +2054,10 @@
       renderAllViews();
     } catch (err) {
       console.error('[Meals] Save restaurant failed:', err);
-      alert('식당 저장 실패: ' + err.message);
+      const msg = err?.code === '23505'
+        ? `'${name}' 식당은 이미 등록되어 있습니다.`
+        : err.message;
+      alert('식당 저장 실패: ' + msg);
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = '저장';
@@ -1835,7 +2065,7 @@
   }
 
   async function deleteRestaurant(restaurantId) {
-    if (!state.canEditMeals || !supabaseClient) return;
+    if (!hasMealAccess() || !supabaseClient) return;
     const rest = state.restaurants.find((r) => Number(r.id) === Number(restaurantId));
     if (!rest) return;
 
@@ -1846,8 +2076,16 @@
     if (!confirm(msg)) return;
 
     try {
-      const { error } = await supabaseClient.from('meal_restaurants').delete().eq('id', restaurantId);
+      const { data, error } = await supabaseClient
+        .from('meal_restaurants')
+        .delete()
+        .eq('id', restaurantId)
+        .eq('user_id', state.user.id)
+        .select('id');
       if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) {
+        throw new Error('본인이 등록한 식당만 삭제할 수 있습니다.');
+      }
 
       state.restaurants = state.restaurants.filter((r) => Number(r.id) !== Number(restaurantId));
       state.menus = state.menus.filter((m) => Number(m.restaurant_id) !== Number(restaurantId));
@@ -1902,7 +2140,7 @@
 
   async function handleMenuSubmit(e) {
     e.preventDefault();
-    if (!state.canEditMeals || !supabaseClient) return;
+    if (!hasMealAccess() || !supabaseClient) return;
 
     const editId = document.getElementById('menuEditId').value;
     const restaurantId = Number(document.getElementById('menuRestaurantSelect').value);
@@ -1928,16 +2166,20 @@
             updated_at: new Date().toISOString()
           })
           .eq('id', Number(editId))
+          .eq('user_id', state.user.id)
           .select();
         if (error) throw error;
+        if (!Array.isArray(data) || !data[0]) {
+          throw new Error('본인이 등록한 메뉴만 수정할 수 있습니다.');
+        }
         const idx = state.menus.findIndex((m) => Number(m.id) === Number(editId));
-        if (idx !== -1 && Array.isArray(data) && data[0]) state.menus[idx] = data[0];
+        if (idx !== -1) state.menus[idx] = data[0];
         showToast(`'${name}' 메뉴를 수정했습니다.`);
       } else {
         const nextOrder = state.menus.reduce((max, m) => Math.max(max, Number(m.sort_order) || 0), 0) + 1;
         const { data, error } = await supabaseClient
           .from('meal_menus')
-          .insert([{ restaurant_id: restaurantId, name, price, is_active: isActive, sort_order: nextOrder }])
+          .insert([{ user_id: state.user.id, restaurant_id: restaurantId, name, price, is_active: isActive, sort_order: nextOrder }])
           .select();
         if (error) throw error;
         if (Array.isArray(data) && data[0]) {
@@ -1954,7 +2196,10 @@
       renderAllViews();
     } catch (err) {
       console.error('[Meals] Save menu failed:', err);
-      alert('메뉴 저장 실패: ' + err.message);
+      const msg = err?.code === '23505'
+        ? `해당 식당에 '${name}' 메뉴가 이미 있습니다.`
+        : err.message;
+      alert('메뉴 저장 실패: ' + msg);
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = '저장';
@@ -1962,15 +2207,23 @@
   }
 
   async function deleteMenu(menuId) {
-    if (!state.canEditMeals || !supabaseClient) return;
+    if (!hasMealAccess() || !supabaseClient) return;
     const menu = state.menus.find((m) => Number(m.id) === Number(menuId));
     if (!menu) return;
 
     if (!confirm(`'${menu.name}' 메뉴를 삭제하시겠습니까?\n(기존 식비 내역 금액은 보존됩니다.)`)) return;
 
     try {
-      const { error } = await supabaseClient.from('meal_menus').delete().eq('id', menuId);
+      const { data, error } = await supabaseClient
+        .from('meal_menus')
+        .delete()
+        .eq('id', menuId)
+        .eq('user_id', state.user.id)
+        .select('id');
       if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) {
+        throw new Error('본인이 등록한 메뉴만 삭제할 수 있습니다.');
+      }
 
       state.menus = state.menus.filter((m) => Number(m.id) !== Number(menuId));
       if (String(state.selectedMenuId) === String(menuId)) {
@@ -2190,6 +2443,10 @@
 
   // ── 초기화 ──
   window.addEventListener('DOMContentLoaded', () => {
+    try {
+      localStorage.removeItem(LEGACY_CACHE_KEY);
+    } catch (_) {}
+
     setupDialogs();
     setupTabs();
     bindAuth();
@@ -2199,7 +2456,10 @@
     setupRestaurantAndMenuModals();
     setupAccountEvents();
 
+    if (!supabaseClient) {
+      state.authResolved = true;
+      setDbWarning('Supabase 클라이언트를 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 새로고침하세요.');
+    }
     updateAuthUI();
-    loadAllMealData();
   });
 })();

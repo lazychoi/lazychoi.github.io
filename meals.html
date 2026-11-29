@@ -31,7 +31,7 @@
         <span class="meals-brand-icon" aria-hidden="true">🍽️</span>
         <div class="meals-brand-text">
           <h1 class="meals-brand-title">식비 계산</h1>
-          <span id="roleBadge" class="role-badge role-guest">조회 전용</span>
+          <span id="roleBadge" class="role-badge role-guest">로그인 필요</span>
         </div>
       </div>
       <div class="meals-auth-actions">
@@ -44,7 +44,7 @@
   </header>
 
   <!-- 탭 내비게이션 (모바일: 하단 고정 바 / 데스크톱: 상단 탭 바) -->
-  <nav class="meals-tabbar" aria-label="식비 앱 화면 전환">
+  <nav id="mealsTabbar" class="meals-tabbar" aria-label="식비 앱 화면 전환" hidden>
     <div id="mealsTablist" class="meals-tablist" role="tablist" aria-label="식비 관리 메뉴">
       <button type="button" role="tab" id="tabDaily" class="meals-tab" data-tab="daily" aria-selected="true">
         <span class="tab-icon" aria-hidden="true">✏️</span>
@@ -73,10 +73,24 @@
       <span id="dbWarningText"></span>
     </div>
 
+    <!-- 인증 / 승인 대기 게이트 -->
+    <section id="authGateCard" class="meals-card auth-gate-card" aria-live="polite">
+      <div class="auth-gate-icon" aria-hidden="true">🔐</div>
+      <h2 id="authGateTitle" class="auth-gate-title">인증 상태를 확인하는 중...</h2>
+      <p id="authGateDesc" class="auth-gate-desc">잠시만 기다려 주세요.</p>
+      <div id="authGateAccount" class="auth-gate-account" hidden></div>
+      <div id="authGateActions" class="auth-gate-actions">
+        <button type="button" id="btnGateLogin" class="btn btn-primary" hidden>로그인</button>
+        <button type="button" id="btnGateSignup" class="btn btn-secondary" hidden>회원가입 신청</button>
+        <button type="button" id="btnGateRecheck" class="btn btn-primary" hidden>권한 다시 확인</button>
+        <button type="button" id="btnGateLogout" class="btn btn-danger" hidden>로그아웃</button>
+      </div>
+    </section>
+
     <!-- ============================================================
          탭 1: 일일 식비 기록
          ============================================================ -->
-    <section id="panelDaily" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabDaily" tabindex="0">
+    <section id="panelDaily" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabDaily" tabindex="0" hidden>
       <!-- 날짜 이동 바 -->
       <div class="meals-card date-nav-card">
         <div class="date-nav-row">
@@ -104,12 +118,6 @@
             <strong id="dailyGrandTotal" class="kpi-value">0원</strong>
           </div>
         </div>
-      </div>
-
-      <!-- 로그인 권한 없을 때 안내 -->
-      <div id="dailyReadonlyNotice" class="meals-card readonly-notice" hidden>
-        <p>식비를 기록하거나 식당·메뉴를 추가하려면 기록 권한이 있는 계정으로 로그인하세요.</p>
-        <button type="button" id="btnInlineLogin" class="btn btn-primary btn-block">로그인하여 식비 기록하기</button>
       </div>
 
       <!-- 빠른 식비 입력 폼 (권한 보유 시) -->
@@ -395,8 +403,8 @@
          ============================================================ -->
     <section id="panelAccounts" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabAccounts" hidden>
       <div class="meals-card guide-card">
-        <h2 class="card-title">하위 계정 생성 및 권한 승인</h2>
-        <p class="card-subtitle">식비 계산 앱에만 기록할 수 있는 하위 계정(<code>meal_editor</code>)을 승인·관리합니다.</p>
+        <h2 class="card-title">사용자 계정 생성 및 권한 승인</h2>
+        <p class="card-subtitle">승인된 사용자(<code>meal_editor</code>)는 각자 본인의 식당·메뉴·식비 내역만 독립적으로 관리할 수 있습니다. 관리자도 다른 사용자의 식비 데이터에는 접근할 수 없습니다.</p>
         <ol class="guide-steps">
           <li><strong>사용자 신청:</strong> 상단 <strong>회원가입</strong> 버튼에서 아이디(<code>@hrm.app</code> 자동 변환) 또는 이메일과 비밀번호로 가입을 신청합니다. (또는 Supabase Dashboard → <code>Authentication</code> → <code>Users</code> → <strong>Add user</strong>로 직접 추가할 수 있습니다.)</li>
           <li><strong>관리자 승인:</strong> 아래 목록에서 <strong>새로고침</strong>을 누른 뒤 <code>승인 대기</code> 계정의 <strong>승인 (식비 권한 부여)</strong> 버튼을 누르면 즉시 <code>user_roles</code>에 등록됩니다.</li>
@@ -466,7 +474,7 @@
         <label for="signupPasswordConfirm" class="field-label">비밀번호 확인</label>
         <input type="password" id="signupPasswordConfirm" class="form-control" autocomplete="new-password" minlength="6" placeholder="••••••••" required>
       </div>
-      <p class="signup-notice">회원가입 신청 후 관리자가 <strong>계정 관리</strong>에서 승인해야 식비 기록 권한이 활성화됩니다.</p>
+      <p class="signup-notice">회원가입 신청 후 관리자가 <strong>계정 관리</strong>에서 승인하면 본인만의 독립된 식비 공간에서 기록·정산할 수 있습니다. 다른 사용자는 내 데이터에 접근할 수 없습니다.</p>
       <div class="dialog-actions">
         <button type="button" class="btn btn-secondary" data-close-dialog="signupDialog">취소</button>
         <button type="submit" id="btnSubmitSignup" class="btn btn-primary">가입 신청</button>
