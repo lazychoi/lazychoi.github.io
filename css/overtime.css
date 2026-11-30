@@ -1,0 +1,812 @@
+/* ══════════════════════════════════════════════════════
+   overtime.css — 근로 관리 통합 모듈 전환 바 & 연장 근로 관리 스타일
+   - 결재란 없는 깔끔한 관리자용/근로자별 A4 일람표 출력 지원
+   ══════════════════════════════════════════════════════ */
+
+/* ── Top Module Switcher (연장 근로 관리 ↔ 식비 계산) ── */
+.app-module-bar {
+  background: rgba(255, 255, 255, 0.88);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 12px;
+}
+
+.app-module-inner {
+  max-width: 920px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.module-switch-btn {
+  min-block-size: 38px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 700;
+  transition: all 0.15s ease;
+}
+
+.module-switch-btn:hover:not(.active) {
+  color: var(--text-main);
+}
+
+.module-switch-btn.active {
+  background: #ffffff;
+  color: var(--accent);
+  border-color: rgba(37, 99, 235, 0.28);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+/* ── Daily Overtime Date Box & 2-Item KPI ── */
+.ot-date-picker-box {
+  position: relative;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: var(--target-size);
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.ot-date-picker-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  background: #ffffff;
+}
+
+.ot-date-display {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ot-date-picker-icon {
+  font-size: 15px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ot-date-native-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.ot-daily-kpi-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 8px;
+}
+
+.ot-daily-kpi-grid .daily-kpi-total {
+  grid-column: auto;
+}
+
+/* ── Simplified Daily Entry Input & Worker Check Grid ── */
+.ot-daily-entry-inputs {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.ot-daily-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.ot-daily-select-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ot-worker-check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ot-worker-check-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ot-worker-check-card.is-saved {
+  background: #f0fdf4;
+  border-color: rgba(5, 150, 105, 0.28);
+}
+
+.ot-worker-check-card.is-checked {
+  background: #eff6ff;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.ot-worker-check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  min-inline-size: 0;
+}
+
+.ot-worker-check-label .entry-select-checkbox {
+  margin-top: 2px;
+}
+
+.ot-worker-check-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.ot-worker-check-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.ot-worker-dept {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--text-muted);
+}
+
+.ot-worker-saved-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.ot-saved-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #047857;
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-clear-entry-btn {
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0 6px;
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  border-radius: 6px;
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ot-clear-entry-btn:hover {
+  background: rgba(220, 38, 38, 0.16);
+}
+
+.ot-hours-stepper {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.ot-step-btn {
+  min-block-size: var(--target-size);
+  min-inline-size: 54px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.ot-step-btn:hover {
+  background: var(--surface-subtle);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ot-step-btn:active {
+  transform: scale(0.97);
+}
+
+.ot-hours-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.ot-hours-input {
+  width: 100%;
+  min-block-size: var(--target-size);
+  padding: 8px 46px 8px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-main);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.ot-hours-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  background: #ffffff;
+}
+
+.ot-hours-unit {
+  position: absolute;
+  right: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.ot-save-bar {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ot-unsaved-text {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.ot-unsaved-text.is-ready {
+  color: var(--accent);
+}
+
+/* ── Settlement Report Selector & Single Worker Summary ── */
+.ot-report-selector-card {
+  padding: 12px;
+}
+
+.ot-report-btn-group {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.ot-report-btn {
+  min-block-size: 44px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ot-report-btn:hover:not(.active) {
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.45);
+  color: var(--accent);
+}
+
+.ot-report-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.22);
+}
+
+.ot-report-worker-picker {
+  margin-bottom: 14px;
+}
+
+.ot-single-worker-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.ot-single-worker-kpi {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ot-single-worker-kpi.is-highlight {
+  background: #eff6ff;
+  border-color: rgba(37, 99, 235, 0.3);
+}
+
+.ot-single-worker-kpi .kpi-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.ot-single-worker-kpi strong {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-single-worker-kpi.is-highlight strong {
+  color: var(--accent);
+}
+
+/* ── Responsive Grid & Table Enhancements ── */
+@media (min-width: 640px) {
+  .ot-daily-entry-inputs {
+    grid-template-columns: 280px 1fr;
+  }
+
+  .ot-worker-check-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ot-report-btn-group {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .ot-single-worker-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .ot-kpi-subgrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .ot-save-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .ot-save-bar .btn {
+    min-inline-size: 180px;
+  }
+}
+
+@media (min-width: 860px) {
+  .ot-worker-check-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (width < 600px) {
+  .ot-daily-recorded-table {
+    --label-2: "시간";
+    --label-3: "메모";
+    --label-4: "관리";
+  }
+
+  .ot-daily-recorded-table td:nth-child(2)::before { content: var(--label-2); }
+  .ot-daily-recorded-table td:nth-child(3)::before { content: var(--label-3); }
+  .ot-daily-recorded-table td:nth-child(4)::before { content: var(--label-4); }
+
+  .ot-summary-table {
+    --label-2: "근로자";
+    --label-3: "연장 일수";
+    --label-4: "총 연장시간";
+    --label-5: "적용 시급";
+    --label-6: "연장근로수당";
+  }
+
+  .ot-summary-table td:nth-child(2)::before { content: var(--label-2); }
+  .ot-summary-table td:nth-child(3)::before { content: var(--label-3); }
+  .ot-summary-table td:nth-child(4)::before { content: var(--label-4); }
+  .ot-summary-table td:nth-child(5)::before { content: var(--label-5); }
+  .ot-summary-table td:nth-child(6)::before { content: var(--label-6); }
+
+  .ot-entries-table {
+    --label-2: "근로자";
+    --label-3: "연장시간";
+    --label-4: "기본시급";
+    --label-5: "연장시급";
+    --label-6: "수당";
+    --label-7: "메모";
+    --label-8: "관리";
+  }
+
+  .ot-entries-table td:nth-child(2)::before { content: var(--label-2); }
+  .ot-entries-table td:nth-child(3)::before { content: var(--label-3); }
+  .ot-entries-table td:nth-child(4)::before { content: var(--label-4); }
+  .ot-entries-table td:nth-child(5)::before { content: var(--label-5); }
+  .ot-entries-table td:nth-child(6)::before { content: var(--label-6); }
+  .ot-entries-table td:nth-child(7)::before { content: var(--label-7); }
+  .ot-entries-table td:nth-child(8)::before { content: var(--label-8); }
+
+  .ot-single-worker-table {
+    --label-2: "연장시간";
+    --label-3: "기본시급";
+    --label-4: "연장시급";
+    --label-5: "수당";
+    --label-6: "메모";
+    --label-7: "관리";
+  }
+
+  .ot-single-worker-table td:nth-child(2)::before { content: var(--label-2); }
+  .ot-single-worker-table td:nth-child(3)::before { content: var(--label-3); }
+  .ot-single-worker-table td:nth-child(4)::before { content: var(--label-4); }
+  .ot-single-worker-table td:nth-child(5)::before { content: var(--label-5); }
+  .ot-single-worker-table td:nth-child(6)::before { content: var(--label-6); }
+  .ot-single-worker-table td:nth-child(7)::before { content: var(--label-7); }
+
+  .ot-daily-recorded-table td[data-empty="true"],
+  .ot-entries-table td[data-empty="true"],
+  .ot-single-worker-table td[data-empty="true"],
+  .ot-workers-table td[data-empty="true"] {
+    display: none;
+  }
+
+  .ot-workers-table {
+    --label-2: "기본시급";
+    --label-3: "연장시급배수";
+    --label-4: "메모";
+    --label-5: "상태";
+    --label-6: "관리";
+  }
+
+  .ot-workers-table td:nth-child(2)::before { content: var(--label-2); }
+  .ot-workers-table td:nth-child(3)::before { content: var(--label-3); }
+  .ot-workers-table td:nth-child(4)::before { content: var(--label-4); }
+  .ot-workers-table td:nth-child(5)::before { content: var(--label-5); }
+  .ot-workers-table td:nth-child(6)::before { content: var(--label-6); }
+}
+
+/* ── Worker Management Defaults, Table & Batch Modals ── */
+.ot-defaults-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ot-defaults-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.ot-default-rate-preview {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-default-rate-preview strong {
+  color: var(--accent);
+}
+
+.ot-status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ot-status-badge.is-active {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid rgba(5, 150, 105, 0.25);
+}
+
+.ot-status-badge.is-leave {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid rgba(217, 119, 6, 0.3);
+}
+
+.ot-status-badge.is-retired {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid rgba(100, 116, 139, 0.25);
+}
+
+.ot-workers-table .ot-rate-sub {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.meals-dialog-wide {
+  width: min(96vw, 760px);
+}
+
+.batch-paste-details {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--surface-subtle);
+}
+
+.batch-paste-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  padding: 4px 0;
+}
+
+.batch-paste-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.batch-paste-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batch-add-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 46dvh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.batch-add-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  align-items: center;
+}
+
+.batch-add-row .form-control {
+  min-block-size: 38px;
+  padding: 6px 9px;
+  font-size: 14px;
+  background: #ffffff;
+}
+
+.batch-add-row [data-batch-memo] {
+  grid-column: 1 / -1;
+}
+
+.batch-add-row-remove {
+  justify-self: end;
+}
+
+.batch-row-controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bulk-field-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.bulk-field-row .form-control:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (min-width: 640px) {
+  .batch-add-row {
+    grid-template-columns: 1fr 1.4fr auto;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .batch-add-row [data-batch-memo] {
+    grid-column: auto;
+  }
+
+  .batch-add-row-remove {
+    justify-self: auto;
+  }
+}
+
+@media (min-width: 720px) {
+  .bulk-field-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .bulk-field-row .form-control {
+    width: 190px;
+    flex-shrink: 0;
+  }
+}
+
+/* ── Dedicated A4 Print Layout (결재란 없음) ── */
+@media print {
+  body[data-print-mode^="overtime-"] .meals-main,
+  body[data-print-mode^="overtime-"] .app-module-bar {
+    display: none !important;
+  }
+
+  body:not([data-print-mode^="overtime-"]) #overtimePrintSheet {
+    display: none !important;
+  }
+
+  body[data-print-mode^="overtime-"] #overtimePrintSheet {
+    display: block !important;
+    width: 100%;
+    color: #000000;
+    font-family: 'Noto Sans KR', 'Inter', sans-serif;
+  }
+
+  .ot-print-doc {
+    width: 100%;
+  }
+
+  .ot-print-worker-page {
+    break-after: page;
+    page-break-after: always;
+    padding-bottom: 12px;
+  }
+
+  .ot-print-worker-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .ot-print-head {
+    border-bottom: 2px solid #000000;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .ot-print-title {
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-bottom: 6px;
+  }
+
+  .ot-print-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    font-size: 12.5px;
+    color: #1e293b;
+  }
+
+  .ot-print-worker-info {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px 14px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border: 1px solid #334155;
+    background: #f8fafc;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ot-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ot-print-table th,
+  .ot-print-table td {
+    border: 1px solid #475569;
+    padding: 7px 8px;
+    text-align: left;
+  }
+
+  .ot-print-table thead th {
+    background: #f1f5f9;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .ot-print-table .num-col {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .ot-print-table .center-col {
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .ot-print-table tfoot th,
+  .ot-print-table tfoot td {
+    background: #e2e8f0;
+    font-weight: 800;
+    border-top: 2px solid #0f172a;
+  }
+
+  .ot-print-note {
+    margin-top: 10px;
+    font-size: 11.5px;
+    color: #334155;
+  }
+}

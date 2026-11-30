@@ -18,12 +18,24 @@
   const DEFAULT_AUTH_DOMAIN = 'hrm.app';
   const LEGACY_CACHE_KEY = 'meals_app_cache_v1';
   const CACHE_KEY_PREFIX = 'meals_app_cache_v2_';
+  const WORK_MODULE_KEY = 'work_app_active_module';
   const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
   const CURRENCY_FORMATTER = new Intl.NumberFormat('ko-KR');
 
+  function getInitialModule() {
+    try {
+      const saved = localStorage.getItem(WORK_MODULE_KEY);
+      if (saved === 'overtime' || saved === 'meals') return saved;
+    } catch (_) {}
+    return 'overtime';
+  }
+
+  const initialModule = getInitialModule();
+
   // ── 애플리케이션 상태 ──
   const state = {
-    activeTab: 'daily', // 'daily' | 'summary' | 'restaurants' | 'accounts'
+    activeModule: initialModule, // 'overtime' | 'meals'
+    activeTab: initialModule === 'overtime' ? 'overtime-daily' : 'daily',
     user: null,
     role: null, // 'admin' | 'meal_editor' | null
     isAdmin: false,
@@ -110,6 +122,13 @@
     const dt = parseLocalDate(dateStr);
     if (!dt) return '';
     return WEEKDAYS_KO[dt.getDay()];
+  }
+
+  function formatKoreanFullDate(dateStr) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+    const [y, m, d] = dateStr.split('-');
+    const weekday = getWeekdayLabel(dateStr);
+    return weekday ? `${y}. ${Number(m)}. ${Number(d)}. ${weekday}요일` : `${y}. ${Number(m)}. ${Number(d)}.`;
   }
 
   function formatWon(amount) {
@@ -283,19 +302,74 @@
     });
   }
 
-  // ── 탭 전환 ──
+  // ── 모듈 및 탭 전환 ──
+  function getDefaultTabForModule(moduleName) {
+    return moduleName === 'overtime' ? 'overtime-daily' : 'daily';
+  }
+
+  function syncModuleBarUI() {
+    const btnOvertime = document.getElementById('btnModuleOvertime');
+    const btnMeals = document.getElementById('btnModuleMeals');
+    const overtimeTablist = document.getElementById('overtimeTablist');
+    const mealsTablist = document.getElementById('mealsTablist');
+    const isOvertime = state.activeModule === 'overtime';
+
+    if (btnOvertime) {
+      btnOvertime.classList.toggle('active', isOvertime);
+      btnOvertime.setAttribute('aria-pressed', String(isOvertime));
+    }
+    if (btnMeals) {
+      btnMeals.classList.toggle('active', !isOvertime);
+      btnMeals.setAttribute('aria-pressed', String(!isOvertime));
+    }
+    if (overtimeTablist) overtimeTablist.hidden = !isOvertime;
+    if (mealsTablist) mealsTablist.hidden = isOvertime;
+  }
+
+  function switchModule(moduleName) {
+    if (moduleName !== 'overtime' && moduleName !== 'meals') return;
+    state.activeModule = moduleName;
+    try {
+      localStorage.setItem(WORK_MODULE_KEY, moduleName);
+    } catch (_) {}
+
+    syncModuleBarUI();
+
+    if (state.activeTab === 'accounts' && state.isAdmin) {
+      switchTab('accounts');
+    } else {
+      switchTab(getDefaultTabForModule(moduleName));
+    }
+  }
+
+  function setupModuleSwitcher() {
+    document.querySelectorAll('[data-app-module]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchModule(btn.dataset.appModule);
+      });
+    });
+    syncModuleBarUI();
+  }
+
   function switchTab(tabName) {
     if (tabName === 'accounts' && !state.isAdmin) {
-      tabName = 'daily';
+      tabName = getDefaultTabForModule(state.activeModule);
     }
-    state.activeTab = tabName;
 
     const tabMap = {
+      'overtime-daily': { tab: 'tabOvertimeDaily', panel: 'panelOvertimeDaily' },
+      'overtime-summary': { tab: 'tabOvertimeSummary', panel: 'panelOvertimeSummary' },
+      'overtime-workers': { tab: 'tabOvertimeWorkers', panel: 'panelOvertimeWorkers' },
       daily: { tab: 'tabDaily', panel: 'panelDaily' },
       summary: { tab: 'tabSummary', panel: 'panelSummary' },
       restaurants: { tab: 'tabRestaurants', panel: 'panelRestaurants' },
       accounts: { tab: 'tabAccounts', panel: 'panelAccounts' }
     };
+
+    if (!tabMap[tabName]) {
+      tabName = getDefaultTabForModule(state.activeModule);
+    }
+    state.activeTab = tabName;
 
     const canShowPanels = hasMealAccess();
 
@@ -311,9 +385,16 @@
       }
     });
 
+    const tabOvertimeAccounts = document.getElementById('tabOvertimeAccounts');
+    if (tabOvertimeAccounts) {
+      tabOvertimeAccounts.setAttribute('aria-selected', String(tabName === 'accounts'));
+    }
+
     if (!canShowPanels) return;
 
-    if (tabName === 'summary') {
+    if (tabName.startsWith('overtime-')) {
+      window.OvertimeApp?.onTabActivated?.(tabName);
+    } else if (tabName === 'summary') {
       renderSummaryView();
     } else if (tabName === 'restaurants') {
       renderRestaurantsTab();
@@ -323,11 +404,27 @@
   }
 
   function setupTabs() {
-    document.querySelectorAll('#mealsTablist [role="tab"]').forEach((tabEl) => {
+    document.querySelectorAll('#mealsTabbar [role="tab"]').forEach((tabEl) => {
       tabEl.addEventListener('click', () => {
         switchTab(tabEl.dataset.tab);
       });
     });
+  }
+
+  function getSharedAuthState() {
+    return {
+      user: state.user,
+      role: state.role,
+      isAdmin: state.isAdmin,
+      canEditMeals: state.canEditMeals,
+      hasAccess: hasMealAccess(),
+      roleFallback: state.roleFallback,
+      authResolved: state.authResolved
+    };
+  }
+
+  function notifyOvertimeAuth() {
+    window.OvertimeApp?.onAuthChanged?.(getSharedAuthState());
   }
 
   // ── 인증 & 역할 UI 동기화 ──
@@ -346,6 +443,7 @@
       state.dbMigrationRequired = false;
       setDbWarning('');
       updateAuthUI();
+      notifyOvertimeAuth();
       return;
     }
 
@@ -367,8 +465,9 @@
     if (isFallback) {
       clearUserMealData();
       state.dbMigrationRequired = true;
-      setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해야 다중 사용자 식비 앱을 사용할 수 있습니다.');
+      setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해야 다중 사용자 근로 관리 앱을 사용할 수 있습니다.');
       updateAuthUI();
+      notifyOvertimeAuth();
       return;
     }
 
@@ -376,6 +475,7 @@
       clearUserMealData();
       setDbWarning('');
       updateAuthUI();
+      notifyOvertimeAuth();
       return;
     }
 
@@ -384,6 +484,7 @@
     }
 
     updateAuthUI();
+    notifyOvertimeAuth();
 
     if (state.loadedUserId !== user.id) {
       clearUserMealData();
@@ -417,6 +518,7 @@
       if (!supabaseClient) return;
       clearAllUserCaches();
       clearUserMealData();
+      window.OvertimeApp?.onLogout?.();
       const { error } = await supabaseClient.auth.signOut();
       if (error) {
         alert('로그아웃 실패: ' + error.message);
@@ -558,13 +660,14 @@
   }
 
   function updateAuthUI() {
-    const roleBadge = document.getElementById('roleBadge');
     const userEmailLabel = document.getElementById('userEmailLabel');
     const btnSignup = document.getElementById('btnSignup');
     const btnLogin = document.getElementById('btnLogin');
     const btnLogout = document.getElementById('btnLogout');
+    const appModuleBar = document.getElementById('appModuleBar');
     const mealsTabbar = document.getElementById('mealsTabbar');
     const tabAccounts = document.getElementById('tabAccounts');
+    const tabOvertimeAccounts = document.getElementById('tabOvertimeAccounts');
     const dailyEntryCard = document.getElementById('dailyEntryCard');
     const btnAddRestaurant = document.getElementById('btnAddRestaurant');
 
@@ -589,36 +692,25 @@
       if (userEmailLabel) userEmailLabel.textContent = '';
     }
 
-    if (roleBadge) {
-      roleBadge.classList.remove('role-admin', 'role-editor', 'role-guest', 'role-pending');
-      if (state.isAdmin) {
-        roleBadge.textContent = '관리자';
-        roleBadge.classList.add('role-admin');
-      } else if (state.canEditMeals) {
-        roleBadge.textContent = '식비 기록';
-        roleBadge.classList.add('role-editor');
-      } else if (state.user) {
-        roleBadge.textContent = '승인 대기';
-        roleBadge.classList.add('role-pending');
-      } else {
-        roleBadge.textContent = '로그인 필요';
-        roleBadge.classList.add('role-guest');
-      }
-    }
-
     if (tabAccounts) {
       tabAccounts.hidden = !state.isAdmin;
     }
+    if (tabOvertimeAccounts) {
+      tabOvertimeAccounts.hidden = !state.isAdmin;
+    }
     if (!state.isAdmin && state.activeTab === 'accounts') {
-      state.activeTab = 'daily';
+      state.activeTab = getDefaultTabForModule(state.activeModule);
     }
 
     const canAccess = hasMealAccess();
     document.body.classList.toggle('meals-locked', !canAccess);
 
+    if (appModuleBar) appModuleBar.hidden = !canAccess;
     if (mealsTabbar) mealsTabbar.hidden = !canAccess;
     if (dailyEntryCard) dailyEntryCard.hidden = !canAccess;
     if (btnAddRestaurant) btnAddRestaurant.hidden = !canAccess;
+
+    syncModuleBarUI();
 
     if (authGateCard) {
       authGateCard.hidden = canAccess;
@@ -634,7 +726,7 @@
         } else if (!state.user) {
           if (authGateTitle) authGateTitle.textContent = '로그인이 필요합니다';
           if (authGateDesc) {
-            authGateDesc.textContent = '식당·메뉴·식비 내역은 계정별로 완전히 분리되어 관리됩니다. 본인 계정으로 로그인하거나 회원가입을 신청해 주세요.';
+            authGateDesc.textContent = '연장 근로 관리와 식비 계산 데이터는 계정별로 완전히 분리되어 관리됩니다. 본인 계정으로 로그인하거나 회원가입을 신청해 주세요.';
           }
           if (authGateAccount) authGateAccount.hidden = true;
           if (btnGateLogin) btnGateLogin.hidden = false;
@@ -657,7 +749,7 @@
         } else {
           if (authGateTitle) authGateTitle.textContent = '관리자 승인 대기 중';
           if (authGateDesc) {
-            authGateDesc.textContent = '관리자가 [계정 관리]에서 사용 권한을 승인하면 본인만의 식비 기록과 정산을 이용할 수 있습니다. 다른 사용자의 식비 데이터에는 접근할 수 없습니다.';
+            authGateDesc.textContent = '관리자가 [계정 관리]에서 사용 권한을 승인하면 본인만의 연장 근로 관리와 식비 계산을 이용할 수 있습니다. 다른 사용자의 데이터에는 접근할 수 없습니다.';
           }
           if (authGateAccount) {
             authGateAccount.textContent = `신청 계정: ${formatAccountIdentifier(state.user.email || '')}`;
@@ -1092,7 +1184,7 @@
 
   function renderDailyView() {
     const dateInput = document.getElementById('dailyDateInput');
-    const weekdayLabel = document.getElementById('dailyWeekdayLabel');
+    const dateDisplay = document.getElementById('dailyDateDisplay');
     const listTitleEl = document.getElementById('dailyListDateTitle');
     const lunchTotalEl = document.getElementById('dailyLunchTotal');
     const dinnerTotalEl = document.getElementById('dailyDinnerTotal');
@@ -1105,7 +1197,7 @@
     }
 
     const weekday = getWeekdayLabel(state.dailyDate);
-    if (weekdayLabel) weekdayLabel.textContent = weekday ? `${weekday}요일` : '';
+    if (dateDisplay) dateDisplay.textContent = formatKoreanFullDate(state.dailyDate);
 
     const todayStr = getLocalDateString();
     if (listTitleEl) {
@@ -2914,7 +3006,7 @@
         if (u.role === 'admin') {
           roleBadge = '<span class="role-badge role-admin">관리자</span>';
         } else if (u.role === 'meal_editor') {
-          roleBadge = '<span class="role-badge role-editor">식비 기록</span>';
+          roleBadge = '<span class="role-badge role-editor">근로 관리</span>';
         }
 
         const controlsHtml = u.role === 'admin'
@@ -2926,7 +3018,7 @@
                 u.role === 'meal_editor'
                   ? `<button type="button" class="btn btn-primary btn-sm" data-grant-email="${escapeHtml(u.email)}">이름 저장</button>
                      <button type="button" class="btn btn-danger btn-sm" data-revoke-email="${escapeHtml(u.email)}">권한 해제</button>`
-                  : `<button type="button" class="btn btn-primary btn-sm" data-grant-email="${escapeHtml(u.email)}">승인 (식비 권한 부여)</button>`
+                  : `<button type="button" class="btn btn-primary btn-sm" data-grant-email="${escapeHtml(u.email)}">승인 (근로 관리 부여)</button>`
               }
             </div>
           `;
@@ -2979,6 +3071,24 @@
     }
   }
 
+  // ── 외부 모듈(overtime.js) 공유 컨텍스트 ──
+  window.WorkAppContext = {
+    getSupabaseClient: () => supabaseClient,
+    getAuthState: getSharedAuthState,
+    showToast,
+    setDbWarning,
+    formatWon,
+    formatSignedWon,
+    escapeHtml,
+    formatAccountIdentifier,
+    getLocalDateString,
+    getLocalMonthString,
+    getMonthBounds,
+    shiftDateString,
+    shiftMonthString,
+    getWeekdayLabel
+  };
+
   // ── 초기화 ──
   window.addEventListener('DOMContentLoaded', () => {
     try {
@@ -2986,6 +3096,7 @@
     } catch (_) {}
 
     setupDialogs();
+    setupModuleSwitcher();
     setupTabs();
     bindAuth();
     setupDailyEvents();

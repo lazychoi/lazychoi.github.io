@@ -1,7 +1,7 @@
 {
-  "name": "식비 계산",
-  "short_name": "식비 계산",
-  "description": "일일 식비 기록 및 월간·기간별 식당 정산 앱",
+  "name": "근로 관리",
+  "short_name": "근로 관리",
+  "description": "근로자 연장근로시간·수당 관리 및 식비 계산 통합 앱",
   "start_url": "./meals.html",
   "scope": "./meals.html",
   "display": "standalone",
