@@ -19,10 +19,12 @@
 
   <link rel="stylesheet" href="css/meals.css">
   <link rel="stylesheet" href="css/overtime.css">
+  <link rel="stylesheet" href="css/work-guide.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="js/auth-role.js"></script>
   <script defer src="js/meals.js"></script>
   <script defer src="js/overtime.js"></script>
+  <script defer src="js/work-guide.js"></script>
 </head>
 
 <body>
@@ -37,6 +39,7 @@
       </div>
       <div class="meals-auth-actions">
         <span id="userEmailLabel" class="user-email-label"></span>
+        <button type="button" id="btnOpenGuide" class="btn btn-secondary btn-sm no-print">설명서</button>
         <button type="button" id="btnSignup" class="btn btn-secondary btn-sm">회원가입</button>
         <button type="button" id="btnLogin" class="btn btn-primary btn-sm">로그인</button>
         <button type="button" id="btnLogout" class="btn btn-danger btn-sm" hidden>로그아웃</button>
@@ -1329,6 +1332,26 @@
         <button type="submit" id="btnSubmitBulkWorker" class="btn btn-primary">선택 근로자 일괄 적용</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- 11. 사용 설명서 모달 (연장근로관리 · 식비관리) -->
+  <dialog id="guideDialog" class="meals-dialog guide-dialog no-print" closedby="any" aria-labelledby="guideDialogTitle">
+    <div class="guide-dialog-top">
+      <div class="dialog-header">
+        <h2 id="guideDialogTitle">📖 사용 설명서</h2>
+        <button type="button" class="dialog-close-btn" data-close-dialog="guideDialog" aria-label="닫기">✕</button>
+      </div>
+      <div class="guide-chooser-bar" role="group" aria-label="설명서 선택">
+        <button type="button" id="btnGuideOvertime" class="guide-choice-btn" aria-pressed="false">⏱️ 연장근로관리</button>
+        <button type="button" id="btnGuideMeals" class="guide-choice-btn" aria-pressed="false">🍽️ 식비관리</button>
+      </div>
+    </div>
+    <div id="guideModalBody" class="guide-modal-body">
+      <div id="guideEmptyPrompt" class="guide-empty-prompt">
+        위에서 확인하실 앱 설명서(<strong>연장근로관리</strong> 또는 <strong>식비관리</strong>)를 선택해 주세요.
+      </div>
+      <div id="guideArticleMount" hidden></div>
+    </div>
   </dialog>
 </body>
 

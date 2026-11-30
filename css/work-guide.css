@@ -1,0 +1,342 @@
+/* ══════════════════════════════════════════════════════
+   work-guide.css — 근로 관리(연장근로관리 · 식비관리) 사용 설명서 모달 스타일
+   ══════════════════════════════════════════════════════ */
+
+@media (max-width: 440px) {
+  .meals-auth-actions {
+    gap: 5px;
+  }
+
+  .meals-auth-actions .btn-sm {
+    min-block-size: 34px;
+    padding: 5px 9px;
+    font-size: 12.5px;
+  }
+}
+
+.guide-dialog {
+  width: min(96vw, 680px);
+  max-block-size: 90dvh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.guide-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.guide-dialog-top {
+  flex-shrink: 0;
+  padding: 16px 20px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--border);
+}
+
+.guide-dialog-top .dialog-header {
+  margin-bottom: 12px;
+}
+
+.guide-chooser-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.guide-choice-btn {
+  min-block-size: 44px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.guide-choice-btn:hover:not(.active) {
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.45);
+  color: var(--accent);
+}
+
+.guide-choice-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.22);
+}
+
+.guide-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px 28px;
+  background: var(--surface-subtle);
+  scroll-behavior: smooth;
+}
+
+.guide-empty-prompt {
+  margin: 12px 0;
+  padding: 28px 18px;
+  border-radius: 14px;
+  border: 1px dashed var(--border-strong);
+  background: #ffffff;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.guide-empty-prompt strong {
+  color: var(--text-main);
+}
+
+.guide-article {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.guide-intro-box {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-main);
+}
+
+.guide-intro-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+/* ── 목차 카드 ── */
+.guide-toc {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #eff6ff;
+  border: 1px solid rgba(37, 99, 235, 0.22);
+}
+
+.guide-toc-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #1e40af;
+}
+
+.guide-toc-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 5px;
+}
+
+.guide-toc-list a {
+  display: inline-block;
+  padding: 2px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+.guide-toc-list a:hover {
+  text-decoration: underline;
+}
+
+/* ── 단계 섹션 ── */
+.guide-section {
+  padding: 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.guide-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.guide-section-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.4;
+}
+
+.guide-top-link {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-decoration: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.guide-top-link:hover {
+  color: var(--accent);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.guide-section p {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-main);
+}
+
+.guide-section p:last-child {
+  margin-bottom: 0;
+}
+
+.guide-steps-ol,
+.guide-bullets {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-main);
+}
+
+.guide-subhead {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.guide-callout {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  background: #f8fafc;
+  border-left: 3px solid var(--accent);
+  color: #334155;
+}
+
+.guide-callout.is-tip {
+  background: #ecfdf5;
+  border-left-color: #059669;
+  color: #065f46;
+}
+
+.guide-callout.is-important {
+  background: #fffbeb;
+  border-left-color: #d97706;
+  color: #92400e;
+}
+
+.guide-overview-table-wrap {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.guide-overview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.guide-overview-table th,
+.guide-overview-table td {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.5;
+}
+
+.guide-overview-table thead th {
+  background: var(--surface-subtle);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.guide-overview-table td:first-child {
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.guide-shot-figure {
+  margin: 12px auto 6px;
+  max-inline-size: 310px;
+  text-align: center;
+}
+
+.guide-shot-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.1);
+}
+
+.guide-shot-figure figcaption {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.guide-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guide-faq-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.guide-faq-q {
+  font-weight: 800;
+  color: var(--text-main);
+  margin-bottom: 4px;
+}
+
+.guide-faq-a {
+  color: #334155;
+}
+
+@media (min-width: 600px) {
+  .guide-toc-list {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 16px;
+  }
+}
+
+@media print {
+  #btnOpenGuide,
+  #guideDialog {
+    display: none !important;
+  }
+}
