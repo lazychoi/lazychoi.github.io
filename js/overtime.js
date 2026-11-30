@@ -485,14 +485,28 @@
     if (btnSaveBatch) btnSaveBatch.addEventListener('click', saveDailyBatch);
   }
 
+  function getOvertimeEntrySaveErrorMsg(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '');
+    if (code === '23514' || msg.toLowerCase().includes('overtime_hours')) {
+      setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 0시간 저장이 활성화됩니다.');
+      return 'DB 제약조건이 아직 0시간을 허용하지 않습니다.\nSupabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해 주세요.';
+    }
+    if (code === '23505') {
+      return '해당 날짜에 같은 근로자의 기록이 이미 존재합니다.';
+    }
+    return msg;
+  }
+
   function updateDailyKPIs() {
     const countEl = document.getElementById('otDailyWorkerCount');
     const allowanceEl = document.getElementById('otDailyTotalAllowance');
 
     const dayEntries = state.entries.filter((e) => e.work_date === state.dailyDate);
+    const overtimeWorkerCount = dayEntries.filter((e) => toTenths(e.overtime_hours) > 0).length;
     const totalAllowance = dayEntries.reduce((sum, e) => sum + getEntryAllowance(e), 0);
 
-    if (countEl) countEl.textContent = `${dayEntries.length}명`;
+    if (countEl) countEl.textContent = `${overtimeWorkerCount}명`;
     if (allowanceEl) allowanceEl.textContent = formatWon(totalAllowance);
   }
 
@@ -516,7 +530,9 @@
 
     const rawHours = (hoursInput?.value || '').trim();
     const hasHoursVal = rawHours !== '';
-    const tenths = hasHoursVal ? toTenths(rawHours) : 0;
+    const parsedHours = Number(rawHours);
+    const isValidHours = hasHoursVal && Number.isFinite(parsedHours) && parsedHours >= 0 && parsedHours <= 24;
+    const tenths = isValidHours ? toTenths(rawHours) : 0;
 
     if (selectedCount === 0) {
       if (previewEl) {
@@ -530,9 +546,9 @@
       return;
     }
 
-    if (!hasHoursVal || tenths <= 0) {
+    if (!isValidHours) {
       if (previewEl) {
-        previewEl.textContent = `${selectedCount}명 선택됨 — 0.1시간 이상 입력해 주세요.`;
+        previewEl.textContent = `${selectedCount}명 선택됨 — 연장 시간(0.0 ~ 24.0)을 입력해 주세요.`;
         previewEl.classList.remove('is-ready');
       }
       if (btnSave) {
@@ -756,12 +772,13 @@
     const hoursInput = document.getElementById('otDailyHoursInput');
     const memoInput = document.getElementById('otDailyMemoInput');
     const rawHours = (hoursInput?.value || '').trim();
-    const tenths = toTenths(rawHours);
-    if (rawHours === '' || tenths <= 0) {
-      showToast('0.1시간 이상 입력해 주세요.');
+    const parsedHours = Number(rawHours);
+    if (rawHours === '' || !Number.isFinite(parsedHours) || parsedHours < 0 || parsedHours > 24) {
+      showToast('0.0 ~ 24.0시간 범위로 입력해 주세요.');
       hoursInput?.focus();
       return;
     }
+    const tenths = toTenths(rawHours);
 
     const memo = (memoInput?.value || '').trim();
     const nowIso = new Date().toISOString();
@@ -807,7 +824,7 @@
       renderAll();
     } catch (err) {
       console.error('[Overtime] Failed to save daily batch:', err);
-      alert('연장근로 저장 실패: ' + err.message);
+      alert('연장근로 저장 실패: ' + getOvertimeEntrySaveErrorMsg(err));
     } finally {
       if (btnSave) {
         btnSave.textContent = '저장';
@@ -1013,7 +1030,9 @@
         });
       }
       const g = groups.get(key);
-      g.dates.add(entry.work_date);
+      if (toTenths(entry.overtime_hours) > 0) {
+        g.dates.add(entry.work_date);
+      }
       g.totalTenths += toTenths(entry.overtime_hours);
       g.totalAllowance += getEntryAllowance(entry);
       g.baseWages.add(Number(entry.hourly_wage) || DEFAULT_HOURLY_WAGE);
@@ -1896,15 +1915,16 @@
 
     const id = Number(document.getElementById('editOtEntryId').value);
     const workDate = document.getElementById('editOtEntryDate').value;
-    const tenths = toTenths(document.getElementById('editOtEntryHours').value);
+    const rawHours = (document.getElementById('editOtEntryHours').value || '').trim();
+    const parsedHours = Number(rawHours);
+    if (rawHours === '' || !Number.isFinite(parsedHours) || parsedHours < 0 || parsedHours > 24) {
+      alert('연장 시간은 0.0 ~ 24.0시간 범위로 입력해 주세요.');
+      return;
+    }
+    const tenths = toTenths(rawHours);
     const wage = Math.max(0, parseInt(document.getElementById('editOtEntryWage').value, 10) || 0);
     const mult = normalizeMultiplier(document.getElementById('editOtEntryMultiplier').value, state.defaultMultiplier);
     const memo = document.getElementById('editOtEntryMemo').value.trim();
-
-    if (tenths <= 0) {
-      alert('연장 시간은 0.1시간 이상으로 입력해 주세요. (0시간으로 삭제하려면 삭제 버튼을 누르세요.)');
-      return;
-    }
 
     const submitBtn = document.getElementById('btnSubmitEditOtEntry');
     submitBtn.disabled = true;
@@ -1942,10 +1962,7 @@
       showToast('연장근로 내역을 수정했습니다.');
     } catch (err) {
       console.error('[Overtime] Update entry failed:', err);
-      const msg = err?.code === '23505'
-        ? '해당 날짜에 같은 근로자의 기록이 이미 존재합니다.'
-        : err.message;
-      alert('수정 실패: ' + msg);
+      alert('수정 실패: ' + getOvertimeEntrySaveErrorMsg(err));
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = '수정 저장';
