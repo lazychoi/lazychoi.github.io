@@ -54,6 +54,10 @@
     summaryEndDate: getMonthBounds(getLocalMonthString()).end,
     summaryRestaurantFilter: 'all', // 'all' | 'name:<restaurant_name>'
     summaryMealTypeFilter: 'all', // 'all' | 'lunch' | 'dinner'
+    selectedSummaryEntryIds: new Set(),
+
+    // 메뉴 수정 모달 일괄 동기화용 원본 단가
+    editingMenuOriginalPrice: null,
 
     // 관리자 계정 목록
     authUsers: [],
@@ -245,6 +249,8 @@
     state.selectedMenuId = '';
     state.summaryRestaurantFilter = 'all';
     state.summaryMealTypeFilter = 'all';
+    state.selectedSummaryEntryIds.clear();
+    state.editingMenuOriginalPrice = null;
     state.authUsers = [];
     state.accountsLoaded = false;
   }
@@ -849,6 +855,10 @@
 
     const setMealType = (type) => {
       state.dailyMealType = type;
+      const dailyEntryCard = document.getElementById('dailyEntryCard');
+      if (dailyEntryCard) {
+        dailyEntryCard.dataset.mealType = type;
+      }
       if (btnMealLunch) {
         btnMealLunch.classList.toggle('active', type === 'lunch');
         btnMealLunch.setAttribute('aria-pressed', String(type === 'lunch'));
@@ -1147,7 +1157,7 @@
           : '';
 
         return `
-          <article class="entry-item">
+          <article class="entry-item entry-item-${mealClass}">
             <div class="entry-item-top">
               <div class="entry-item-title-wrap">
                 <div class="entry-item-headline">
@@ -1324,6 +1334,48 @@
     if (btnCopySettlement) btnCopySettlement.addEventListener('click', copySettlementText);
     if (btnExportCsv) btnExportCsv.addEventListener('click', exportSummaryCsv);
     if (btnPrintSummary) btnPrintSummary.addEventListener('click', () => window.print());
+
+    const selectAllCheckbox = document.getElementById('summarySelectAllCheckbox');
+    const btnToggleSelectAll = document.getElementById('btnToggleSelectAllEntries');
+    const btnOpenBulkPrice = document.getElementById('btnOpenBulkPriceModal');
+
+    const toggleSelectAllVisible = (forceSelect) => {
+      const { filteredEntries } = getSummaryDatasets();
+      const allSelected =
+        filteredEntries.length > 0 &&
+        filteredEntries.every((item) => state.selectedSummaryEntryIds.has(Number(item.id)));
+      const shouldSelect = typeof forceSelect === 'boolean' ? forceSelect : !allSelected;
+
+      state.selectedSummaryEntryIds.clear();
+      if (shouldSelect) {
+        filteredEntries.forEach((item) => state.selectedSummaryEntryIds.add(Number(item.id)));
+      }
+
+      const tbody = document.getElementById('summaryEntriesTableBody');
+      if (tbody) {
+        tbody.querySelectorAll('[data-select-entry]').forEach((cb) => {
+          const checked = shouldSelect && state.selectedSummaryEntryIds.has(Number(cb.dataset.selectEntry));
+          cb.checked = checked;
+          const row = cb.closest('tr');
+          if (row) row.classList.toggle('selected-entry-row', checked);
+        });
+      }
+      syncSummarySelectionUI(filteredEntries);
+    };
+
+    if (selectAllCheckbox) {
+      selectAllCheckbox.addEventListener('change', () => {
+        toggleSelectAllVisible(selectAllCheckbox.checked);
+      });
+    }
+    if (btnToggleSelectAll) {
+      btnToggleSelectAll.addEventListener('click', () => {
+        toggleSelectAllVisible();
+      });
+    }
+    if (btnOpenBulkPrice) {
+      btnOpenBulkPrice.addEventListener('click', openBulkPriceModal);
+    }
   }
 
   function getCurrentDateRange() {
@@ -1536,12 +1588,305 @@
     });
   }
 
+  function formatSignedWon(diff) {
+    const num = Math.round(Number(diff) || 0);
+    if (num > 0) return `+${formatWon(num)}`;
+    if (num < 0) return `-${formatWon(Math.abs(num))}`;
+    return '변동 없음';
+  }
+
+  function summarizePriceChange(entries, newUnitPrice) {
+    const targetPrice = Math.max(0, Math.round(Number(newUnitPrice) || 0));
+    let servings = 0;
+    let beforeTotal = 0;
+    let afterTotal = 0;
+    let changedCount = 0;
+
+    for (const entry of entries) {
+      const qty = Math.max(1, Number(entry.quantity) || 1);
+      const currentTotal = getEntryTotalPrice(entry);
+      servings += qty;
+      beforeTotal += currentTotal;
+      afterTotal += targetPrice * qty;
+      if (Number(entry.unit_price) !== targetPrice) {
+        changedCount += 1;
+      }
+    }
+
+    return {
+      count: entries.length,
+      changedCount,
+      servings,
+      beforeTotal,
+      afterTotal,
+      diff: afterTotal - beforeTotal
+    };
+  }
+
+  function renderBulkPreviewHtml(summary, { emptyText = '변경할 내역이 없습니다.', newUnitPrice = 0 } = {}) {
+    if (!summary || summary.changedCount === 0) {
+      return `<span class="bulk-preview-empty">${escapeHtml(emptyText)}</span>`;
+    }
+
+    const diffClass = summary.diff > 0 ? ' is-plus' : summary.diff < 0 ? ' is-minus' : '';
+    return `
+      <div><strong>변경 대상:</strong> ${summary.changedCount}건 (${summary.servings}인분) → 단가 <strong>${formatWon(newUnitPrice)}</strong></div>
+      <div>
+        <strong>합계 변화:</strong> ${formatWon(summary.beforeTotal)} → <strong>${formatWon(summary.afterTotal)}</strong>
+        <span class="bulk-preview-diff${diffClass}">(${formatSignedWon(summary.diff)})</span>
+      </div>
+    `;
+  }
+
+  async function bulkUpdateEntryUnitPrices(entryIds, newUnitPrice) {
+    if (!hasMealAccess() || !supabaseClient) {
+      throw new Error('식비 기록 권한이 없습니다.');
+    }
+
+    const uniqueIds = Array.from(
+      new Set(entryIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0))
+    );
+    if (uniqueIds.length === 0) {
+      return { updatedCount: 0 };
+    }
+
+    const cleanPrice = Math.max(0, Math.round(Number(newUnitPrice) || 0));
+    const nowIso = new Date().toISOString();
+    const chunkSize = 200;
+    const updatedById = new Map();
+
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const chunk = uniqueIds.slice(i, i + chunkSize);
+      const { data, error } = await supabaseClient
+        .from('meal_entries')
+        .update({ unit_price: cleanPrice, updated_at: nowIso })
+        .in('id', chunk)
+        .eq('user_id', state.user.id)
+        .select();
+      if (error) throw error;
+
+      if (Array.isArray(data)) {
+        data.forEach((row) => updatedById.set(Number(row.id), row));
+      }
+    }
+
+    if (updatedById.size === 0) {
+      throw new Error('본인이 작성한 식비 내역만 일괄 수정할 수 있습니다.');
+    }
+
+    state.entries = state.entries.map((item) => updatedById.get(Number(item.id)) || item);
+    state.entries.sort((a, b) => (b.meal_date.localeCompare(a.meal_date)) || (b.id - a.id));
+    saveLocalCache();
+
+    return { updatedCount: updatedById.size };
+  }
+
+  function syncSummarySelectionUI(visibleEntries) {
+    const bulkBar = document.getElementById('summaryBulkBar');
+    const selectAllCheckbox = document.getElementById('summarySelectAllCheckbox');
+    const btnToggleSelectAll = document.getElementById('btnToggleSelectAllEntries');
+    const statusEl = document.getElementById('summarySelectedStatus');
+    const btnOpenBulkPrice = document.getElementById('btnOpenBulkPriceModal');
+
+    const visibleList = Array.isArray(visibleEntries) ? visibleEntries : [];
+    const canBulkEdit = hasMealAccess() && visibleList.length > 0;
+
+    if (bulkBar) bulkBar.hidden = !canBulkEdit;
+    if (selectAllCheckbox) selectAllCheckbox.hidden = !hasMealAccess();
+
+    const selectedItems = visibleList.filter((e) => state.selectedSummaryEntryIds.has(Number(e.id)));
+    const selectedCount = selectedItems.length;
+    const allSelected = visibleList.length > 0 && selectedCount === visibleList.length;
+
+    if (selectAllCheckbox) {
+      selectAllCheckbox.checked = allSelected;
+      selectAllCheckbox.indeterminate = selectedCount > 0 && !allSelected;
+    }
+
+    if (btnToggleSelectAll) {
+      btnToggleSelectAll.textContent = allSelected ? '선택 해제' : '전체 선택';
+    }
+
+    if (statusEl) {
+      if (selectedCount > 0) {
+        const selectedTotal = selectedItems.reduce((sum, item) => sum + getEntryTotalPrice(item), 0);
+        statusEl.textContent = `${selectedCount}건 선택됨 (합계 ${formatWon(selectedTotal)})`;
+      } else {
+        statusEl.textContent = '수정할 내역을 체크하여 선택하세요';
+      }
+    }
+
+    if (btnOpenBulkPrice) {
+      btnOpenBulkPrice.disabled = selectedCount === 0;
+    }
+  }
+
+  function getSelectedSummaryEntries() {
+    const { filteredEntries } = getSummaryDatasets();
+    return filteredEntries.filter((e) => state.selectedSummaryEntryIds.has(Number(e.id)));
+  }
+
+  function setupBulkPriceModal() {
+    const form = document.getElementById('bulkPriceForm');
+    const priceInput = document.getElementById('bulkPriceNewUnitPrice');
+    const btnUseMenuPrice = document.getElementById('btnBulkUseMenuPrice');
+
+    if (priceInput) {
+      priceInput.addEventListener('input', updateBulkPricePreview);
+    }
+    if (btnUseMenuPrice) {
+      btnUseMenuPrice.addEventListener('click', () => {
+        if (priceInput && btnUseMenuPrice.dataset.menuPrice !== undefined) {
+          priceInput.value = btnUseMenuPrice.dataset.menuPrice;
+          updateBulkPricePreview();
+        }
+      });
+    }
+    if (form) {
+      form.addEventListener('submit', handleBulkPriceSubmit);
+    }
+  }
+
+  function openBulkPriceModal() {
+    if (!hasMealAccess()) return;
+    const selectedEntries = getSelectedSummaryEntries();
+    if (selectedEntries.length === 0) {
+      showToast('먼저 수정할 식비 내역을 선택해 주세요.');
+      return;
+    }
+
+    const summaryEl = document.getElementById('bulkPriceTargetSummary');
+    const multiWarnEl = document.getElementById('bulkPriceMultiMenuWarn');
+    const btnUseMenuPrice = document.getElementById('btnBulkUseMenuPrice');
+    const priceInput = document.getElementById('bulkPriceNewUnitPrice');
+    const dialog = document.getElementById('bulkPriceDialog');
+
+    const totalServings = selectedEntries.reduce((acc, e) => acc + (Number(e.quantity) || 1), 0);
+    const currentTotal = selectedEntries.reduce((acc, e) => acc + getEntryTotalPrice(e), 0);
+    const uniqueMenuKeys = new Set(selectedEntries.map((e) => `${e.restaurant_name}::${e.menu_name}`));
+    const uniqueMenuIds = new Set(
+      selectedEntries.map((e) => (e.menu_id ? Number(e.menu_id) : null)).filter(Boolean)
+    );
+
+    const matchedMenu =
+      uniqueMenuIds.size === 1 && selectedEntries.every((e) => Number(e.menu_id) === Number(selectedEntries[0].menu_id))
+        ? state.menus.find((m) => Number(m.id) === Number(selectedEntries[0].menu_id))
+        : null;
+
+    if (summaryEl) {
+      const labelSuffix = uniqueMenuKeys.size === 1
+        ? ` · <strong>${escapeHtml(selectedEntries[0].restaurant_name)} - ${escapeHtml(selectedEntries[0].menu_name)}</strong>`
+        : ` · ${uniqueMenuKeys.size}종 메뉴`;
+      summaryEl.innerHTML =
+        `선택 내역 <strong>${selectedEntries.length}건</strong> (${totalServings}인분)${labelSuffix}<br>` +
+        `현재 합계: <strong>${formatWon(currentTotal)}</strong>`;
+    }
+
+    if (multiWarnEl) {
+      multiWarnEl.hidden = uniqueMenuKeys.size <= 1;
+    }
+
+    if (btnUseMenuPrice) {
+      if (matchedMenu) {
+        btnUseMenuPrice.hidden = false;
+        btnUseMenuPrice.dataset.menuPrice = String(matchedMenu.price);
+        btnUseMenuPrice.textContent = `현재 메뉴 가격 (${formatWon(matchedMenu.price)}) 적용`;
+      } else {
+        btnUseMenuPrice.hidden = true;
+        delete btnUseMenuPrice.dataset.menuPrice;
+      }
+    }
+
+    if (priceInput) {
+      priceInput.value = matchedMenu
+        ? String(matchedMenu.price)
+        : String(Number(selectedEntries[0].unit_price) || 0);
+    }
+
+    updateBulkPricePreview();
+    if (dialog && !dialog.open) dialog.showModal();
+    if (priceInput) {
+      priceInput.focus();
+      priceInput.select();
+    }
+  }
+
+  function updateBulkPricePreview() {
+    const priceInput = document.getElementById('bulkPriceNewUnitPrice');
+    const previewEl = document.getElementById('bulkPriceCalcPreview');
+    if (!priceInput || !previewEl) return;
+
+    const rawVal = priceInput.value.trim();
+    if (rawVal === '') {
+      previewEl.innerHTML = '<span class="bulk-preview-empty">새 단가를 입력하면 변경 결과를 미리 확인할 수 있습니다.</span>';
+      return;
+    }
+
+    const newUnitPrice = Math.max(0, parseInt(rawVal, 10) || 0);
+    const selectedEntries = getSelectedSummaryEntries();
+    const summary = summarizePriceChange(selectedEntries, newUnitPrice);
+
+    previewEl.innerHTML = renderBulkPreviewHtml(summary, {
+      emptyText: '선택한 내역이 모두 이미 입력한 단가와 동일합니다.',
+      newUnitPrice
+    });
+  }
+
+  async function handleBulkPriceSubmit(e) {
+    e.preventDefault();
+    if (!hasMealAccess() || !supabaseClient) return;
+
+    const selectedEntries = getSelectedSummaryEntries();
+    if (selectedEntries.length === 0) {
+      showToast('선택된 식비 내역이 없습니다.');
+      return;
+    }
+
+    const priceInput = document.getElementById('bulkPriceNewUnitPrice');
+    const newUnitPrice = Math.max(0, parseInt(priceInput?.value, 10) || 0);
+    const changedEntries = selectedEntries.filter((item) => Number(item.unit_price) !== newUnitPrice);
+
+    if (changedEntries.length === 0) {
+      showToast('이미 모든 선택 내역이 해당 단가입니다.');
+      return;
+    }
+
+    const submitBtn = document.getElementById('btnSubmitBulkPrice');
+    submitBtn.disabled = true;
+    submitBtn.textContent = '적용 중...';
+
+    try {
+      const { updatedCount } = await bulkUpdateEntryUnitPrices(
+        changedEntries.map((item) => item.id),
+        newUnitPrice
+      );
+
+      state.selectedSummaryEntryIds.clear();
+      const dialog = document.getElementById('bulkPriceDialog');
+      if (dialog?.open) dialog.close();
+
+      renderAllViews();
+      showToast(`${updatedCount}건의 식비 단가를 ${formatWon(newUnitPrice)}으로 일괄 수정했습니다.`);
+    } catch (err) {
+      console.error('[Meals] Bulk price update failed:', err);
+      alert('일괄 단가 수정 실패: ' + err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '단가 일괄 적용';
+    }
+  }
+
   function renderSummaryEntriesTable(entries) {
     const countEl = document.getElementById('summaryEntriesCount');
     const emptyEl = document.getElementById('summaryEntriesEmpty');
     const wrapEl = document.getElementById('entriesTableWrap');
     const tbody = document.getElementById('summaryEntriesTableBody');
     const tfoot = document.getElementById('summaryEntriesTableFoot');
+
+    const visibleIds = new Set(entries.map((e) => Number(e.id)));
+    for (const id of Array.from(state.selectedSummaryEntryIds)) {
+      if (!visibleIds.has(id)) state.selectedSummaryEntryIds.delete(id);
+    }
 
     if (countEl) countEl.textContent = `${entries.length}건`;
     if (!tbody || !tfoot || !wrapEl || !emptyEl) return;
@@ -1551,6 +1896,7 @@
       wrapEl.hidden = true;
       tbody.innerHTML = '';
       tfoot.innerHTML = '';
+      syncSummarySelectionUI([]);
       return;
     }
 
@@ -1576,6 +1922,7 @@
       grandTotal += getEntryTotalPrice(item);
     }
 
+    const canEdit = hasMealAccess();
     const rowsHtml = [];
     for (const [dateStr, dayList] of byDate.entries()) {
       const weekday = getWeekdayLabel(dateStr);
@@ -1587,6 +1934,7 @@
         dayTotal += amt;
         dayServings += Number(entry.quantity) || 1;
 
+        const isSelected = canEdit && state.selectedSummaryEntryIds.has(Number(entry.id));
         const mealLabel = entry.meal_type === 'lunch' ? '☀️ 중식' : '🌙 석식';
         const mealClass = entry.meal_type === 'lunch' ? 'lunch' : 'dinner';
         const manageCell = state.canEditMeals
@@ -1598,9 +1946,18 @@
           `
           : '<td class="action-col no-print" data-empty="true">-</td>';
 
+        const dateCell = canEdit
+          ? `
+            <label class="entry-select-label">
+              <input type="checkbox" class="entry-select-checkbox no-print" data-select-entry="${entry.id}" ${isSelected ? 'checked' : ''} aria-label="${dateStr} ${escapeHtml(entry.restaurant_name)} ${escapeHtml(entry.menu_name)} 선택">
+              <span>${dateStr} (${weekday})</span>
+            </label>
+          `
+          : `${dateStr} (${weekday})`;
+
         rowsHtml.push(`
-          <tr>
-            <th scope="row">${dateStr} (${weekday})</th>
+          <tr class="${isSelected ? 'selected-entry-row' : ''}">
+            <th scope="row">${dateCell}</th>
             <td><span class="meal-type-badge ${mealClass}">${mealLabel}</span></td>
             <td>${escapeHtml(entry.restaurant_name)}</td>
             <td>${escapeHtml(entry.menu_name)}</td>
@@ -1635,12 +1992,28 @@
       </tr>
     `;
 
+    tbody.querySelectorAll('[data-select-entry]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const id = Number(cb.dataset.selectEntry);
+        if (cb.checked) {
+          state.selectedSummaryEntryIds.add(id);
+        } else {
+          state.selectedSummaryEntryIds.delete(id);
+        }
+        const row = cb.closest('tr');
+        if (row) row.classList.toggle('selected-entry-row', cb.checked);
+        syncSummarySelectionUI(sorted);
+      });
+    });
+
     tbody.querySelectorAll('[data-summary-edit]').forEach((btn) => {
       btn.addEventListener('click', () => openEditEntryModal(Number(btn.dataset.summaryEdit)));
     });
     tbody.querySelectorAll('[data-summary-delete]').forEach((btn) => {
       btn.addEventListener('click', () => deleteEntry(Number(btn.dataset.summaryDelete)));
     });
+
+    syncSummarySelectionUI(sorted);
   }
 
   async function copySettlementText() {
@@ -1972,6 +2345,19 @@
     if (menuForm) {
       menuForm.addEventListener('submit', handleMenuSubmit);
     }
+
+    const syncInputs = [
+      { id: 'menuPriceInput', evt: 'input' },
+      { id: 'menuSyncEntriesCheckbox', evt: 'change' },
+      { id: 'menuSyncScopeSelect', evt: 'change' },
+      { id: 'menuSyncStartDate', evt: 'change' },
+      { id: 'menuSyncEndDate', evt: 'change' },
+      { id: 'menuSyncOnlyOldPrice', evt: 'change' }
+    ];
+    syncInputs.forEach(({ id, evt }) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener(evt, updateMenuBulkSyncUI);
+    });
   }
 
   function openRestaurantModal(restaurantId = null) {
@@ -2102,6 +2488,100 @@
     }
   }
 
+  function getMenuBulkSyncTargets(menuId, originalPrice, newPrice) {
+    const targetMenuId = Number(menuId);
+    if (!targetMenuId) return [];
+
+    const scope = document.getElementById('menuSyncScopeSelect')?.value || 'all';
+    const startDate = document.getElementById('menuSyncStartDate')?.value || '';
+    const endDate = document.getElementById('menuSyncEndDate')?.value || '';
+    const onlyOldPrice = document.getElementById('menuSyncOnlyOldPrice')?.checked !== false;
+    const monthBounds = getMonthBounds(getLocalMonthString());
+    const cleanNewPrice = Math.max(0, Math.round(Number(newPrice) || 0));
+    const cleanOldPrice = Math.max(0, Math.round(Number(originalPrice) || 0));
+
+    return state.entries.filter((entry) => {
+      if (Number(entry.menu_id) !== targetMenuId) return false;
+      if (Number(entry.unit_price) === cleanNewPrice) return false;
+
+      if (scope === 'this_month') {
+        if (entry.meal_date < monthBounds.start || entry.meal_date > monthBounds.end) return false;
+      } else if (scope === 'from_date') {
+        if (startDate && entry.meal_date < startDate) return false;
+      } else if (scope === 'range') {
+        if (startDate && entry.meal_date < startDate) return false;
+        if (endDate && entry.meal_date > endDate) return false;
+      }
+
+      if (cleanNewPrice !== cleanOldPrice && onlyOldPrice) {
+        if (Number(entry.unit_price) !== cleanOldPrice) return false;
+      }
+
+      return true;
+    });
+  }
+
+  function updateMenuBulkSyncUI() {
+    const editId = Number(document.getElementById('menuEditId')?.value);
+    const bulkSection = document.getElementById('menuBulkSyncSection');
+    if (!bulkSection || !editId) {
+      if (bulkSection) bulkSection.hidden = true;
+      return;
+    }
+
+    const menuEntries = state.entries.filter((e) => Number(e.menu_id) === editId);
+    if (menuEntries.length === 0) {
+      bulkSection.hidden = true;
+      return;
+    }
+    bulkSection.hidden = false;
+
+    const rawPrice = document.getElementById('menuPriceInput')?.value ?? '';
+    const newPrice = rawPrice === ''
+      ? (Number(state.editingMenuOriginalPrice) || 0)
+      : Math.max(0, parseInt(rawPrice, 10) || 0);
+    const originalPrice = Number(state.editingMenuOriginalPrice) || 0;
+
+    const hintEl = document.getElementById('menuSyncHint');
+    const syncCheckbox = document.getElementById('menuSyncEntriesCheckbox');
+    const optionsEl = document.getElementById('menuSyncOptions');
+    const scope = document.getElementById('menuSyncScopeSelect')?.value || 'all';
+    const dateWrap = document.getElementById('menuSyncDateWrap');
+    const endDateWrap = document.getElementById('menuSyncEndDateWrap');
+    const subcheckRow = bulkSection.querySelector('.bulk-sync-subcheck');
+    const onlyOldLabel = document.getElementById('menuSyncOnlyOldPriceLabel');
+    const previewEl = document.getElementById('menuSyncPreview');
+
+    const mismatchAllCount = menuEntries.filter((e) => Number(e.unit_price) !== newPrice).length;
+    if (hintEl) {
+      hintEl.textContent = mismatchAllCount > 0
+        ? `이 메뉴의 기존 기록 ${menuEntries.length}건 중 ${mismatchAllCount}건의 단가가 ${formatWon(newPrice)}과 다릅니다.`
+        : `이 메뉴의 모든 기존 기록(${menuEntries.length}건)이 이미 ${formatWon(newPrice)}입니다.`;
+    }
+
+    const syncEnabled = Boolean(syncCheckbox?.checked);
+    if (optionsEl) optionsEl.hidden = !syncEnabled;
+    if (!syncEnabled) return;
+
+    if (dateWrap) dateWrap.hidden = scope !== 'from_date' && scope !== 'range';
+    if (endDateWrap) endDateWrap.hidden = scope !== 'range';
+
+    const priceChanged = newPrice !== originalPrice;
+    if (subcheckRow) subcheckRow.hidden = !priceChanged;
+    if (onlyOldLabel && priceChanged) {
+      onlyOldLabel.textContent = `기존 단가(${formatWon(originalPrice)})와 일치하는 내역만 변경`;
+    }
+
+    const targets = getMenuBulkSyncTargets(editId, originalPrice, newPrice);
+    const summary = summarizePriceChange(targets, newPrice);
+    if (previewEl) {
+      previewEl.innerHTML = renderBulkPreviewHtml(summary, {
+        emptyText: '선택한 조건에서 변경할 기존 식비 내역이 없습니다.',
+        newUnitPrice: newPrice
+      });
+    }
+  }
+
   function openMenuModal(menuId = null, defaultRestaurantId = '') {
     if (!state.canEditMeals) return;
     const dialog = document.getElementById('menuDialog');
@@ -2111,14 +2591,26 @@
     const nameInput = document.getElementById('menuNameInput');
     const priceInput = document.getElementById('menuPriceInput');
     const activeInput = document.getElementById('menuActiveInput');
+    const syncCheckbox = document.getElementById('menuSyncEntriesCheckbox');
+    const syncScopeSelect = document.getElementById('menuSyncScopeSelect');
+    const syncStartInput = document.getElementById('menuSyncStartDate');
+    const syncEndInput = document.getElementById('menuSyncEndDate');
+    const syncOnlyOldInput = document.getElementById('menuSyncOnlyOldPrice');
 
     restSelect.innerHTML = state.restaurants
       .map((r) => `<option value="${r.id}">${escapeHtml(r.name)}</option>`)
       .join('');
 
+    if (syncCheckbox) syncCheckbox.checked = false;
+    if (syncScopeSelect) syncScopeSelect.value = 'all';
+    if (syncStartInput) syncStartInput.value = getMonthBounds(getLocalMonthString()).start;
+    if (syncEndInput) syncEndInput.value = getLocalDateString();
+    if (syncOnlyOldInput) syncOnlyOldInput.checked = true;
+
     if (menuId) {
       const menu = state.menus.find((m) => Number(m.id) === Number(menuId));
       if (!menu) return;
+      state.editingMenuOriginalPrice = Number(menu.price) || 0;
       titleEl.textContent = '✏️ 메뉴 수정';
       idInput.value = String(menu.id);
       restSelect.value = String(menu.restaurant_id);
@@ -2126,6 +2618,7 @@
       priceInput.value = String(menu.price ?? 0);
       activeInput.checked = menu.is_active !== false;
     } else {
+      state.editingMenuOriginalPrice = null;
       titleEl.textContent = '🍲 메뉴 추가';
       idInput.value = '';
       if (defaultRestaurantId) restSelect.value = String(defaultRestaurantId);
@@ -2134,6 +2627,7 @@
       activeInput.checked = true;
     }
 
+    updateMenuBulkSyncUI();
     if (dialog && !dialog.open) dialog.showModal();
     nameInput.focus();
   }
@@ -2147,9 +2641,23 @@
     const name = document.getElementById('menuNameInput').value.trim();
     const price = Math.max(0, parseInt(document.getElementById('menuPriceInput').value, 10) || 0);
     const isActive = document.getElementById('menuActiveInput').checked;
+    const syncEnabled = Boolean(document.getElementById('menuSyncEntriesCheckbox')?.checked);
     const submitBtn = document.getElementById('btnSubmitMenu');
 
     if (!restaurantId || !name) return;
+
+    let syncTargets = [];
+    if (editId && syncEnabled) {
+      syncTargets = getMenuBulkSyncTargets(Number(editId), state.editingMenuOriginalPrice, price);
+      if (syncTargets.length > 0) {
+        const summary = summarizePriceChange(syncTargets, price);
+        const ok = confirm(
+          `메뉴 가격을 저장하고 기존 식비 내역 ${summary.changedCount}건(${summary.servings}인분)의 단가를 ${formatWon(price)}으로 일괄 수정하시겠습니까?\n` +
+          `합계: ${formatWon(summary.beforeTotal)} → ${formatWon(summary.afterTotal)} (${formatSignedWon(summary.diff)})`
+        );
+        if (!ok) return;
+      }
+    }
 
     submitBtn.disabled = true;
     submitBtn.textContent = '저장 중...';
@@ -2174,7 +2682,28 @@
         }
         const idx = state.menus.findIndex((m) => Number(m.id) === Number(editId));
         if (idx !== -1) state.menus[idx] = data[0];
-        showToast(`'${name}' 메뉴를 수정했습니다.`);
+
+        if (syncTargets.length > 0) {
+          try {
+            const { updatedCount } = await bulkUpdateEntryUnitPrices(
+              syncTargets.map((item) => item.id),
+              price
+            );
+            showToast(`'${name}' 메뉴 수정 및 기존 내역 ${updatedCount}건 단가 일괄 반영 완료`);
+          } catch (bulkErr) {
+            console.error('[Meals] Bulk sync entries failed after menu save:', bulkErr);
+            saveLocalCache();
+            document.getElementById('menuDialog').close();
+            renderAllViews();
+            alert(
+              `메뉴 가격은 저장되었으나 기존 식비 내역 일괄 수정에 실패했습니다: ${bulkErr.message}\n` +
+              '메뉴 수정 또는 기간 정산에서 다시 일괄 수정해 주세요.'
+            );
+            return;
+          }
+        } else {
+          showToast(`'${name}' 메뉴를 수정했습니다.`);
+        }
       } else {
         const nextOrder = state.menus.reduce((max, m) => Math.max(max, Number(m.sort_order) || 0), 0) + 1;
         const { data, error } = await supabaseClient
@@ -2259,6 +2788,12 @@
           : menus
               .map((m) => {
                 const inactiveBadge = m.is_active === false ? ' <span class="status-tag">숨김</span>' : '';
+                const mismatchCount = state.entries.filter(
+                  (e) => Number(e.menu_id) === Number(m.id) && Number(e.unit_price) !== Number(m.price)
+                ).length;
+                const mismatchBadge = mismatchCount > 0
+                  ? `<span class="status-tag status-tag-warn">단가 다른 내역 ${mismatchCount}건</span>`
+                  : '';
                 const menuActions = state.canEditMeals
                   ? `
                     <div class="menu-row-actions">
@@ -2271,7 +2806,10 @@
                   <div class="menu-row">
                     <div class="menu-row-info">
                       <span class="menu-row-name">${escapeHtml(m.name)}${inactiveBadge}</span>
-                      <span class="menu-row-price">${formatWon(m.price)}</span>
+                      <div class="menu-row-meta">
+                        <span class="menu-row-price">${formatWon(m.price)}</span>
+                        ${mismatchBadge}
+                      </div>
                     </div>
                     ${menuActions}
                   </div>
@@ -2452,6 +2990,7 @@
     bindAuth();
     setupDailyEvents();
     setupSummaryEvents();
+    setupBulkPriceModal();
     setupEditEntryModal();
     setupRestaurantAndMenuModals();
     setupAccountEvents();

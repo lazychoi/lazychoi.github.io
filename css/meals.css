@@ -635,6 +635,32 @@ button {
   gap: 2px;
 }
 
+.daily-kpi-lunch {
+  background: #fffbeb;
+  border-color: rgba(217, 119, 6, 0.28);
+}
+
+.daily-kpi-lunch .kpi-label {
+  color: #b45309;
+}
+
+.daily-kpi-lunch .kpi-value {
+  color: #92400e;
+}
+
+.daily-kpi-dinner {
+  background: #eef2ff;
+  border-color: rgba(79, 70, 229, 0.3);
+}
+
+.daily-kpi-dinner .kpi-label {
+  color: #4338ca;
+}
+
+.daily-kpi-dinner .kpi-value {
+  color: #312e81;
+}
+
 .daily-kpi-total {
   grid-column: 1 / -1;
   background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
@@ -695,6 +721,28 @@ button {
   color: var(--accent);
   border-color: rgba(37, 99, 235, 0.28);
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.segment-btn[data-meal-type="lunch"].active {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #d97706;
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.18);
+}
+
+.segment-btn[data-meal-type="dinner"].active {
+  background: #4f46e5;
+  color: #ffffff;
+  border-color: #4338ca;
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.28);
+}
+
+.entry-form-card[data-meal-type="lunch"] {
+  border-top: 3px solid #f59e0b;
+}
+
+.entry-form-card[data-meal-type="dinner"] {
+  border-top: 3px solid #4f46e5;
 }
 
 /* ── Quantity Stepper ── */
@@ -809,6 +857,22 @@ button {
   gap: 8px;
 }
 
+.entry-item-lunch {
+  background: #fffdf5;
+  border-color: rgba(217, 119, 6, 0.24);
+  border-left: 4px solid #f59e0b;
+}
+
+.entry-item-dinner {
+  background: #eef2ff;
+  border-color: rgba(79, 70, 229, 0.3);
+  border-left: 4px solid #4f46e5;
+}
+
+.entry-item-dinner .entry-item-amount {
+  color: #312e81;
+}
+
 .entry-item-top {
   display: flex;
   align-items: flex-start;
@@ -840,13 +904,15 @@ button {
 }
 
 .meal-type-badge.lunch {
-  background: var(--amber-soft);
-  color: #b45309;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid rgba(217, 119, 6, 0.35);
 }
 
 .meal-type-badge.dinner {
-  background: rgba(79, 70, 229, 0.12);
-  color: #4338ca;
+  background: #4f46e5;
+  color: #ffffff;
+  border: 1px solid #4338ca;
 }
 
 .entry-restaurant-name {
@@ -1072,6 +1138,53 @@ button {
   color: var(--text-muted);
 }
 
+/* ── Summary Bulk Selection Toolbar & Checkboxes ── */
+.summary-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: #eff6ff;
+  border: 1px solid rgba(37, 99, 235, 0.2);
+}
+
+.summary-bulk-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bulk-selected-status {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e40af;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.entry-select-checkbox {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.entries-table tbody tr.selected-entry-row {
+  background: rgba(37, 99, 235, 0.06);
+}
+
 /* Narrow container (< 600px) stacked card layout with injected column labels */
 @container (width < 600px) {
   .meals-table,
@@ -1097,7 +1210,8 @@ button {
     background: var(--surface-subtle);
   }
 
-  .meals-table tbody tr.selected-filter {
+  .meals-table tbody tr.selected-filter,
+  .meals-table tbody tr.selected-entry-row {
     border-color: var(--accent);
     background: #eff6ff;
   }
@@ -1237,6 +1351,12 @@ button {
   color: var(--text-muted);
 }
 
+.status-tag-warn {
+  background: var(--amber-soft);
+  color: #b45309;
+  border: 1px solid rgba(217, 119, 6, 0.28);
+}
+
 .restaurant-card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1277,6 +1397,13 @@ button {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--accent);
+}
+
+.menu-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .menu-row-actions {
@@ -1364,6 +1491,7 @@ dialog::backdrop {
 .meals-dialog {
   width: min(94vw, 460px);
   max-block-size: min(90dvh, 720px);
+  overflow-y: auto;
   margin: auto;
   border: 1px solid var(--border);
   border-radius: 20px;
@@ -1428,6 +1556,75 @@ dialog::backdrop {
 
 .inline-calc {
   margin-top: 2px;
+}
+
+/* ── Bulk Price Sync / Edit Controls ── */
+.bulk-sync-box {
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bulk-sync-toggle {
+  min-block-size: 32px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.bulk-sync-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.bulk-sync-subcheck {
+  min-block-size: 32px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.bulk-summary-banner {
+  background: #eff6ff;
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #1e3a8a;
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-preview-box {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-preview-empty {
+  color: var(--text-muted);
+}
+
+.bulk-preview-diff {
+  font-weight: 700;
+}
+
+.bulk-preview-diff.is-plus {
+  color: var(--danger);
+}
+
+.bulk-preview-diff.is-minus {
+  color: var(--green);
 }
 
 /* ── Toast ── */

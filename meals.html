@@ -105,11 +105,11 @@
 
         <!-- 하루 식비 요약 -->
         <div class="daily-kpi-grid" aria-live="polite">
-          <div class="daily-kpi-item">
+          <div class="daily-kpi-item daily-kpi-lunch">
             <span class="kpi-label">☀️ 중식</span>
             <strong id="dailyLunchTotal" class="kpi-value">0원</strong>
           </div>
-          <div class="daily-kpi-item">
+          <div class="daily-kpi-item daily-kpi-dinner">
             <span class="kpi-label">🌙 석식</span>
             <strong id="dailyDinnerTotal" class="kpi-value">0원</strong>
           </div>
@@ -358,12 +358,25 @@
 
         <div id="summaryEntriesEmpty" class="empty-inline" hidden>표시할 식비 내역이 없습니다.</div>
 
+        <div id="summaryBulkBar" class="summary-bulk-bar no-print" hidden>
+          <div class="summary-bulk-left">
+            <button type="button" id="btnToggleSelectAllEntries" class="btn btn-ghost btn-sm">전체 선택</button>
+            <span id="summarySelectedStatus" class="bulk-selected-status">수정할 내역을 선택하세요</span>
+          </div>
+          <button type="button" id="btnOpenBulkPriceModal" class="btn btn-primary btn-sm" disabled>선택 단가 일괄 수정</button>
+        </div>
+
         <div id="entriesTableWrap" tabindex="0" role="region" aria-labelledby="summaryEntriesHeading" class="table-wrapper" hidden>
           <table class="meals-table entries-table">
             <caption class="visually-hidden">선택한 기간의 날짜별 식비 상세 내역</caption>
             <thead>
               <tr>
-                <th scope="col">날짜</th>
+                <th scope="col">
+                  <label class="entry-select-label">
+                    <input type="checkbox" id="summarySelectAllCheckbox" class="entry-select-checkbox no-print" aria-label="현재 표시된 내역 전체 선택">
+                    <span>날짜</span>
+                  </label>
+                </th>
                 <th scope="col">구분</th>
                 <th scope="col">식당</th>
                 <th scope="col">메뉴</th>
@@ -389,7 +402,7 @@
         <div class="card-header-row">
           <div>
             <h2 class="card-title">식당 및 메뉴 관리</h2>
-            <p class="card-subtitle">메뉴 가격을 수정해도 기존 식비 내역 금액은 그대로 보존됩니다</p>
+            <p class="card-subtitle">메뉴 가격을 수정해도 기존 식비 내역은 기본 보존되며, 메뉴 수정에서 기존 내역 단가를 일괄 반영할 수 있습니다</p>
           </div>
           <button type="button" id="btnAddRestaurant" class="btn btn-primary btn-sm" hidden>+ 식당 추가</button>
         </div>
@@ -533,6 +546,43 @@
         <input type="checkbox" id="menuActiveInput" checked>
         <span>일일 식비 입력 목록에 표시 (활성)</span>
       </label>
+      <div id="menuBulkSyncSection" class="bulk-sync-box" hidden>
+        <label class="checkbox-row bulk-sync-toggle">
+          <input type="checkbox" id="menuSyncEntriesCheckbox">
+          <span>기존 식비 내역 단가도 일괄 수정</span>
+        </label>
+        <p id="menuSyncHint" class="field-hint"></p>
+
+        <div id="menuSyncOptions" class="bulk-sync-options" hidden>
+          <div class="form-group">
+            <label for="menuSyncScopeSelect" class="field-label">적용 기간</label>
+            <select id="menuSyncScopeSelect" class="form-control">
+              <option value="all">전체 기간</option>
+              <option value="this_month">이번 달</option>
+              <option value="from_date">특정 날짜 이후 (시작일 ~)</option>
+              <option value="range">기간 직접 지정</option>
+            </select>
+          </div>
+
+          <div id="menuSyncDateWrap" class="form-row-2" hidden>
+            <div class="form-group">
+              <label for="menuSyncStartDate" class="field-label">시작일</label>
+              <input type="date" id="menuSyncStartDate" class="form-control">
+            </div>
+            <div id="menuSyncEndDateWrap" class="form-group" hidden>
+              <label for="menuSyncEndDate" class="field-label">종료일</label>
+              <input type="date" id="menuSyncEndDate" class="form-control">
+            </div>
+          </div>
+
+          <label class="checkbox-row bulk-sync-subcheck">
+            <input type="checkbox" id="menuSyncOnlyOldPrice" checked>
+            <span id="menuSyncOnlyOldPriceLabel">기존 단가와 일치하는 내역만 변경</span>
+          </label>
+
+          <div id="menuSyncPreview" class="bulk-preview-box" aria-live="polite"></div>
+        </div>
+      </div>
       <div class="dialog-actions">
         <button type="button" class="btn btn-secondary" data-close-dialog="menuDialog">취소</button>
         <button type="submit" id="btnSubmitMenu" class="btn btn-primary">저장</button>
@@ -598,6 +648,32 @@
         <button type="button" id="btnDeleteFromEditModal" class="btn btn-danger" style="margin-right: auto;">삭제</button>
         <button type="button" class="btn btn-secondary" data-close-dialog="editEntryDialog">취소</button>
         <button type="submit" id="btnSubmitEditEntry" class="btn btn-primary">수정 저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 5. 선택 내역 단가 일괄 수정 모달 -->
+  <dialog id="bulkPriceDialog" class="meals-dialog" closedby="any" aria-labelledby="bulkPriceDialogTitle">
+    <div class="dialog-header">
+      <h2 id="bulkPriceDialogTitle">💰 선택 내역 단가 일괄 수정</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="bulkPriceDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="bulkPriceForm" class="dialog-form">
+      <div id="bulkPriceTargetSummary" class="bulk-summary-banner"></div>
+      <div id="bulkPriceMultiMenuWarn" class="meals-alert meals-alert-warning" hidden>
+        서로 다른 메뉴가 함께 선택되어 있습니다. 입력한 새 단가가 선택된 모든 항목에 동일하게 적용됩니다.
+      </div>
+      <div class="form-group">
+        <div class="label-with-action">
+          <label for="bulkPriceNewUnitPrice" class="field-label">새 단가 (원, 필수)</label>
+          <button type="button" id="btnBulkUseMenuPrice" class="btn-link-sm" hidden>현재 메뉴 가격 적용</button>
+        </div>
+        <input type="number" id="bulkPriceNewUnitPrice" class="form-control" min="0" step="100" inputmode="numeric" placeholder="예: 9000" required>
+      </div>
+      <div id="bulkPriceCalcPreview" class="bulk-preview-box" aria-live="polite"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="bulkPriceDialog">취소</button>
+        <button type="submit" id="btnSubmitBulkPrice" class="btn btn-primary">단가 일괄 적용</button>
       </div>
     </form>
   </dialog>
