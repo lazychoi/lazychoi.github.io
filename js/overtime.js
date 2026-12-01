@@ -383,10 +383,15 @@
     return state.workers.filter((w) => getWorkerStatus(w) === 'active');
   }
 
+  function notifyAttendanceWorkers() {
+    window.AttendanceApp?.onWorkersChanged?.(state.workers);
+  }
+
   function renderAll() {
     renderDailyView();
     renderSummaryView();
     renderWorkersTab();
+    notifyAttendanceWorkers();
   }
 
   // ══════════════════════════════════════════════════════
@@ -3095,7 +3100,11 @@
   window.OvertimeApp = {
     onAuthChanged,
     onLogout,
-    onTabActivated
+    onTabActivated,
+    getWorkers: () => state.workers,
+    getActiveWorkers,
+    getWorkerStatus,
+    openAddWorkerModal: () => openBatchAddWorkersModal()
   };
 
   window.addEventListener('DOMContentLoaded', () => {

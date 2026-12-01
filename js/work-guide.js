@@ -9,17 +9,18 @@
     return `
       <div class="guide-article">
         <div class="guide-intro-box">
-          <h3 class="guide-intro-title">⏱️ 연장 근로 관리 앱 사용 설명서</h3>
+          <h3 class="guide-intro-title">⏱️ 근태/연장근로 앱 사용 설명서</h3>
           <p>
-            생산직 근로자(재직 20인 이하)의 <strong>일일 연장근로 시간 입력</strong>부터
-            <strong>월말 수당 정산</strong>, <strong>일람표 인쇄·CSV 저장</strong>까지 처음 사용하는 분도 순서대로 따라 하실 수 있습니다.
+            생산직 근로자(재직 20인 이하)의 <strong>달력 기반 근태(조퇴·연차·결근) 관리</strong>부터
+            <strong>일일 연장근로 시간 입력</strong>, <strong>월말 수당 정산</strong>, <strong>일람표·근태현황 인쇄·CSV 저장</strong>까지 처음 사용하는 분도 순서대로 따라 하실 수 있습니다.
           </p>
         </div>
 
-        <nav id="ot-toc" class="guide-toc" aria-label="연장 근로 관리 설명서 목차">
+        <nav id="ot-toc" class="guide-toc" aria-label="근태/연장근로 설명서 목차">
           <h4 class="guide-toc-title">📑 목차 (누르면 해당 단계로 이동합니다)</h4>
           <ul class="guide-toc-list">
-            <li><a href="#ot-overview" data-guide-anchor="ot-overview">앱 한눈에 보기 (3개 메뉴 역할)</a></li>
+            <li><a href="#ot-overview" data-guide-anchor="ot-overview">앱 한눈에 보기 (4개 메뉴 역할)</a></li>
+            <li><a href="#ot-attendance" data-guide-anchor="ot-attendance">근태 관리 (달력 입력 · 대장 · 근로자별 현황)</a></li>
             <li><a href="#ot-step-1" data-guide-anchor="ot-step-1">1단계: 로그인 및 권한 확인하기</a></li>
             <li><a href="#ot-step-2" data-guide-anchor="ot-step-2">2단계: 기본 시급·연장 배수 설정 (최초)</a></li>
             <li><a href="#ot-step-3" data-guide-anchor="ot-step-3">3단계: 근로자 추가 및 등록 목록 확인</a></li>
@@ -37,7 +38,7 @@
             <h4 class="guide-section-title">앱 한눈에 보기</h4>
             <a href="#ot-toc" class="guide-top-link" data-guide-anchor="ot-toc">↑ 목차로</a>
           </div>
-          <p>로그인 후 상단 전환 바에서 <strong>⏱️ 연장 근로 관리</strong>를 선택하면 3개의 메뉴 탭이 나타납니다.</p>
+          <p>로그인 후 상단 전환 바에서 <strong>⏱️ 근태/연장근로</strong>를 선택하면 4개의 메뉴 탭이 나타납니다.</p>
           <div class="guide-overview-table-wrap">
             <table class="guide-overview-table">
               <thead>
@@ -48,6 +49,11 @@
                 </tr>
               </thead>
               <tbody>
+                <tr>
+                  <td>📅 근태 관리</td>
+                  <td>달력에서 날짜 클릭 → 조퇴·연차·결근 입력, 대장·근로자별 현황(인쇄/CSV)</td>
+                  <td>조퇴·연차·결근 발생 시</td>
+                </tr>
                 <tr>
                   <td>⏱️ 일일 연장</td>
                   <td>날짜별 연장근로 시간(0.1h) 선택 입력·수정</td>
@@ -69,6 +75,19 @@
           <div class="guide-callout is-tip">
             <strong>💡 팁:</strong> 스마트폰 브라우저 메뉴에서 <strong>'홈 화면에 추가'</strong>를 누르면 일반 앱처럼 아이콘으로 바로 실행할 수 있습니다.
           </div>
+        </section>
+
+        <section id="ot-attendance" class="guide-section">
+          <div class="guide-section-head">
+            <h4 class="guide-section-title">근태 관리 (달력 입력 · 대장 · 근로자별 현황)</h4>
+            <a href="#ot-toc" class="guide-top-link" data-guide-anchor="ot-toc">↑ 목차로</a>
+          </div>
+          <ol class="guide-steps-ol">
+            <li><strong>날짜 클릭 입력:</strong> <strong>📅 근태 관리</strong> 탭의 월간 달력에서 원하는 날짜를 클릭하면 근태 입력 창이 열립니다.</li>
+            <li><strong>근로자·구분·메모 입력:</strong> 근로자를 선택하고 <strong>조퇴 / 연차 / 결근</strong> 중 하나를 선택한 뒤 메모(선택)를 입력해 저장합니다. 같은 날짜에 여러 근로자를 이어서 등록할 수 있으며, 등록된 내역을 눌러 바로 수정·삭제할 수 있습니다.</li>
+            <li><strong>근태관리대장(전체근로자):</strong> 달력 아래 버튼을 누르면 기간 내 전체 근로자의 조퇴·연차·결근 횟수와 상세 내역이 표로 표시되며, 우측 상단에서 <strong>인쇄</strong> 또는 <strong>CSV</strong>로 저장할 수 있습니다.</li>
+            <li><strong>근로자별 근태현황:</strong> 근로자를 선택하면 해당 근로자의 조퇴·연차·결근 요약과 날짜별 내역이 나타나며, 우측 상단에서 <strong>인쇄</strong> 또는 <strong>CSV</strong>로 내보낼 수 있습니다.</li>
+          </ol>
         </section>
 
         <section id="ot-step-1" class="guide-section">
@@ -320,7 +339,7 @@
             </table>
           </div>
           <div class="guide-callout is-tip">
-            <strong>💡 팁:</strong> 상단 전환 바에서 <strong>⏱️ 연장 근로 관리 ↔ 🍽️ 식비 계산</strong>을 언제든 바로 오갈 수 있습니다.
+            <strong>💡 팁:</strong> 상단 전환 바에서 <strong>⏱️ 근태/연장근로 ↔ 🍽️ 식비 계산</strong>을 언제든 바로 오갈 수 있습니다.
           </div>
         </section>
 

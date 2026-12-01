@@ -35,7 +35,7 @@
   // ── 애플리케이션 상태 ──
   const state = {
     activeModule: initialModule, // 'overtime' | 'meals'
-    activeTab: initialModule === 'overtime' ? 'overtime-daily' : 'daily',
+    activeTab: initialModule === 'overtime' ? 'overtime-attendance' : 'daily',
     user: null,
     role: null, // 'admin' | 'meal_editor' | null
     isAdmin: false,
@@ -304,7 +304,7 @@
 
   // ── 모듈 및 탭 전환 ──
   function getDefaultTabForModule(moduleName) {
-    return moduleName === 'overtime' ? 'overtime-daily' : 'daily';
+    return moduleName === 'overtime' ? 'overtime-attendance' : 'daily';
   }
 
   function syncModuleBarUI() {
@@ -357,6 +357,7 @@
     }
 
     const tabMap = {
+      'overtime-attendance': { tab: 'tabOvertimeAttendance', panel: 'panelOvertimeAttendance' },
       'overtime-daily': { tab: 'tabOvertimeDaily', panel: 'panelOvertimeDaily' },
       'overtime-summary': { tab: 'tabOvertimeSummary', panel: 'panelOvertimeSummary' },
       'overtime-workers': { tab: 'tabOvertimeWorkers', panel: 'panelOvertimeWorkers' },
@@ -392,7 +393,9 @@
 
     if (!canShowPanels) return;
 
-    if (tabName.startsWith('overtime-')) {
+    if (tabName === 'overtime-attendance') {
+      window.AttendanceApp?.onTabActivated?.(tabName);
+    } else if (tabName.startsWith('overtime-')) {
       window.OvertimeApp?.onTabActivated?.(tabName);
     } else if (tabName === 'summary') {
       renderSummaryView();
@@ -424,7 +427,9 @@
   }
 
   function notifyOvertimeAuth() {
-    window.OvertimeApp?.onAuthChanged?.(getSharedAuthState());
+    const sharedAuth = getSharedAuthState();
+    window.OvertimeApp?.onAuthChanged?.(sharedAuth);
+    window.AttendanceApp?.onAuthChanged?.(sharedAuth);
   }
 
   // ── 인증 & 역할 UI 동기화 ──
@@ -519,6 +524,7 @@
       clearAllUserCaches();
       clearUserMealData();
       window.OvertimeApp?.onLogout?.();
+      window.AttendanceApp?.onLogout?.();
       const { error } = await supabaseClient.auth.signOut();
       if (error) {
         alert('로그아웃 실패: ' + error.message);
@@ -726,7 +732,7 @@
         } else if (!state.user) {
           if (authGateTitle) authGateTitle.textContent = '로그인이 필요합니다';
           if (authGateDesc) {
-            authGateDesc.textContent = '연장 근로 관리와 식비 계산 데이터는 계정별로 완전히 분리되어 관리됩니다. 본인 계정으로 로그인하거나 회원가입을 신청해 주세요.';
+            authGateDesc.textContent = '근태/연장근로와 식비 계산 데이터는 계정별로 완전히 분리되어 관리됩니다. 본인 계정으로 로그인하거나 회원가입을 신청해 주세요.';
           }
           if (authGateAccount) authGateAccount.hidden = true;
           if (btnGateLogin) btnGateLogin.hidden = false;
@@ -749,7 +755,7 @@
         } else {
           if (authGateTitle) authGateTitle.textContent = '관리자 승인 대기 중';
           if (authGateDesc) {
-            authGateDesc.textContent = '관리자가 [계정 관리]에서 사용 권한을 승인하면 본인만의 연장 근로 관리와 식비 계산을 이용할 수 있습니다. 다른 사용자의 데이터에는 접근할 수 없습니다.';
+            authGateDesc.textContent = '관리자가 [계정 관리]에서 사용 권한을 승인하면 본인만의 근태/연장근로와 식비 계산을 이용할 수 있습니다. 다른 사용자의 데이터에는 접근할 수 없습니다.';
           }
           if (authGateAccount) {
             authGateAccount.textContent = `신청 계정: ${formatAccountIdentifier(state.user.email || '')}`;
