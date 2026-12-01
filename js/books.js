@@ -707,17 +707,6 @@ function bindAuthEvents() {
 // 5. Supabase 데이터 로드 및 CRUD 동기화
 // ══════════════════════════════════════════════════════
 async function fetchBackupJsonBooks() {
-  try {
-    const res = await fetch('data/backup-reading_books.json?t=' + Date.now());
-    if (res.ok) {
-      const json = await res.json();
-      if (Array.isArray(json) && json.length > 0) {
-        return json.map((r, i) => normalizeBookRow(r, i));
-      }
-    }
-  } catch (e) {
-    console.warn('[Books] Fallback JSON load skipped:', e);
-  }
   return [];
 }
 
@@ -857,39 +846,6 @@ async function loadAllBooks() {
       saveBooksToLocalCache();
     }
   }
-
-  // 백업 데이터에 포함된 목차(toc)가 기존 로컬/DB 도서에 비어 있는 경우 자동 보완
-  try {
-    const backupBooksForToc = await fetchBackupJsonBooks();
-    if (backupBooksForToc.length > 0 && books.length > 0) {
-      const tocByTitle = new Map();
-      for (const bb of backupBooksForToc) {
-        if (bb.title && bb.toc) {
-          tocByTitle.set(bb.title.trim().toLowerCase(), bb.toc);
-        }
-      }
-      let backfilled = false;
-      for (const b of books) {
-        if (!b.toc && b.title) {
-          const matchedToc = tocByTitle.get(b.title.trim().toLowerCase());
-          if (matchedToc) {
-            b.toc = matchedToc;
-            backfilled = true;
-            if (supabaseClient && supabaseTableReady && isLoggedIn) {
-              supabaseClient
-                .from(TABLE_NAME)
-                .update({ memos: [{ type: 'toc', content: matchedToc }] })
-                .eq('id', b.id)
-                .then(() => {});
-            }
-          }
-        }
-      }
-      if (backfilled) {
-        saveBooksToLocalCache();
-      }
-    }
-  } catch (_) {}
 
   // 최초 로드 시 '읽을 책'이 0권이고 '읽은 책'에 도서가 있으면 '읽은 책' 탭을 기본 활성화 (이미 추천 도서 등 다른 탭을 선택한 경우 유지)
   if (!hasInitializedTab && books.length > 0) {
@@ -3930,17 +3886,6 @@ function loadRecommendedFromLocalCache() {
 }
 
 async function fetchBackupJsonRecommended() {
-  try {
-    const res = await fetch('data/backup-reading_recommendations.json?t=' + Date.now());
-    if (res.ok) {
-      const json = await res.json();
-      if (Array.isArray(json) && json.length > 0 && typeof json[0]?.content === 'string') {
-        return normalizeRecommendedRow(json[0]);
-      }
-    }
-  } catch (e) {
-    console.warn('[Books] Fallback recommended JSON load skipped:', e);
-  }
   return null;
 }
 

@@ -2,5 +2,4 @@
 /__pycache__
 /trash
 data/hanja_dict.json
-/scripts/*
-!/scripts/backup_supabase.py
+/scripts
