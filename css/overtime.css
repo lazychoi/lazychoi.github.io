@@ -3,7 +3,7 @@
    - 결재란 없는 깔끔한 관리자용/근로자별 A4 일람표 출력 지원
    ══════════════════════════════════════════════════════ */
 
-/* ── Top Module Switcher (연장 근로 관리 ↔ 식비 계산) ── */
+/* ── Top Module Switcher (근태/연장근로 ↔ 식비 계산 ↔ 매입매출) ── */
 .app-module-bar {
   background: rgba(255, 255, 255, 0.88);
   border-bottom: 1px solid var(--border);
@@ -14,8 +14,8 @@
   max-width: 920px;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
   padding: 4px;
   border-radius: 12px;
   background: var(--surface-subtle);
@@ -24,14 +24,22 @@
 
 .module-switch-btn {
   min-block-size: 38px;
-  padding: 6px 12px;
+  padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
+  white-space: nowrap;
   transition: all 0.15s ease;
+}
+
+@media (max-width: 480px) {
+  .module-switch-btn {
+    padding: 6px 4px;
+    font-size: 12px;
+  }
 }
 
 .module-switch-btn:hover:not(.active) {

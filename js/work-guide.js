@@ -339,7 +339,7 @@
             </table>
           </div>
           <div class="guide-callout is-tip">
-            <strong>💡 팁:</strong> 상단 전환 바에서 <strong>⏱️ 근태/연장근로 ↔ 🍽️ 식비 계산</strong>을 언제든 바로 오갈 수 있습니다.
+            <strong>💡 팁:</strong> 상단 전환 바에서 <strong>⏱️ 근태/연장근로 ↔ 🍽️ 식비 계산 ↔ 💼 매입매출</strong>을 언제든 바로 오갈 수 있습니다.
           </div>
         </section>
 
@@ -524,11 +524,72 @@
     `;
   }
 
+  function renderSalesGuideHtml() {
+    return `
+      <div class="guide-article">
+        <div class="guide-intro-box">
+          <h3 class="guide-intro-title">💼 매입매출 관리 앱 사용 설명서</h3>
+          <p>
+            10인 미만 소규모 제조업 실무에 맞춰 <strong>매입·매출 전표</strong>, <strong>거래처(정상·휴업·폐업) 관리</strong>,
+            <strong>홈택스 엑셀 가져오기/일괄발급 양식</strong>, <strong>원자재·완제품 재고 수불</strong>, <strong>입출금·외상 정산</strong>, <strong>부가세 신고 집계</strong>까지 한 곳에서 처리할 수 있습니다.
+          </p>
+        </div>
+
+        <section class="guide-section">
+          <div class="guide-section-head">
+            <h4 class="guide-section-title">앱 한눈에 보기 (4개 메뉴 역할)</h4>
+          </div>
+          <div class="guide-overview-table-wrap">
+            <table class="guide-overview-table">
+              <thead>
+                <tr>
+                  <th>메뉴 탭</th>
+                  <th>주요 역할</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>🧾 매입·매출</td>
+                  <td>일일 매출·매입 입력, 거래처(정상/휴업/폐업) 관리, 거래명세서 인쇄, 홈택스 엑셀 가져오기 및 일괄발급 양식 내보내기</td>
+                </tr>
+                <tr>
+                  <td>📦 재고·품목</td>
+                  <td>원자재·부자재·완제품 등록, 안전재고 부족 알림, 입고·출고·생산완성·생산투입·실사조정 수불 관리</td>
+                </tr>
+                <tr>
+                  <td>💰 입출금</td>
+                  <td>통장·현금·카드 잔액 관리, 일반 경비(급여·임차료 등) 입출금, 미수금·미지급금 원클릭 정산</td>
+                </tr>
+                <tr>
+                  <td>📊 부가세·결산</td>
+                  <td>1기/2기 예정·확정 부가세 예상 세액 계산, 매출·매입처별 세금계산서 합계표, 월별 간이 손익표</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="guide-section">
+          <div class="guide-section-head">
+            <h4 class="guide-section-title">홈택스 연동(엑셀/CSV) 및 거래처 휴·폐업 활용법</h4>
+          </div>
+          <ol class="guide-steps-ol">
+            <li><strong>홈택스 가져오기:</strong> 홈택스 [전자세금계산서 → 목록조회 → 엑셀내려받기]로 받은 <code>.xlsx</code>/<code>.xls</code>/<code>.csv</code> 파일을 <strong>📥 홈택스 가져오기</strong>에 올리면 중복을 건너뛰고 거래처·전표를 일괄 등록합니다.</li>
+            <li><strong>홈택스 일괄발급 양식:</strong> 앱에 입력한 매출 세금계산서를 <strong>📤 홈택스 일괄발급</strong>으로 내보낸 뒤 홈택스 일괄발급 화면에 업로드할 수 있습니다.</li>
+            <li><strong>인터넷뱅킹 엑셀 업로드:</strong> <strong>💰 입출금 → 🏦 계좌 관리 → 📥 엑셀</strong>에서 은행 거래내역 파일(<code>.xlsx</code>/<code>.xls</code>/<code>.csv</code>)을 올리면 중복 제외, 거래처·항목 자동 분류 후 일괄 등록됩니다.</li>
+            <li><strong>휴·폐업 거래처 주의:</strong> <strong>🏢 거래처 관리</strong>에서 거래처 상태를 <code>정상 / 휴업 / 폐업</code>으로 구분할 수 있으며, 휴·폐업 거래처로 전표를 입력하면 경고 안내가 표시됩니다.</li>
+          </ol>
+        </section>
+      </div>
+    `;
+  }
+
   function setupGuideModal() {
     const btnOpen = document.getElementById('btnOpenGuide');
     const dialog = document.getElementById('guideDialog');
     const btnOvertime = document.getElementById('btnGuideOvertime');
     const btnMeals = document.getElementById('btnGuideMeals');
+    const btnSales = document.getElementById('btnGuideSales');
     const modalBody = document.getElementById('guideModalBody');
     const emptyPrompt = document.getElementById('guideEmptyPrompt');
     const articleMount = document.getElementById('guideArticleMount');
@@ -548,6 +609,11 @@
         btnMeals.classList.toggle('active', isMeals);
         btnMeals.setAttribute('aria-pressed', String(isMeals));
       }
+      if (btnSales) {
+        const isSales = activeGuide === 'sales';
+        btnSales.classList.toggle('active', isSales);
+        btnSales.setAttribute('aria-pressed', String(isSales));
+      }
     };
 
     const showChooserOnly = () => {
@@ -566,7 +632,11 @@
       syncChooserState();
       if (emptyPrompt) emptyPrompt.hidden = true;
       if (articleMount) {
-        articleMount.innerHTML = kind === 'overtime' ? renderOvertimeGuideHtml() : renderMealsGuideHtml();
+        articleMount.innerHTML = kind === 'overtime'
+          ? renderOvertimeGuideHtml()
+          : kind === 'sales'
+            ? renderSalesGuideHtml()
+            : renderMealsGuideHtml();
         articleMount.hidden = false;
       }
       if (modalBody) modalBody.scrollTop = 0;
@@ -579,6 +649,7 @@
 
     if (btnOvertime) btnOvertime.addEventListener('click', () => selectGuide('overtime'));
     if (btnMeals) btnMeals.addEventListener('click', () => selectGuide('meals'));
+    if (btnSales) btnSales.addEventListener('click', () => selectGuide('sales'));
 
     if (articleMount && modalBody) {
       articleMount.addEventListener('click', (e) => {

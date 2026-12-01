@@ -25,7 +25,7 @@
   function getInitialModule() {
     try {
       const saved = localStorage.getItem(WORK_MODULE_KEY);
-      if (saved === 'overtime' || saved === 'meals') return saved;
+      if (saved === 'overtime' || saved === 'meals' || saved === 'sales') return saved;
     } catch (_) {}
     return 'overtime';
   }
@@ -34,8 +34,12 @@
 
   // ── 애플리케이션 상태 ──
   const state = {
-    activeModule: initialModule, // 'overtime' | 'meals'
-    activeTab: initialModule === 'overtime' ? 'overtime-attendance' : 'daily',
+    activeModule: initialModule, // 'overtime' | 'meals' | 'sales'
+    activeTab: initialModule === 'overtime'
+      ? 'overtime-attendance'
+      : initialModule === 'sales'
+        ? 'sales-tx'
+        : 'daily',
     user: null,
     role: null, // 'admin' | 'meal_editor' | null
     isAdmin: false,
@@ -304,30 +308,41 @@
 
   // ── 모듈 및 탭 전환 ──
   function getDefaultTabForModule(moduleName) {
-    return moduleName === 'overtime' ? 'overtime-attendance' : 'daily';
+    if (moduleName === 'overtime') return 'overtime-attendance';
+    if (moduleName === 'sales') return 'sales-tx';
+    return 'daily';
   }
 
   function syncModuleBarUI() {
     const btnOvertime = document.getElementById('btnModuleOvertime');
     const btnMeals = document.getElementById('btnModuleMeals');
+    const btnSales = document.getElementById('btnModuleSales');
     const overtimeTablist = document.getElementById('overtimeTablist');
     const mealsTablist = document.getElementById('mealsTablist');
+    const salesTablist = document.getElementById('salesTablist');
     const isOvertime = state.activeModule === 'overtime';
+    const isMeals = state.activeModule === 'meals';
+    const isSales = state.activeModule === 'sales';
 
     if (btnOvertime) {
       btnOvertime.classList.toggle('active', isOvertime);
       btnOvertime.setAttribute('aria-pressed', String(isOvertime));
     }
     if (btnMeals) {
-      btnMeals.classList.toggle('active', !isOvertime);
-      btnMeals.setAttribute('aria-pressed', String(!isOvertime));
+      btnMeals.classList.toggle('active', isMeals);
+      btnMeals.setAttribute('aria-pressed', String(isMeals));
+    }
+    if (btnSales) {
+      btnSales.classList.toggle('active', isSales);
+      btnSales.setAttribute('aria-pressed', String(isSales));
     }
     if (overtimeTablist) overtimeTablist.hidden = !isOvertime;
-    if (mealsTablist) mealsTablist.hidden = isOvertime;
+    if (mealsTablist) mealsTablist.hidden = !isMeals;
+    if (salesTablist) salesTablist.hidden = !isSales;
   }
 
   function switchModule(moduleName) {
-    if (moduleName !== 'overtime' && moduleName !== 'meals') return;
+    if (moduleName !== 'overtime' && moduleName !== 'meals' && moduleName !== 'sales') return;
     state.activeModule = moduleName;
     try {
       localStorage.setItem(WORK_MODULE_KEY, moduleName);
@@ -361,6 +376,10 @@
       'overtime-daily': { tab: 'tabOvertimeDaily', panel: 'panelOvertimeDaily' },
       'overtime-summary': { tab: 'tabOvertimeSummary', panel: 'panelOvertimeSummary' },
       'overtime-workers': { tab: 'tabOvertimeWorkers', panel: 'panelOvertimeWorkers' },
+      'sales-tx': { tab: 'tabSalesTx', panel: 'panelSalesTx' },
+      'sales-inventory': { tab: 'tabSalesInventory', panel: 'panelSalesInventory' },
+      'sales-cash': { tab: 'tabSalesCash', panel: 'panelSalesCash' },
+      'sales-vat': { tab: 'tabSalesVat', panel: 'panelSalesVat' },
       daily: { tab: 'tabDaily', panel: 'panelDaily' },
       summary: { tab: 'tabSummary', panel: 'panelSummary' },
       restaurants: { tab: 'tabRestaurants', panel: 'panelRestaurants' },
@@ -390,6 +409,10 @@
     if (tabOvertimeAccounts) {
       tabOvertimeAccounts.setAttribute('aria-selected', String(tabName === 'accounts'));
     }
+    const tabSalesAccounts = document.getElementById('tabSalesAccounts');
+    if (tabSalesAccounts) {
+      tabSalesAccounts.setAttribute('aria-selected', String(tabName === 'accounts'));
+    }
 
     if (!canShowPanels) return;
 
@@ -397,6 +420,8 @@
       window.AttendanceApp?.onTabActivated?.(tabName);
     } else if (tabName.startsWith('overtime-')) {
       window.OvertimeApp?.onTabActivated?.(tabName);
+    } else if (tabName.startsWith('sales-')) {
+      window.SalesApp?.onTabActivated?.(tabName);
     } else if (tabName === 'summary') {
       renderSummaryView();
     } else if (tabName === 'restaurants') {
@@ -430,6 +455,7 @@
     const sharedAuth = getSharedAuthState();
     window.OvertimeApp?.onAuthChanged?.(sharedAuth);
     window.AttendanceApp?.onAuthChanged?.(sharedAuth);
+    window.SalesApp?.onAuthChanged?.(sharedAuth);
   }
 
   // ── 인증 & 역할 UI 동기화 ──
@@ -525,6 +551,7 @@
       clearUserMealData();
       window.OvertimeApp?.onLogout?.();
       window.AttendanceApp?.onLogout?.();
+      window.SalesApp?.onLogout?.();
       const { error } = await supabaseClient.auth.signOut();
       if (error) {
         alert('로그아웃 실패: ' + error.message);
@@ -674,6 +701,7 @@
     const mealsTabbar = document.getElementById('mealsTabbar');
     const tabAccounts = document.getElementById('tabAccounts');
     const tabOvertimeAccounts = document.getElementById('tabOvertimeAccounts');
+    const tabSalesAccounts = document.getElementById('tabSalesAccounts');
     const dailyEntryCard = document.getElementById('dailyEntryCard');
     const btnAddRestaurant = document.getElementById('btnAddRestaurant');
 
@@ -704,6 +732,9 @@
     if (tabOvertimeAccounts) {
       tabOvertimeAccounts.hidden = !state.isAdmin;
     }
+    if (tabSalesAccounts) {
+      tabSalesAccounts.hidden = !state.isAdmin;
+    }
     if (!state.isAdmin && state.activeTab === 'accounts') {
       state.activeTab = getDefaultTabForModule(state.activeModule);
     }
@@ -732,7 +763,7 @@
         } else if (!state.user) {
           if (authGateTitle) authGateTitle.textContent = '로그인이 필요합니다';
           if (authGateDesc) {
-            authGateDesc.textContent = '근태/연장근로와 식비 계산 데이터는 계정별로 완전히 분리되어 관리됩니다. 본인 계정으로 로그인하거나 회원가입을 신청해 주세요.';
+            authGateDesc.textContent = '근태/연장근로 · 식비 계산 · 매입매출 데이터는 계정별로 완전히 분리되어 관리됩니다. 본인 계정으로 로그인하거나 회원가입을 신청해 주세요.';
           }
           if (authGateAccount) authGateAccount.hidden = true;
           if (btnGateLogin) btnGateLogin.hidden = false;
@@ -755,7 +786,7 @@
         } else {
           if (authGateTitle) authGateTitle.textContent = '관리자 승인 대기 중';
           if (authGateDesc) {
-            authGateDesc.textContent = '관리자가 [계정 관리]에서 사용 권한을 승인하면 본인만의 근태/연장근로와 식비 계산을 이용할 수 있습니다. 다른 사용자의 데이터에는 접근할 수 없습니다.';
+            authGateDesc.textContent = '관리자가 [계정 관리]에서 사용 권한을 승인하면 본인만의 근태/연장근로 · 식비 계산 · 매입매출을 이용할 수 있습니다. 다른 사용자의 데이터에는 접근할 수 없습니다.';
           }
           if (authGateAccount) {
             authGateAccount.textContent = `신청 계정: ${formatAccountIdentifier(state.user.email || '')}`;

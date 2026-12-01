@@ -1,0 +1,610 @@
+/* ══════════════════════════════════════════════════════
+   sales.css — 매입매출관리 (소규모 제조업 미니 ERP) 스타일
+   ══════════════════════════════════════════════════════ */
+
+.sales-action-card {
+  padding: 12px 14px;
+}
+
+.sales-top-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .sales-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}
+
+.sales-filter-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 560px) {
+  .sales-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 820px) {
+  .sales-filter-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ── 4-Column KPI Grid ── */
+.sales-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 760px) {
+  .sales-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+.sales-kpi-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: var(--shadow-sm);
+}
+
+.sales-kpi-card.is-sale {
+  background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+  border-color: rgba(37, 99, 235, 0.24);
+}
+
+.sales-kpi-card.is-purchase {
+  background: linear-gradient(135deg, #ffffff 0%, #f5f3ff 100%);
+  border-color: rgba(124, 58, 237, 0.24);
+}
+
+.sales-kpi-card.is-warn {
+  background: linear-gradient(135deg, #ffffff 0%, #fffbeb 100%);
+  border-color: rgba(217, 119, 6, 0.28);
+}
+
+.sales-kpi-card.is-danger {
+  background: linear-gradient(135deg, #ffffff 0%, #fef2f2 100%);
+  border-color: rgba(220, 38, 38, 0.26);
+}
+
+.sales-kpi-card .kpi-value {
+  font-size: 1.08rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.sales-kpi-card.is-sale .kpi-value {
+  color: #1d4ed8;
+}
+
+.sales-kpi-card.is-purchase .kpi-value {
+  color: #6d28d9;
+}
+
+.sales-kpi-card.is-danger .kpi-value {
+  color: #b91c1c;
+}
+
+.sales-kpi-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Semantic Badges ── */
+.sales-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sales-badge.is-sale {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.sales-badge.is-purchase {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.28);
+}
+
+.sales-badge.is-status-active,
+.sales-badge.is-paid,
+.sales-badge.is-move-in {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: rgba(5, 150, 105, 0.26);
+}
+
+.sales-badge.is-status-suspended,
+.sales-badge.is-partial,
+.sales-badge.is-move-adj {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.3);
+}
+
+.sales-badge.is-status-closed,
+.sales-badge.is-unpaid,
+.sales-badge.is-move-out {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: rgba(220, 38, 38, 0.28);
+}
+
+.sales-badge.is-neutral,
+.sales-badge.is-cat-goods {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.24);
+}
+
+.sales-badge.is-cat-raw {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: rgba(217, 119, 6, 0.25);
+}
+
+.sales-badge.is-cat-sub {
+  background: #ecfeff;
+  color: #0e7490;
+  border-color: rgba(14, 116, 144, 0.25);
+}
+
+.sales-badge.is-cat-finished {
+  background: #eff6ff;
+  color: #1e40af;
+  border-color: rgba(37, 99, 235, 0.25);
+}
+
+.sales-cell-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.sales-cell-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-wday {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sales-text-danger {
+  color: var(--danger);
+}
+
+.sales-row-low-stock {
+  background: rgba(254, 242, 242, 0.55);
+}
+
+.sales-row-muted {
+  opacity: 0.55;
+}
+
+/* ── Inventory Filter Bar ── */
+.sales-inv-filter-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  align-items: end;
+}
+
+.sales-low-check {
+  min-block-size: var(--target-size);
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .sales-inv-filter-row {
+    grid-template-columns: 160px 1fr auto;
+  }
+}
+
+/* ── Transaction Modal Layouts ── */
+.sales-tx-calc-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sales-tx-amounts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.sales-tx-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+@media (min-width: 640px) {
+  .sales-tx-calc-row {
+    grid-template-columns: 1.2fr 0.7fr 0.8fr 1.1fr;
+  }
+}
+
+/* ── Partners & Accounts Modals ── */
+.sales-partner-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sales-partner-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.sales-partner-search-row .form-control {
+  flex: 1;
+}
+
+.sales-partners-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 52dvh;
+  overflow-y: auto;
+}
+
+.sales-partner-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sales-partner-card.is-inactive-partner {
+  background: #fffafa;
+  border-color: rgba(220, 38, 38, 0.22);
+}
+
+.sales-partner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sales-partner-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sales-partner-name {
+  font-size: 14.5px;
+  color: var(--text-main);
+}
+
+.sales-partner-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sales-partner-bal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+
+.sales-bal-rec strong {
+  color: #1d4ed8;
+}
+
+.sales-bal-pay strong {
+  color: #b91c1c;
+}
+
+/* ── Cash Accounts & Unpaid Settlement ── */
+.sales-account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.sales-account-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sales-account-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.sales-account-card-bal {
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-unpaid-segment {
+  width: 100%;
+  max-width: 280px;
+}
+
+.sales-unpaid-segment .segment-btn {
+  min-block-size: 38px;
+  padding: 0 10px;
+  font-size: 13.5px;
+}
+
+.sales-unpaid-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sales-unpaid-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.sales-unpaid-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.sales-account-inline-form {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sales-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 36dvh;
+  overflow-y: auto;
+}
+
+.sales-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+}
+
+.sales-account-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.sales-accounts-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.sales-accounts-list-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.sales-bank-col-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (min-width: 640px) {
+  .sales-bank-col-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.sales-bank-cat-select {
+  min-block-size: 32px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  min-inline-size: 132px;
+}
+
+.sales-vat-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: #b45309;
+  font-weight: 600;
+}
+
+/* ── Responsive Stacked Tables (< 600px container) ── */
+@container (width < 600px) {
+  .sales-tx-table {
+    --label-2: "구분";
+    --label-3: "거래처";
+    --label-4: "품목·수량";
+    --label-5: "공급가/VAT";
+    --label-6: "합계";
+    --label-7: "증빙·결제";
+    --label-8: "관리";
+  }
+
+  .sales-tx-table td:nth-child(2)::before { content: var(--label-2); }
+  .sales-tx-table td:nth-child(3)::before { content: var(--label-3); }
+  .sales-tx-table td:nth-child(4)::before { content: var(--label-4); }
+  .sales-tx-table td:nth-child(5)::before { content: var(--label-5); }
+  .sales-tx-table td:nth-child(6)::before { content: var(--label-6); }
+  .sales-tx-table td:nth-child(7)::before { content: var(--label-7); }
+  .sales-tx-table td:nth-child(8)::before { content: var(--label-8); }
+
+  .sales-inv-table {
+    --label-2: "규격·단위";
+    --label-3: "현재고/안전";
+    --label-4: "매입/매출가";
+    --label-5: "재고평가액";
+    --label-6: "관리";
+  }
+
+  .sales-inv-table td:nth-child(2)::before { content: var(--label-2); }
+  .sales-inv-table td:nth-child(3)::before { content: var(--label-3); }
+  .sales-inv-table td:nth-child(4)::before { content: var(--label-4); }
+  .sales-inv-table td:nth-child(5)::before { content: var(--label-5); }
+  .sales-inv-table td:nth-child(6)::before { content: var(--label-6); }
+
+  .sales-moves-table {
+    --label-2: "구분";
+    --label-3: "품목";
+    --label-4: "변동수량";
+    --label-5: "변동후재고";
+    --label-6: "메모";
+    --label-7: "관리";
+  }
+
+  .sales-moves-table td:nth-child(2)::before { content: var(--label-2); }
+  .sales-moves-table td:nth-child(3)::before { content: var(--label-3); }
+  .sales-moves-table td:nth-child(4)::before { content: var(--label-4); }
+  .sales-moves-table td:nth-child(5)::before { content: var(--label-5); }
+  .sales-moves-table td:nth-child(6)::before { content: var(--label-6); }
+  .sales-moves-table td:nth-child(7)::before { content: var(--label-7); }
+
+  .sales-cash-table {
+    --label-2: "구분";
+    --label-3: "계좌";
+    --label-4: "분류";
+    --label-5: "거래처";
+    --label-6: "금액";
+    --label-7: "메모";
+    --label-8: "관리";
+  }
+
+  .sales-cash-table td:nth-child(2)::before { content: var(--label-2); }
+  .sales-cash-table td:nth-child(3)::before { content: var(--label-3); }
+  .sales-cash-table td:nth-child(4)::before { content: var(--label-4); }
+  .sales-cash-table td:nth-child(5)::before { content: var(--label-5); }
+  .sales-cash-table td:nth-child(6)::before { content: var(--label-6); }
+  .sales-cash-table td:nth-child(7)::before { content: var(--label-7); }
+  .sales-cash-table td:nth-child(8)::before { content: var(--label-8); }
+
+  .sales-vat-table {
+    --label-1: "구분";
+    --label-3: "건수";
+    --label-4: "공급가액";
+    --label-5: "세액";
+    --label-6: "합계금액";
+  }
+
+  .sales-vat-table td:nth-child(1)::before { content: var(--label-1); }
+  .sales-vat-table td:nth-child(3)::before { content: var(--label-3); }
+  .sales-vat-table td:nth-child(4)::before { content: var(--label-4); }
+  .sales-vat-table td:nth-child(5)::before { content: var(--label-5); }
+  .sales-vat-table td:nth-child(6)::before { content: var(--label-6); }
+
+  .sales-invoice-table {
+    --label-2: "사업자번호";
+    --label-3: "거래처명";
+    --label-4: "매수";
+    --label-5: "공급가액";
+    --label-6: "세액";
+    --label-7: "합계";
+  }
+
+  .sales-invoice-table td:nth-child(2)::before { content: var(--label-2); }
+  .sales-invoice-table td:nth-child(3)::before { content: var(--label-3); }
+  .sales-invoice-table td:nth-child(4)::before { content: var(--label-4); }
+  .sales-invoice-table td:nth-child(5)::before { content: var(--label-5); }
+  .sales-invoice-table td:nth-child(6)::before { content: var(--label-6); }
+  .sales-invoice-table td:nth-child(7)::before { content: var(--label-7); }
+
+  .sales-pnl-table {
+    --label-2: "매출(공급가)";
+    --label-3: "매입(공급가)";
+    --label-4: "기타경비";
+    --label-5: "추정손익";
+  }
+
+  .sales-pnl-table td:nth-child(2)::before { content: var(--label-2); }
+  .sales-pnl-table td:nth-child(3)::before { content: var(--label-3); }
+  .sales-pnl-table td:nth-child(4)::before { content: var(--label-4); }
+  .sales-pnl-table td:nth-child(5)::before { content: var(--label-5); }
+
+  .sales-moves-table td[data-empty="true"],
+  .sales-cash-table td[data-empty="true"] {
+    display: none;
+  }
+}
