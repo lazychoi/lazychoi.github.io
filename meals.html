@@ -221,14 +221,14 @@
          근태/연장근로 탭 1: 대장 출력 (근태관리대장 · 근로자별 근태현황 · 연장수당 정산)
          ============================================================ -->
     <section id="panelOvertimeReports" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabOvertimeReports" tabindex="0" hidden>
-      <!-- 대분류 전환 (근태 대장·현황 ↔ 연장수당 정산·일람표) -->
+      <!-- 대분류 전환 (근태 대장 ↔ 연장수당 ↔ 급여명세서) -->
       <div class="meals-card no-print">
-        <div class="segment-group" role="radiogroup" aria-label="대장 종류 선택">
+        <div class="segment-group reports-section-tabs" role="radiogroup" aria-label="대장 종류 선택">
           <button type="button" id="repBtnSectionAttendance" class="segment-btn active" data-report-section="attendance" aria-pressed="true">
-            📅 근태 대장 · 현황
+            📅 근태 대장
           </button>
           <button type="button" id="repBtnSectionOvertime" class="segment-btn" data-report-section="overtime" aria-pressed="false">
-            ⏱️ 연장수당 정산 · 일람표
+            ⏱️ 연장수당
           </button>
           <button type="button" id="repBtnSectionPayslip" class="segment-btn" data-report-section="payslip" aria-pressed="false">
             🧾 급여명세서

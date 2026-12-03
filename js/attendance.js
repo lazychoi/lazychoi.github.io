@@ -156,8 +156,14 @@
     };
   }
 
+  const REGULAR_ONLY_TYPE_KEYS = new Set(['early_leave', 'annual_leave', 'absent', 'no_overtime']);
+
   function isDailyOnlyType(typeKey) {
     return typeKey === 'daily_work' || Boolean(getTypeMeta(typeKey).dailyOnly);
+  }
+
+  function isRegularOnlyType(typeKey) {
+    return REGULAR_ONLY_TYPE_KEYS.has(typeKey);
   }
 
   function getDefaultNonDailyTypeKey() {
@@ -891,7 +897,7 @@
     return null;
   }
 
-  function renderModalTypeButtons(disableDailyOnly = false) {
+  function renderModalTypeButtons({ disableDailyOnly = false, disableRegularOnly = false } = {}) {
     const group = document.getElementById('attTypeBtnGroup');
     if (!group) return;
 
@@ -903,8 +909,14 @@
     group.innerHTML = list
       .map((meta) => {
         const isActive = meta.key === state.modalType;
-        const isDisabled = disableDailyOnly && meta.dailyOnly;
-        const titleAttr = isDisabled ? ' title="일용직 근로자만 등록할 수 있습니다"' : '';
+        const isDailyDisabled = disableDailyOnly && meta.dailyOnly;
+        const isRegDisabled = disableRegularOnly && isRegularOnlyType(meta.key);
+        const isDisabled = isDailyDisabled || isRegDisabled;
+        const titleAttr = isDailyDisabled
+          ? ' title="일용직 근로자만 등록할 수 있습니다"'
+          : isRegDisabled
+            ? ' title="정규직 근로자만 등록할 수 있습니다"'
+            : '';
         return `
           <button
             type="button"
@@ -920,14 +932,19 @@
 
   function syncModalTypeButtons() {
     const selectedWorker = getSelectedSingleModalWorker();
-    const hasSelectedWorker = Boolean(state.editingEntryId) || Boolean(document.getElementById('attWorkerSelect')?.value);
-    const disableDailyOnly = hasSelectedWorker && (!selectedWorker || getWorkerEmploymentType(selectedWorker) !== 'daily');
+    const selectEl = document.getElementById('attWorkerSelect');
+    const hasSelectedWorker = Boolean(state.editingEntryId) || Boolean(selectEl?.value);
+    const isDailyWorker = selectedWorker ? getWorkerEmploymentType(selectedWorker) === 'daily' : false;
+    const disableDailyOnly = hasSelectedWorker && !isDailyWorker;
+    const disableRegularOnly = hasSelectedWorker && Boolean(selectedWorker) && isDailyWorker;
 
     if (disableDailyOnly && isDailyOnlyType(state.modalType)) {
       state.modalType = getDefaultNonDailyTypeKey();
+    } else if (disableRegularOnly && isRegularOnlyType(state.modalType)) {
+      state.modalType = 'daily_work';
     }
 
-    renderModalTypeButtons(disableDailyOnly);
+    renderModalTypeButtons({ disableDailyOnly, disableRegularOnly });
 
     const isDailyBatch = !state.editingEntryId && isDailyOnlyType(state.modalType);
     const singleGroup = document.getElementById('attSingleWorkerGroup');
@@ -938,6 +955,8 @@
 
     if (isDailyBatch) {
       renderModalDailyAttendanceWorkers(state.modalDate);
+    } else {
+      populateModalWorkerSelect(state.modalDate, selectEl?.value || '');
     }
   }
 
@@ -1019,15 +1038,25 @@
     if (!select) return;
 
     const activeWorkers = getActiveWorkers();
+    const regularOnly = isRegularOnlyType(state.modalType);
     const dayEntries = getDayEntries(dateStr);
     const dayEntryByKey = new Map(dayEntries.map((e) => [getEntryWorkerKey(e), e]));
 
-    const candidateWorkers = [...activeWorkers];
-    if (selectedWorkerKey && selectedWorkerKey.startsWith('id:')) {
-      const selId = Number(selectedWorkerKey.slice(3));
-      if (!candidateWorkers.some((w) => Number(w.id) === selId)) {
+    let candidateWorkers = regularOnly
+      ? activeWorkers.filter((w) => getWorkerEmploymentType(w) === 'regular')
+      : [...activeWorkers];
+
+    let effectiveSelectedKey = selectedWorkerKey;
+    if (effectiveSelectedKey && effectiveSelectedKey.startsWith('id:')) {
+      const selId = Number(effectiveSelectedKey.slice(3));
+      const matched = candidateWorkers.some((w) => Number(w.id) === selId);
+      if (!matched) {
         const found = state.workers.find((w) => Number(w.id) === selId);
-        if (found) candidateWorkers.push(found);
+        if (found && (!regularOnly || state.editingEntryId || getWorkerEmploymentType(found) === 'regular')) {
+          candidateWorkers.push(found);
+        } else if (regularOnly && !state.editingEntryId) {
+          effectiveSelectedKey = '';
+        }
       }
     }
 
@@ -1035,7 +1064,10 @@
       noWorkersHint.hidden = activeWorkers.length > 0;
     }
 
-    const options = ['<option value="">근로자를 선택하세요</option>'];
+    const emptyOptionLabel = regularOnly && candidateWorkers.length === 0
+      ? '등록된 재직 정규직 근로자가 없습니다'
+      : '근로자를 선택하세요';
+    const options = [`<option value="">${emptyOptionLabel}</option>`];
     candidateWorkers.forEach((w) => {
       const key = getWorkerKey(w);
       const existing = dayEntryByKey.get(key);
@@ -1048,15 +1080,15 @@
       );
     });
 
-    if (selectedWorkerKey && selectedWorkerKey.startsWith('name:')) {
-      const nameOnly = selectedWorkerKey.slice(5);
+    if (effectiveSelectedKey && effectiveSelectedKey.startsWith('name:')) {
+      const nameOnly = effectiveSelectedKey.slice(5);
       options.push(
-        `<option value="${escapeHtml(selectedWorkerKey)}">${escapeHtml(nameOnly)} [삭제된 근로자]</option>`
+        `<option value="${escapeHtml(effectiveSelectedKey)}">${escapeHtml(nameOnly)} [삭제된 근로자]</option>`
       );
     }
 
     select.innerHTML = options.join('');
-    select.value = selectedWorkerKey || '';
+    select.value = effectiveSelectedKey || '';
   }
 
   function applyEntryToModalForm(entry, defaultType = 'early_leave') {
@@ -1350,6 +1382,11 @@
 
     if (isDailyOnlyType(state.modalType) && (!selectedWorkerObj || getWorkerEmploymentType(selectedWorkerObj) !== 'daily')) {
       alert(`'${activeTypeLabel}' 구분은 일용직 근로자에게만 등록할 수 있습니다.`);
+      return;
+    }
+
+    if (isRegularOnlyType(state.modalType) && (!selectedWorkerObj || getWorkerEmploymentType(selectedWorkerObj) !== 'regular')) {
+      alert(`'${activeTypeLabel}' 구분은 정규직 근로자에게만 등록할 수 있습니다.`);
       return;
     }
 

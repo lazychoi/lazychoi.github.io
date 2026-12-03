@@ -866,6 +866,18 @@
   }
 }
 
+.reports-section-tabs .segment-btn {
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .reports-section-tabs .segment-btn {
+    font-size: 13px;
+    padding: 8px 4px;
+  }
+}
+
 /* ── Print Badges inside #overtimePrintSheet ── */
 @media print {
   .att-print-badge {
