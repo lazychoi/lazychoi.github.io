@@ -357,6 +357,7 @@
     renderSelectedDayPanel();
     renderReportControls();
     renderActiveReport();
+    window.PayslipApp?.onDataChanged?.();
   }
 
   // ══════════════════════════════════════════════════════
@@ -1645,6 +1646,7 @@
   function renderReportControls() {
     const attSection = document.getElementById('reportsAttendanceSection');
     const otSection = document.getElementById('reportsOvertimeSection');
+    const payslipSection = document.getElementById('reportsPayslipSection');
     const btnAll = document.getElementById('attBtnViewAll');
     const btnWorker = document.getElementById('attBtnViewWorker');
     const periodBar = document.getElementById('attReportPeriodBar');
@@ -1664,6 +1666,7 @@
 
     if (attSection) attSection.hidden = state.activeReportSection !== 'attendance';
     if (otSection) otSection.hidden = state.activeReportSection !== 'overtime';
+    if (payslipSection) payslipSection.hidden = state.activeReportSection !== 'payslip';
 
     if (btnAll) {
       const active = state.activeReport === 'all';
@@ -2261,12 +2264,16 @@
   function setupReportEvents() {
     document.querySelectorAll('[data-report-section]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.activeReportSection = btn.dataset.reportSection === 'overtime' ? 'overtime' : 'attendance';
+        const targetSection = btn.dataset.reportSection;
+        state.activeReportSection =
+          targetSection === 'overtime' || targetSection === 'payslip' ? targetSection : 'attendance';
         renderReportControls();
         if (state.activeReportSection === 'attendance') {
           renderActiveReport();
-        } else {
+        } else if (state.activeReportSection === 'overtime') {
           otApp()?.onTabActivated?.('overtime-summary');
+        } else if (state.activeReportSection === 'payslip') {
+          window.PayslipApp?.onTabActivated?.();
         }
       });
     });
@@ -2432,7 +2439,8 @@
     onLogout,
     onTabActivated,
     onWorkersChanged,
-    onOvertimeDataChanged
+    onOvertimeDataChanged,
+    getEntries: () => state.entries
   };
 
   window.addEventListener('DOMContentLoaded', () => {

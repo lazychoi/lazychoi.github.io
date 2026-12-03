@@ -1,0 +1,330 @@
+/* ══════════════════════════════════════════════════════
+   payslip.css — 급여명세서 관리 UI, 양식 미리보기 및 A4 인쇄 스타일
+   ══════════════════════════════════════════════════════ */
+
+.payslip-daily-period-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.payslip-daily-period-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.payslip-daily-period-inputs .form-group {
+  flex: 1 1 150px;
+  margin: 0;
+}
+
+.payslip-meta-details {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--surface-subtle);
+}
+
+.payslip-meta-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  padding: 2px 0;
+}
+
+.payslip-meta-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.payslip-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.payslip-meta-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.payslip-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.payslip-summary-table tbody tr.payslip-summary-row {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.payslip-summary-table tbody tr.payslip-summary-row:hover td,
+.payslip-summary-table tbody tr.payslip-summary-row:hover th {
+  background: #f8fafc;
+}
+
+.payslip-summary-table tbody tr.payslip-summary-row.is-selected td,
+.payslip-summary-table tbody tr.payslip-summary-row.is-selected th {
+  background: #eff6ff;
+}
+
+.payslip-edit-daily-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(5, 150, 105, 0.25);
+  border-radius: 12px;
+  background: #ecfdf5;
+}
+
+.payslip-edit-daily-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.payslip-edit-emp-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.payslip-edit-section-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (min-width: 640px) {
+  .payslip-meta-grid {
+    grid-template-columns: 1.4fr 1fr;
+  }
+
+  .payslip-edit-emp-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ── 급여명세서 양식 (화면 미리보기 & 인쇄 공용) ── */
+.payslip-preview-wrap {
+  overflow-x: auto;
+  padding: 8px 0;
+}
+
+.payslip-sheet {
+  width: min(100%, 740px);
+  margin: 0 auto;
+  color: #111827;
+  font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+
+.payslip-sheet-box {
+  border: 2px solid #1e293b;
+  background: #ffffff;
+}
+
+.payslip-title-box {
+  padding: 16px 14px;
+  text-align: center;
+  border-bottom: 1.5px solid #1e293b;
+}
+
+.payslip-doc-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #0f172a;
+}
+
+.payslip-period-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #475569;
+}
+
+.payslip-info-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px 12px;
+  padding: 10px 14px;
+  border-bottom: 1.5px solid #1e293b;
+  font-size: 13px;
+  color: #1e293b;
+}
+
+.payslip-info-pair {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.payslip-info-k {
+  white-space: nowrap;
+  font-weight: 500;
+  color: #334155;
+  min-width: 58px;
+}
+
+.payslip-info-v {
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.payslip-main-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.payslip-main-table th,
+.payslip-main-table td {
+  border: 1px solid #334155;
+  padding: 8px 12px;
+  height: 36px;
+}
+
+.payslip-main-table thead th {
+  background: #d8dee6;
+  font-weight: 700;
+  text-align: center;
+  color: #0f172a;
+  border-top: none;
+}
+
+.payslip-main-table th:first-child,
+.payslip-main-table td:first-child {
+  border-left: none;
+}
+
+.payslip-main-table th:last-child,
+.payslip-main-table td:last-child {
+  border-right: none;
+}
+
+.payslip-main-table .ps-col-label {
+  text-align: center;
+  font-weight: 500;
+  color: #0f172a;
+}
+
+.payslip-main-table .ps-col-amount {
+  text-align: right;
+  font-weight: 600;
+  color: #0f172a;
+  padding-right: 16px;
+}
+
+.payslip-main-table .ps-shaded {
+  background: #d8dee6;
+  font-weight: 700;
+}
+
+.payslip-main-table tfoot tr:last-child th,
+.payslip-main-table tfoot tr:last-child td {
+  border-bottom: none;
+}
+
+.payslip-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 6px 10px;
+  font-size: 13px;
+  color: #1e293b;
+}
+
+.payslip-sign-block {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+.payslip-sign-line {
+  padding: 12px 10px 6px 100px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #0f172a;
+  border-bottom: 1.5px solid #1e293b;
+}
+
+@media (max-width: 560px) {
+  .payslip-doc-title {
+    font-size: 19px;
+  }
+
+  .payslip-info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 12px;
+  }
+
+  .payslip-main-table th,
+  .payslip-main-table td {
+    padding: 6px;
+    font-size: 12px;
+    height: 32px;
+  }
+
+  .payslip-sign-line {
+    padding-left: 36px;
+    font-size: 15px;
+  }
+}
+
+/* ── A4 세로 급여명세서 인쇄 규격 ── */
+@media print {
+  body[data-print-mode="overtime-payslip"] #overtimePrintSheet {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .payslip-print-doc {
+    width: 100%;
+  }
+
+  .payslip-print-page {
+    break-after: page;
+    page-break-after: always;
+    padding-top: 4mm;
+  }
+
+  .payslip-print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .payslip-sheet {
+    width: 100%;
+    max-width: none;
+  }
+
+  .payslip-main-table th,
+  .payslip-main-table td {
+    height: 38px;
+  }
+}

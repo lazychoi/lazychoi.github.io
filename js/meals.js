@@ -140,6 +140,61 @@
     return `${CURRENCY_FORMATTER.format(num)}원`;
   }
 
+  function parseCurrencyInput(value) {
+    const digits = String(value ?? '').replace(/[^\d]/g, '');
+    if (!digits) return 0;
+    const num = parseInt(digits, 10);
+    return Number.isFinite(num) && num >= 0 ? num : 0;
+  }
+
+  function formatCurrencyInput(value, { allowEmpty = false } = {}) {
+    if (allowEmpty && (value === '' || value === null || value === undefined)) {
+      return '';
+    }
+    const digits = String(value ?? '').replace(/[^\d]/g, '');
+    if (!digits) {
+      return allowEmpty ? '' : '0';
+    }
+    const num = parseInt(digits, 10);
+    return Number.isFinite(num) ? CURRENCY_FORMATTER.format(Math.max(0, num)) : (allowEmpty ? '' : '0');
+  }
+
+  function setCurrencyInputValue(el, value, opts = {}) {
+    if (!el) return;
+    el.value = formatCurrencyInput(value, opts);
+  }
+
+  function setupCurrencyInputs() {
+    document.addEventListener('input', (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      if (!target.hasAttribute('data-currency-input')) return;
+
+      const raw = target.value;
+      const selStart = typeof target.selectionStart === 'number' ? target.selectionStart : raw.length;
+      const digitsBeforeCaret = raw.slice(0, selStart).replace(/[^\d]/g, '').length;
+      const digits = raw.replace(/[^\d]/g, '');
+      const formatted = digits ? formatCurrencyInput(digits) : '';
+
+      if (raw !== formatted) {
+        target.value = formatted;
+        if (typeof target.setSelectionRange === 'function') {
+          let seenDigits = 0;
+          let nextCaret = 0;
+          while (nextCaret < formatted.length && seenDigits < digitsBeforeCaret) {
+            if (/\d/.test(formatted[nextCaret])) {
+              seenDigits += 1;
+            }
+            nextCaret += 1;
+          }
+          try {
+            target.setSelectionRange(nextCaret, nextCaret);
+          } catch (_) {}
+        }
+      }
+    }, true);
+  }
+
   function escapeHtml(str) {
     if (str === null || str === undefined) return '';
     return String(str)
@@ -420,6 +475,7 @@
     } else if (tabName === 'overtime-reports') {
       window.AttendanceApp?.onTabActivated?.(tabName);
       window.OvertimeApp?.onTabActivated?.('overtime-summary');
+      window.PayslipApp?.onTabActivated?.();
     } else if (tabName.startsWith('overtime-')) {
       window.OvertimeApp?.onTabActivated?.(tabName);
     } else if (tabName.startsWith('sales-')) {
@@ -457,6 +513,7 @@
     const sharedAuth = getSharedAuthState();
     window.OvertimeApp?.onAuthChanged?.(sharedAuth);
     window.AttendanceApp?.onAuthChanged?.(sharedAuth);
+    window.PayslipApp?.onAuthChanged?.(sharedAuth);
     window.SalesApp?.onAuthChanged?.(sharedAuth);
   }
 
@@ -553,6 +610,7 @@
       clearUserMealData();
       window.OvertimeApp?.onLogout?.();
       window.AttendanceApp?.onLogout?.();
+      window.PayslipApp?.onLogout?.();
       window.SalesApp?.onLogout?.();
       const { error } = await supabaseClient.auth.signOut();
       if (error) {
@@ -1868,7 +1926,7 @@
     if (btnUseMenuPrice) {
       btnUseMenuPrice.addEventListener('click', () => {
         if (priceInput && btnUseMenuPrice.dataset.menuPrice !== undefined) {
-          priceInput.value = btnUseMenuPrice.dataset.menuPrice;
+          setCurrencyInputValue(priceInput, btnUseMenuPrice.dataset.menuPrice);
           updateBulkPricePreview();
         }
       });
@@ -1929,9 +1987,10 @@
     }
 
     if (priceInput) {
-      priceInput.value = matchedMenu
-        ? String(matchedMenu.price)
-        : String(Number(selectedEntries[0].unit_price) || 0);
+      setCurrencyInputValue(
+        priceInput,
+        matchedMenu ? matchedMenu.price : (Number(selectedEntries[0].unit_price) || 0)
+      );
     }
 
     updateBulkPricePreview();
@@ -1947,13 +2006,13 @@
     const previewEl = document.getElementById('bulkPriceCalcPreview');
     if (!priceInput || !previewEl) return;
 
-    const rawVal = priceInput.value.trim();
-    if (rawVal === '') {
+    const rawDigits = String(priceInput.value || '').replace(/[^\d]/g, '');
+    if (rawDigits === '') {
       previewEl.innerHTML = '<span class="bulk-preview-empty">새 단가를 입력하면 변경 결과를 미리 확인할 수 있습니다.</span>';
       return;
     }
 
-    const newUnitPrice = Math.max(0, parseInt(rawVal, 10) || 0);
+    const newUnitPrice = parseCurrencyInput(priceInput.value);
     const selectedEntries = getSelectedSummaryEntries();
     const summary = summarizePriceChange(selectedEntries, newUnitPrice);
 
@@ -1974,7 +2033,7 @@
     }
 
     const priceInput = document.getElementById('bulkPriceNewUnitPrice');
-    const newUnitPrice = Math.max(0, parseInt(priceInput?.value, 10) || 0);
+    const newUnitPrice = parseCurrencyInput(priceInput?.value);
     const changedEntries = selectedEntries.filter((item) => Number(item.unit_price) !== newUnitPrice);
 
     if (changedEntries.length === 0) {
@@ -2246,7 +2305,7 @@
       menuSelect.addEventListener('change', () => {
         const menu = state.menus.find((m) => String(m.id) === String(menuSelect.value));
         if (menu && priceInput) {
-          priceInput.value = String(menu.price);
+          setCurrencyInputValue(priceInput, menu.price);
         }
         updateEditModalCalc();
       });
@@ -2309,7 +2368,7 @@
     document.getElementById('editEntryId').value = String(entry.id);
     document.getElementById('editEntryDate').value = entry.meal_date;
     document.getElementById('editEntryMealType').value = entry.meal_type;
-    document.getElementById('editEntryUnitPrice').value = String(entry.unit_price);
+    setCurrencyInputValue(document.getElementById('editEntryUnitPrice'), entry.unit_price);
     document.getElementById('editEntryQuantity').value = String(entry.quantity);
     document.getElementById('editEntryMemo').value = entry.memo || '';
 
@@ -2339,7 +2398,7 @@
   }
 
   function updateEditModalCalc() {
-    const unitPrice = Math.max(0, parseInt(document.getElementById('editEntryUnitPrice').value, 10) || 0);
+    const unitPrice = parseCurrencyInput(document.getElementById('editEntryUnitPrice')?.value);
     const quantity = Math.max(1, parseInt(document.getElementById('editEntryQuantity').value, 10) || 1);
     document.getElementById('editCalcFormula').textContent = `${formatWon(unitPrice)} × ${quantity}인분`;
     document.getElementById('editCalcTotal').textContent = formatWon(unitPrice * quantity);
@@ -2384,7 +2443,7 @@
       menu_id: menuId,
       restaurant_name: restaurantName,
       menu_name: menuName,
-      unit_price: Math.max(0, parseInt(document.getElementById('editEntryUnitPrice').value, 10) || 0),
+      unit_price: parseCurrencyInput(document.getElementById('editEntryUnitPrice')?.value),
       quantity: Math.max(1, parseInt(document.getElementById('editEntryQuantity').value, 10) || 1),
       memo: document.getElementById('editEntryMemo').value.trim(),
       updated_at: new Date().toISOString()
@@ -2667,10 +2726,10 @@
     }
     bulkSection.hidden = false;
 
-    const rawPrice = document.getElementById('menuPriceInput')?.value ?? '';
-    const newPrice = rawPrice === ''
+    const rawDigits = String(document.getElementById('menuPriceInput')?.value ?? '').replace(/[^\d]/g, '');
+    const newPrice = rawDigits === ''
       ? (Number(state.editingMenuOriginalPrice) || 0)
-      : Math.max(0, parseInt(rawPrice, 10) || 0);
+      : parseCurrencyInput(rawDigits);
     const originalPrice = Number(state.editingMenuOriginalPrice) || 0;
 
     const hintEl = document.getElementById('menuSyncHint');
@@ -2746,7 +2805,7 @@
       idInput.value = String(menu.id);
       restSelect.value = String(menu.restaurant_id);
       nameInput.value = menu.name || '';
-      priceInput.value = String(menu.price ?? 0);
+      setCurrencyInputValue(priceInput, menu.price ?? 0);
       activeInput.checked = menu.is_active !== false;
     } else {
       state.editingMenuOriginalPrice = null;
@@ -2754,7 +2813,7 @@
       idInput.value = '';
       if (defaultRestaurantId) restSelect.value = String(defaultRestaurantId);
       nameInput.value = '';
-      priceInput.value = '';
+      setCurrencyInputValue(priceInput, '', { allowEmpty: true });
       activeInput.checked = true;
     }
 
@@ -2770,7 +2829,7 @@
     const editId = document.getElementById('menuEditId').value;
     const restaurantId = Number(document.getElementById('menuRestaurantSelect').value);
     const name = document.getElementById('menuNameInput').value.trim();
-    const price = Math.max(0, parseInt(document.getElementById('menuPriceInput').value, 10) || 0);
+    const price = parseCurrencyInput(document.getElementById('menuPriceInput')?.value);
     const isActive = document.getElementById('menuActiveInput').checked;
     const syncEnabled = Boolean(document.getElementById('menuSyncEntriesCheckbox')?.checked);
     const submitBtn = document.getElementById('btnSubmitMenu');
@@ -3118,6 +3177,9 @@
     setDbWarning,
     formatWon,
     formatSignedWon,
+    parseCurrencyInput,
+    formatCurrencyInput,
+    setCurrencyInputValue,
     escapeHtml,
     formatAccountIdentifier,
     getLocalDateString,
@@ -3134,6 +3196,7 @@
       localStorage.removeItem(LEGACY_CACHE_KEY);
     } catch (_) {}
 
+    setupCurrencyInputs();
     setupDialogs();
     setupModuleSwitcher();
     setupTabs();
