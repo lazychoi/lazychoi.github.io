@@ -11,24 +11,24 @@
         <div class="guide-intro-box">
           <h3 class="guide-intro-title">⏱️ 근태/연장근로 앱 사용 설명서</h3>
           <p>
-            생산직 근로자(재직 20인 이하)의 <strong>달력 기반 근태(조퇴·연차·결근) 관리</strong>부터
-            <strong>일일 연장근로 시간 입력</strong>, <strong>월말 수당 정산</strong>, <strong>일람표·근태현황 인쇄·CSV 저장</strong>까지 처음 사용하는 분도 순서대로 따라 하실 수 있습니다.
+            생산직 근로자(정규직·일용직, 재직 20인 이하)의 <strong>달력 기반 통합 근태(일용·조퇴·연차·결근) 및 연장근로 등록</strong>부터
+            <strong>대장 출력(근태관리대장·근로자별 근태현황·연장수당 일람표)</strong>, <strong>유형별 급여 설정</strong>까지 순서대로 따라 하실 수 있습니다.
           </p>
         </div>
 
         <nav id="ot-toc" class="guide-toc" aria-label="근태/연장근로 설명서 목차">
           <h4 class="guide-toc-title">📑 목차 (누르면 해당 단계로 이동합니다)</h4>
           <ul class="guide-toc-list">
-            <li><a href="#ot-overview" data-guide-anchor="ot-overview">앱 한눈에 보기 (4개 메뉴 역할)</a></li>
-            <li><a href="#ot-attendance" data-guide-anchor="ot-attendance">근태 관리 (달력 입력 · 대장 · 근로자별 현황)</a></li>
+            <li><a href="#ot-overview" data-guide-anchor="ot-overview">앱 한눈에 보기 (3개 메뉴 역할)</a></li>
+            <li><a href="#ot-attendance" data-guide-anchor="ot-attendance">근태 관리 (통합 달력 · 일용/근태/연장 등록)</a></li>
             <li><a href="#ot-step-1" data-guide-anchor="ot-step-1">1단계: 로그인 및 권한 확인하기</a></li>
-            <li><a href="#ot-step-2" data-guide-anchor="ot-step-2">2단계: 기본 시급·연장 배수 설정 (최초)</a></li>
-            <li><a href="#ot-step-3" data-guide-anchor="ot-step-3">3단계: 근로자 추가 및 등록 목록 확인</a></li>
+            <li><a href="#ot-step-2" data-guide-anchor="ot-step-2">2단계: 급여 설정 (내국인 · 외국인 · 일용직)</a></li>
+            <li><a href="#ot-step-3" data-guide-anchor="ot-step-3">3단계: 근로자 추가 (정규직 · 일용직)</a></li>
             <li><a href="#ot-step-4" data-guide-anchor="ot-step-4">4단계: 근로자 수정 및 일괄 변경</a></li>
-            <li><a href="#ot-step-5" data-guide-anchor="ot-step-5">5단계: 일일 연장근로 시간 입력·저장</a></li>
-            <li><a href="#ot-step-6" data-guide-anchor="ot-step-6">6단계: 입력 내역 확인·수정·삭제</a></li>
-            <li><a href="#ot-step-7" data-guide-anchor="ot-step-7">7단계: 월말/기간 연장수당 정산</a></li>
-            <li><a href="#ot-step-8" data-guide-anchor="ot-step-8">8단계: 3가지 일람표·인쇄·CSV 저장</a></li>
+            <li><a href="#ot-step-5" data-guide-anchor="ot-step-5">5단계: 달력에서 근태·연장근로 등록하기</a></li>
+            <li><a href="#ot-step-6" data-guide-anchor="ot-step-6">6단계: 날짜별 상세 내역 확인·수정·삭제</a></li>
+            <li><a href="#ot-step-7" data-guide-anchor="ot-step-7">7단계: 대장 출력 (근태 대장 · 수당 정산)</a></li>
+            <li><a href="#ot-step-8" data-guide-anchor="ot-step-8">8단계: 일람표·대장 인쇄 및 CSV 저장</a></li>
             <li><a href="#ot-faq" data-guide-anchor="ot-faq">자주 묻는 질문 (FAQ)</a></li>
           </ul>
         </nav>
@@ -38,7 +38,7 @@
             <h4 class="guide-section-title">앱 한눈에 보기</h4>
             <a href="#ot-toc" class="guide-top-link" data-guide-anchor="ot-toc">↑ 목차로</a>
           </div>
-          <p>로그인 후 상단 전환 바에서 <strong>⏱️ 근태/연장근로</strong>를 선택하면 4개의 메뉴 탭이 나타납니다.</p>
+          <p>로그인 후 상단 전환 바에서 <strong>⏱️ 근태/연장근로</strong>를 선택하면 3개의 메뉴 탭이 나타납니다.</p>
           <div class="guide-overview-table-wrap">
             <table class="guide-overview-table">
               <thead>
@@ -51,23 +51,18 @@
               <tbody>
                 <tr>
                   <td>📅 근태 관리</td>
-                  <td>달력에서 날짜 클릭 → 조퇴·연차·결근 입력, 대장·근로자별 현황(인쇄/CSV)</td>
-                  <td>조퇴·연차·결근 발생 시</td>
+                  <td>월간 달력(구분별 요약) · 날짜 클릭 시 하단 상세 내역 · 근태(일용/조퇴/연차/결근) 및 연장근로 통합 등록</td>
+                  <td>매일 근태 및 연장근무 입력 시</td>
                 </tr>
                 <tr>
-                  <td>⏱️ 일일 연장</td>
-                  <td>날짜별 연장근로 시간(0.1h) 선택 입력·수정</td>
-                  <td>매일 연장근무 발생 시</td>
-                </tr>
-                <tr>
-                  <td>📊 수당 정산</td>
-                  <td>월간/기간 수당 집계, 일람표 조회·인쇄·CSV</td>
-                  <td>월말 정산·급여 지급 시</td>
+                  <td>🖨️ 대장 출력</td>
+                  <td>근태관리대장(전체근로자), 근로자별 근태현황, 연장수당 정산·일람표 조회·인쇄·CSV</td>
+                  <td>현황 조회 및 월말 정산·출력 시</td>
                 </tr>
                 <tr>
                   <td>👷 근로자 관리</td>
-                  <td>기본 시급·배수, 근로자 추가(최대 20명), 상태 관리</td>
-                  <td>최초 1회 및 입·퇴사 시</td>
+                  <td>유형별 급여 설정(내국인·외국인·일용직), 근로자 추가(최대 20명), 정규직/일용직 및 상태 관리</td>
+                  <td>최초 설정 및 입·퇴사 시</td>
                 </tr>
               </tbody>
             </table>
@@ -79,14 +74,14 @@
 
         <section id="ot-attendance" class="guide-section">
           <div class="guide-section-head">
-            <h4 class="guide-section-title">근태 관리 (달력 입력 · 대장 · 근로자별 현황)</h4>
+            <h4 class="guide-section-title">근태 관리 (통합 달력 · 상세 내역 · 일용/연장 등록)</h4>
             <a href="#ot-toc" class="guide-top-link" data-guide-anchor="ot-toc">↑ 목차로</a>
           </div>
           <ol class="guide-steps-ol">
-            <li><strong>날짜 클릭 입력:</strong> <strong>📅 근태 관리</strong> 탭의 월간 달력에서 원하는 날짜를 클릭하면 근태 입력 창이 열립니다.</li>
-            <li><strong>근로자·구분·메모 입력:</strong> 근로자를 선택하고 <strong>조퇴 / 연차 / 결근</strong> 중 하나를 선택한 뒤 메모(선택)를 입력해 저장합니다. 같은 날짜에 여러 근로자를 이어서 등록할 수 있으며, 등록된 내역을 눌러 바로 수정·삭제할 수 있습니다.</li>
-            <li><strong>근태관리대장(전체근로자):</strong> 달력 아래 버튼을 누르면 기간 내 전체 근로자의 조퇴·연차·결근 횟수와 상세 내역이 표로 표시되며, 우측 상단에서 <strong>인쇄</strong> 또는 <strong>CSV</strong>로 저장할 수 있습니다.</li>
-            <li><strong>근로자별 근태현황:</strong> 근로자를 선택하면 해당 근로자의 조퇴·연차·결근 요약과 날짜별 내역이 나타나며, 우측 상단에서 <strong>인쇄</strong> 또는 <strong>CSV</strong>로 내보낼 수 있습니다.</li>
+            <li><strong>달력 구분별 요약:</strong> <strong>📅 근태 관리</strong> 탭의 월간 달력 각 날짜 칸에는 <strong>연장 · 일용 · 조퇴 · 연차 · 결근</strong> 건수가 요약되어 표시됩니다.</li>
+            <li><strong>날짜 선택 상세 보기:</strong> 달력에서 날짜를 누르면 달력 바로 아래에 해당 날짜의 <strong>근태 내역</strong>과 <strong>연장근로 내역</strong> 상세 목록이 나타납니다.</li>
+            <li><strong>근태 등록:</strong> 상세 카드 상단의 <strong>+ 근태 등록</strong>을 눌러 <strong>일용 / 조퇴 / 연차 / 결근</strong>을 등록합니다. <strong>일용</strong>은 일용직 근로자를 여러 명 체크하여 한꺼번에 등록할 수 있습니다.</li>
+            <li><strong>연장근로 등록:</strong> 상세 카드 상단의 <strong>+ 연장 등록</strong>(또는 모달 내 <strong>⏱️ 연장근로 등록</strong> 전환)을 눌러 연장 시간(0.1h 단위)과 근로자를 체크해 저장합니다.</li>
           </ol>
         </section>
 
@@ -111,18 +106,14 @@
 
         <section id="ot-step-2" class="guide-section">
           <div class="guide-section-head">
-            <h4 class="guide-section-title">2단계: 기본 시급과 연장 시급 배수 설정하기 (최초 시작)</h4>
+            <h4 class="guide-section-title">2단계: 급여 설정하기 (내국인 · 외국인 · 일용직)</h4>
             <a href="#ot-toc" class="guide-top-link" data-guide-anchor="ot-toc">↑ 목차로</a>
           </div>
-          <p>처음 시작할 때는 하단의 <strong>👷 근로자 관리</strong> 탭으로 이동합니다. 아직 등록된 근로자가 없으므로 <strong>재직 0 / 20명</strong>으로 표시됩니다.</p>
-          <figure class="guide-shot-figure">
-            <img src="img/work-guide/overtime/02_workers_empty.webp" alt="근로자 관리 초기 화면 (재직 0명)" loading="lazy" decoding="async">
-            <figcaption>최초 진입 시 근로자 관리 화면 (재직 0 / 20명)</figcaption>
-          </figure>
+          <p><strong>👷 근로자 관리</strong> 탭 상단의 <strong>💰 급여 설정</strong> 버튼을 누르면 유형별 급여·공제 기준 설정 창이 열립니다.</p>
           <ol class="guide-steps-ol">
-            <li>상단 <strong>기본 급여 기준 설정</strong>에서 <strong>기본 시급(원)</strong>(기본값 <code>10320</code>)과 <strong>연장 시급 배수</strong>(기본값 <code>1.5</code>)를 확인합니다.</li>
-            <li>숫자를 수정하면 아래에 <strong>적용 연장 시급(예: 15,480원/시간)</strong>이 자동 계산됩니다.</li>
-            <li><strong>기본값 저장</strong>을 누르면 이후 근로자 추가 시 이 기준값이 자동 적용됩니다.</li>
+            <li><strong>구분 선택:</strong> <strong>내국인 (정규직)</strong> · <strong>외국인 (정규직)</strong> · <strong>일용직</strong> 중 설정할 대상을 선택합니다.</li>
+            <li><strong>지급 항목 입력:</strong> 내국인(기본급·식대·차량보조금·상여금·기타), 외국인(기본급·상여금·기타), 일용직(기본급·기타)을 입력합니다. 연장수당은 정규직 <code>기본급 ÷ 209 × 1.5</code>, 일용직 <code>기본급 ÷ 8 × 1.5</code>로 자동 계산됩니다.</li>
+            <li><strong>공제 항목 입력:</strong> 건강보험, 소득세, 지방소득세, 국민연금, 숙박비를 입력하고 <strong>급여 설정 저장</strong>을 누릅니다.</li>
           </ol>
         </section>
 
@@ -172,19 +163,13 @@
 
         <section id="ot-step-5" class="guide-section">
           <div class="guide-section-head">
-            <h4 class="guide-section-title">5단계: 매일 일일 연장근로 시간 입력 및 저장하기</h4>
+            <h4 class="guide-section-title">5단계: 달력에서 근태 · 연장근로 등록하기</h4>
             <a href="#ot-toc" class="guide-top-link" data-guide-anchor="ot-toc">↑ 목차로</a>
           </div>
-          <p><strong>⏱️ 일일 연장</strong> 탭으로 이동하면 자동으로 오늘 날짜가 선택됩니다.</p>
-          <figure class="guide-shot-figure">
-            <img src="img/work-guide/overtime/06_daily_input.webp" alt="일일 연장근로 입력 화면" loading="lazy" decoding="async">
-            <figcaption>연장 시간 입력 및 근로자 선택 후 저장 화면</figcaption>
-          </figure>
+          <p><strong>📅 근태 관리</strong> 탭의 달력에서 원하는 날짜를 선택한 뒤, 달력 아래 카드의 <strong>+ 근태 등록</strong> 또는 <strong>+ 연장 등록</strong> 버튼을 누릅니다.</p>
           <ol class="guide-steps-ol">
-            <li><strong>연장 시간 (0.1 단위)</strong> 칸에 시간을 입력합니다. (양옆 <strong>−0.5 / +0.5</strong> 버튼 또는 숫자 직접 입력)</li>
-            <li>필요 시 <strong>메모 (선택)</strong>에 작업 내용(예: <code>야간 출하 작업</code>)을 입력합니다.</li>
-            <li>아래 <strong>재직 근로자 선택</strong>에서 해당 시간만큼 근무한 근로자를 체크합니다. (예: <code>홍길동</code>, <code>김철수</code> 2명 선택)</li>
-            <li>하단에 표시된 <strong>예상 수당</strong>을 확인하고 <strong>저장</strong>을 누릅니다.</li>
+            <li><strong>근태 등록:</strong> <strong>일용 / 조퇴 / 연차 / 결근</strong>을 선택하고 근로자와 메모(선택)를 입력해 저장합니다. (<code>일용</code>은 여러 명 체크 일괄 저장)</li>
+            <li><strong>연장근로 등록:</strong> 모달 상단에서 <strong>⏱️ 연장근로 등록</strong>을 선택하고, <strong>연장 시간(0.1 단위)</strong>과 해당 근로자를 체크해 저장합니다.</li>
           </ol>
           <div class="guide-callout">
             <strong>참고:</strong> 근로자마다 연장 시간이 다르면 시간별로 나누어 저장하세요. 이미 입력된 근로자는 선택 목록에서 자동으로 제외되어 중복 입력을 방지합니다.
@@ -193,33 +178,24 @@
 
         <section id="ot-step-6" class="guide-section">
           <div class="guide-section-head">
-            <h4 class="guide-section-title">6단계: 입력된 당일 연장 내역 확인 · 수정 · 삭제하기</h4>
+            <h4 class="guide-section-title">6단계: 날짜별 상세 내역 확인 · 수정 · 삭제하기</h4>
             <a href="#ot-toc" class="guide-top-link" data-guide-anchor="ot-toc">↑ 목차로</a>
           </div>
-          <p>5단계에서 2명을 저장하면 상단 요약(<code>연장 근로 인원 2명</code>, <code>수당 합계 61,920원</code>)과 하단 <strong>연장근로 입력 내역 (2명)</strong>에 바로 표시됩니다.</p>
-          <figure class="guide-shot-figure">
-            <img src="img/work-guide/overtime/07_daily_recorded.webp" alt="연장근로 입력 내역 2명 예시" loading="lazy" decoding="async">
-            <figcaption>저장 완료 후 연장근로 입력 내역(2명) 확인 화면</figcaption>
-          </figure>
+          <p>달력의 날짜를 클릭하면 달력 바로 아래 <strong>상세 내역</strong> 카드에 해당 날짜의 근태 내역과 연장근로 내역이 모두 표시됩니다.</p>
           <ul class="guide-bullets">
-            <li><strong>날짜 이동:</strong> 날짜 박스(<code>2026. 11. 30. 월요일</code>)를 눌러 달력에서 고르거나 <strong>◀ / ▶ / 오늘</strong> 버튼으로 이동합니다.</li>
-            <li><strong>수정·삭제:</strong> 내역의 <strong>수정</strong> 버튼으로 시간·시급·메모를 고치거나, <strong>삭제</strong>를 눌러 취소할 수 있습니다. (삭제된 근로자는 다시 선택 목록으로 복귀)</li>
+            <li><strong>수정·삭제:</strong> 각 항목 우측의 <strong>수정</strong> 또는 <strong>삭제</strong> 버튼으로 바로 고치거나 취소할 수 있습니다.</li>
           </ul>
         </section>
 
         <section id="ot-step-7" class="guide-section">
           <div class="guide-section-head">
-            <h4 class="guide-section-title">7단계: 월말 / 지정 기간 연장근로수당 정산하기</h4>
+            <h4 class="guide-section-title">7단계: 대장 출력 (근태 대장 · 연장수당 정산)</h4>
             <a href="#ot-toc" class="guide-top-link" data-guide-anchor="ot-toc">↑ 목차로</a>
           </div>
-          <figure class="guide-shot-figure">
-            <img src="img/work-guide/overtime/08_summary_home.webp" alt="수당 정산 기간 요약 화면" loading="lazy" decoding="async">
-            <figcaption>월간/기간 정산 요약 및 일람표 선택 버튼</figcaption>
-          </figure>
           <ol class="guide-steps-ol">
-            <li><strong>📊 수당 정산</strong> 탭에서 <strong>월간 조회</strong> 또는 <strong>기간 지정</strong>(이번 달, 지난 달, 최근 7일, 최근 30일)으로 정산 기간을 선택합니다.</li>
-            <li>가운데 요약 카드에서 해당 기간의 <strong>총 연장근로수당 합계</strong>, <strong>대상 근로자 수</strong>, <strong>연장 일수·건수</strong>를 확인합니다.</li>
-            <li>아래 3개의 일람표 버튼 중 원하는 보기를 선택하세요.</li>
+            <li><strong>🖨️ 대장 출력</strong> 탭 상단에서 <strong>📅 근태 대장 · 현황</strong> 또는 <strong>⏱️ 연장수당 정산 · 일람표</strong>를 선택합니다.</li>
+            <li><strong>근태 대장 · 현황:</strong> <strong>근태관리대장(전체근로자)</strong>과 <strong>근로자별 근태현황</strong>을 월간·연간·기간 지정으로 조회하고 <strong>인쇄 / CSV</strong> 저장할 수 있습니다.</li>
+            <li><strong>연장수당 정산 · 일람표:</strong> 월간 또는 지정 기간의 총 연장수당을 확인하고 3가지 일람표(관리자용 전체/날짜별, 근로자별)를 출력합니다.</li>
           </ol>
         </section>
 

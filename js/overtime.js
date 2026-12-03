@@ -12,11 +12,58 @@
   const DEFAULT_MULTIPLIER = 1.5;
   const MAX_ACTIVE_WORKERS = 20;
   const CACHE_KEY_PREFIX = 'overtime_app_cache_v1_';
-  const DEFAULTS_KEY_PREFIX = 'overtime_defaults_v1_';
+  const SALARY_SETTINGS_KEY_PREFIX = 'overtime_salary_settings_v1_';
   const WORKER_STATUS_META = {
     active: { label: '재직', cls: 'is-active' },
     leave: { label: '휴직', cls: 'is-leave' },
     retired: { label: '퇴직', cls: 'is-retired' }
+  };
+  const EMPLOYMENT_TYPE_META = {
+    regular: { label: '정규직', cls: 'is-regular' },
+    daily: { label: '일용직', cls: 'is-daily' }
+  };
+  const NATIONALITY_TYPE_META = {
+    domestic: { label: '내국인' },
+    foreign: { label: '외국인' }
+  };
+  const DEFAULT_SALARY_SETTINGS = {
+    regular_domestic: {
+      base_salary: 2156880,
+      overtime_hours_divisor: 209,
+      overtime_multiplier: 1.5,
+      meal_allowance: 0,
+      car_allowance: 0,
+      bonus_amount: 0,
+      other_allowance: 0,
+      deduction_health: 0,
+      deduction_income_tax: 0,
+      deduction_local_tax: 0,
+      deduction_pension: 0,
+      deduction_lodging: 0
+    },
+    regular_foreign: {
+      base_salary: 2156880,
+      overtime_hours_divisor: 209,
+      overtime_multiplier: 1.5,
+      bonus_amount: 0,
+      other_allowance: 0,
+      deduction_health: 0,
+      deduction_income_tax: 0,
+      deduction_local_tax: 0,
+      deduction_pension: 0,
+      deduction_lodging: 0
+    },
+    daily: {
+      base_salary: 82560,
+      overtime_hours_divisor: 8,
+      overtime_multiplier: 1.5,
+      other_allowance: 0,
+      deduction_health: 0,
+      deduction_income_tax: 0,
+      deduction_local_tax: 0,
+      deduction_pension: 0,
+      deduction_lodging: 0
+    }
   };
 
   const ctx = () => window.WorkAppContext;
@@ -112,6 +159,7 @@
   }
 
   function getWorkerStatus(worker) {
+    if (getWorkerEmploymentType(worker) === 'daily') return 'active';
     const s = worker?.employment_status;
     if (s === 'active' || s === 'leave' || s === 'retired') return s;
     return worker?.is_active === false ? 'retired' : 'active';
@@ -119,6 +167,140 @@
 
   function getWorkerStatusMeta(status) {
     return WORKER_STATUS_META[status] || WORKER_STATUS_META.active;
+  }
+
+  function getWorkerEmploymentType(worker) {
+    return worker?.employment_type === 'daily' ? 'daily' : 'regular';
+  }
+
+  function getWorkerNationalityType(worker) {
+    return worker?.nationality_type === 'foreign' ? 'foreign' : 'domestic';
+  }
+
+  function getWorkerProfileKey(empType, natType) {
+    if (empType === 'daily') return 'daily';
+    return natType === 'foreign' ? 'regular_foreign' : 'regular_domestic';
+  }
+
+  function normalizeHoursDivisor(val, fallback = 209) {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num <= 0) return fallback;
+    const clamped = Math.min(744, Math.max(0.1, num));
+    return Math.round(clamped * 100) / 100;
+  }
+
+  function cloneDefaultSalarySettings() {
+    return JSON.parse(JSON.stringify(DEFAULT_SALARY_SETTINGS));
+  }
+
+  function normalizeSalarySettings(raw) {
+    const next = cloneDefaultSalarySettings();
+    if (!raw || typeof raw !== 'object') return next;
+    Object.keys(next).forEach((profileKey) => {
+      const src = raw[profileKey];
+      if (!src || typeof src !== 'object') return;
+      Object.keys(next[profileKey]).forEach((field) => {
+        if (field === 'overtime_multiplier') {
+          next[profileKey][field] = normalizeMultiplier(src[field], next[profileKey][field]);
+          return;
+        }
+        if (field === 'overtime_hours_divisor') {
+          next[profileKey][field] = normalizeHoursDivisor(src[field], next[profileKey][field]);
+          return;
+        }
+        const val = Number(src[field]);
+        if (Number.isFinite(val) && val >= 0) {
+          next[profileKey][field] = Math.round(val);
+        }
+      });
+    });
+    return next;
+  }
+
+  function getProfileSalaryData(profileKey) {
+    return state.salarySettings[profileKey] || DEFAULT_SALARY_SETTINGS[profileKey] || DEFAULT_SALARY_SETTINGS.regular_domestic;
+  }
+
+  function getProfileHoursDivisor(profileKey, dataObj = null) {
+    const src = dataObj || getProfileSalaryData(profileKey);
+    const fallback = profileKey === 'daily' ? 8 : 209;
+    return normalizeHoursDivisor(src?.overtime_hours_divisor, fallback);
+  }
+
+  function getProfileMultiplier(profileKey, dataObj = null) {
+    const src = dataObj || getProfileSalaryData(profileKey);
+    return normalizeMultiplier(src?.overtime_multiplier, DEFAULT_MULTIPLIER);
+  }
+
+  function calcProfileHourlyWage(profileKey, baseSalary, hoursDivisor = null) {
+    const base = Math.max(0, Number(baseSalary) || 0);
+    const divisor = normalizeHoursDivisor(
+      hoursDivisor ?? getProfileHoursDivisor(profileKey),
+      profileKey === 'daily' ? 8 : 209
+    );
+    return Math.round(base / divisor);
+  }
+
+  function calcProfileOvertimeRate(profileKey, baseSalary, hoursDivisor = null, multiplier = null) {
+    const base = Math.max(0, Number(baseSalary) || 0);
+    const divisor = normalizeHoursDivisor(
+      hoursDivisor ?? getProfileHoursDivisor(profileKey),
+      profileKey === 'daily' ? 8 : 209
+    );
+    const mult = normalizeMultiplier(multiplier ?? getProfileMultiplier(profileKey), DEFAULT_MULTIPLIER);
+    return Math.round((base / divisor) * mult);
+  }
+
+  function getDefaultBaseSalaryForProfile(profileKey) {
+    const data = getProfileSalaryData(profileKey);
+    return Math.max(0, Math.round(Number(data.base_salary) || 0));
+  }
+
+  function getDefaultWageForProfile(profileKey) {
+    const data = getProfileSalaryData(profileKey);
+    return calcProfileHourlyWage(profileKey, data.base_salary, data.overtime_hours_divisor);
+  }
+
+  function getDefaultBaseSalaryForWorker(workerOrEmpType, natType = 'domestic') {
+    if (workerOrEmpType && typeof workerOrEmpType === 'object') {
+      const emp = getWorkerEmploymentType(workerOrEmpType);
+      const nat = getWorkerNationalityType(workerOrEmpType);
+      return getDefaultBaseSalaryForProfile(getWorkerProfileKey(emp, nat));
+    }
+    return getDefaultBaseSalaryForProfile(getWorkerProfileKey(workerOrEmpType || 'regular', natType));
+  }
+
+  function getDefaultWageForWorker(workerOrEmpType, natType = 'domestic') {
+    if (workerOrEmpType && typeof workerOrEmpType === 'object') {
+      const emp = getWorkerEmploymentType(workerOrEmpType);
+      const nat = getWorkerNationalityType(workerOrEmpType);
+      return getDefaultWageForProfile(getWorkerProfileKey(emp, nat));
+    }
+    return getDefaultWageForProfile(getWorkerProfileKey(workerOrEmpType || 'regular', natType));
+  }
+
+  function getDefaultMultiplierForWorker(workerOrEmpType, natType = 'domestic') {
+    if (workerOrEmpType && typeof workerOrEmpType === 'object') {
+      const emp = getWorkerEmploymentType(workerOrEmpType);
+      const nat = getWorkerNationalityType(workerOrEmpType);
+      return getProfileMultiplier(getWorkerProfileKey(emp, nat));
+    }
+    return getProfileMultiplier(getWorkerProfileKey(workerOrEmpType || 'regular', natType));
+  }
+
+  function getWorkerBaseSalary(worker) {
+    if (worker && worker.base_salary !== undefined && worker.base_salary !== null && worker.base_salary !== '') {
+      return Math.max(0, Math.round(Number(worker.base_salary) || 0));
+    }
+    const emp = getWorkerEmploymentType(worker);
+    const nat = getWorkerNationalityType(worker);
+    const profileKey = getWorkerProfileKey(emp, nat);
+    const defaultWage = getDefaultWageForProfile(profileKey);
+    const currentWage = Number(worker?.hourly_wage);
+    if (!Number.isFinite(currentWage) || currentWage === defaultWage) {
+      return getDefaultBaseSalaryForProfile(profileKey);
+    }
+    return Math.round(Math.max(0, currentWage) * getProfileHoursDivisor(profileKey));
   }
 
   function calcOvertimeRate(hourlyWage, multiplier = DEFAULT_MULTIPLIER) {
@@ -150,15 +332,12 @@
     dataLoadSeq: 0,
     dbMissingTables: false,
 
-    // 사용자 기본 급여 기준
-    defaultHourlyWage: DEFAULT_HOURLY_WAGE,
-    defaultMultiplier: DEFAULT_MULTIPLIER,
+    // 유형별 급여 설정 (내국인 정규직 / 외국인 정규직 / 일용직)
+    salarySettings: cloneDefaultSalarySettings(),
+    salaryModalDraft: cloneDefaultSalarySettings(),
+    salaryModalProfile: 'regular_domestic',
 
-    // 일일 연장 입력 상태
-    dailyDate: getLocalDateString(),
-    selectedDailyWorkerIds: new Set(),
-
-    // 기간 정산 상태
+    // 기간 정산 / 대장 출력 상태
     rangeMode: 'month', // 'month' | 'range'
     summaryMonth: getLocalMonthString(),
     summaryStartDate: getMonthBounds(getLocalMonthString()).start,
@@ -167,58 +346,63 @@
     selectedReportWorkerKey: '',
 
     // 근로자 관리 상태
+    workerTypeFilter: 'all', // 'all' | 'regular' | 'daily'
     selectedWorkerIds: new Set(),
     editingWorkerOriginalWage: null,
     editingWorkerOriginalMultiplier: null
   };
 
-  function getDefaultsKey(userId) {
-    return userId ? `${DEFAULTS_KEY_PREFIX}${userId}` : '';
+  function getSalarySettingsKey(userId) {
+    return userId ? `${SALARY_SETTINGS_KEY_PREFIX}${userId}` : '';
   }
 
-  function syncDefaultsCardUI() {
-    const wageInput = document.getElementById('otDefaultWageInput');
-    const multInput = document.getElementById('otDefaultMultiplierInput');
-    const previewEl = document.getElementById('otDefaultRatePreview');
-    if (wageInput) wageInput.value = String(state.defaultHourlyWage);
-    if (multInput) multInput.value = formatMultiplier(state.defaultMultiplier);
-    if (previewEl) {
-      const rate = calcOvertimeRate(state.defaultHourlyWage, state.defaultMultiplier);
-      previewEl.innerHTML = `적용 연장 시급 (×${formatMultiplier(state.defaultMultiplier)}배): <strong>${formatWon(rate)}</strong>/시간`;
-    }
-  }
-
-  function loadUserDefaults(userId) {
-    state.defaultHourlyWage = DEFAULT_HOURLY_WAGE;
-    state.defaultMultiplier = DEFAULT_MULTIPLIER;
-    if (userId) {
-      try {
-        const raw = localStorage.getItem(getDefaultsKey(userId));
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Number.isFinite(Number(parsed.wage)) && Number(parsed.wage) >= 0) {
-            state.defaultHourlyWage = Math.round(Number(parsed.wage));
-          }
-          if (Number.isFinite(Number(parsed.multiplier)) && Number(parsed.multiplier) > 0) {
-            state.defaultMultiplier = normalizeMultiplier(parsed.multiplier);
-          }
-        }
-      } catch (_) {}
-    }
-    syncDefaultsCardUI();
-  }
-
-  function saveUserDefaults(userId) {
+  function loadLocalSalarySettings(userId) {
+    state.salarySettings = cloneDefaultSalarySettings();
     if (!userId) return;
     try {
-      localStorage.setItem(
-        getDefaultsKey(userId),
-        JSON.stringify({
-          wage: state.defaultHourlyWage,
-          multiplier: state.defaultMultiplier
-        })
-      );
+      const raw = localStorage.getItem(getSalarySettingsKey(userId));
+      if (raw) {
+        state.salarySettings = normalizeSalarySettings(JSON.parse(raw));
+      }
     } catch (_) {}
+  }
+
+  function saveLocalSalarySettings(userId, settingsObj = state.salarySettings) {
+    if (!userId) return;
+    try {
+      localStorage.setItem(getSalarySettingsKey(userId), JSON.stringify(settingsObj));
+    } catch (_) {}
+  }
+
+  async function loadSalarySettingsFromDb(expectedUserId) {
+    loadLocalSalarySettings(expectedUserId);
+    const supabaseClient = getSupabase();
+    const auth = getAuth();
+    if (!supabaseClient || !expectedUserId || !auth.hasAccess) return;
+
+    try {
+      const { data, error } = await supabaseClient
+        .from('worker_salary_settings')
+        .select('settings')
+        .eq('user_id', expectedUserId)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (getAuth().user?.id !== expectedUserId) return;
+
+      if (data && data.settings && typeof data.settings === 'object') {
+        state.salarySettings = normalizeSalarySettings(data.settings);
+        saveLocalSalarySettings(expectedUserId, state.salarySettings);
+      }
+    } catch (err) {
+      const msg = String(err?.message || '').toLowerCase();
+      const code = String(err?.code || '');
+      if (msg.includes('does not exist') || msg.includes('404') || code === '42P01' || code === 'PGRST205') {
+        // DB 테이블 생성 전에는 localStorage 값으로 동작
+        return;
+      }
+      console.warn('[Overtime] Failed to load salary settings:', err);
+    }
   }
 
   // ── 사용자별 로컬 캐시 & 메모리 초기화 ──
@@ -262,7 +446,7 @@
       const keysToRemove = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && (key.startsWith(CACHE_KEY_PREFIX) || key.startsWith(DEFAULTS_KEY_PREFIX))) {
+        if (key && (key.startsWith(CACHE_KEY_PREFIX) || key.startsWith(SALARY_SETTINGS_KEY_PREFIX))) {
           keysToRemove.push(key);
         }
       }
@@ -275,9 +459,9 @@
     state.loadedUserId = null;
     state.workers = [];
     state.entries = [];
-    state.selectedDailyWorkerIds.clear();
     state.summaryReportView = null;
     state.selectedReportWorkerKey = '';
+    state.workerTypeFilter = 'all';
     state.selectedWorkerIds.clear();
     state.editingWorkerOriginalWage = null;
     state.editingWorkerOriginalMultiplier = null;
@@ -349,7 +533,8 @@
             { column: 'id', ascending: false }
           ],
           expectedUserId
-        )
+        ),
+        loadSalarySettingsFromDb(expectedUserId)
       ]);
 
       if (loadSeq !== state.dataLoadSeq || getAuth().user?.id !== expectedUserId) {
@@ -383,111 +568,18 @@
     return state.workers.filter((w) => getWorkerStatus(w) === 'active');
   }
 
-  function notifyAttendanceWorkers() {
-    window.AttendanceApp?.onWorkersChanged?.(state.workers);
+  function notifyAttendanceOvertimeData() {
+    if (window.AttendanceApp?.onOvertimeDataChanged) {
+      window.AttendanceApp.onOvertimeDataChanged(state.workers, state.entries);
+    } else {
+      window.AttendanceApp?.onWorkersChanged?.(state.workers);
+    }
   }
 
   function renderAll() {
-    renderDailyView();
     renderSummaryView();
     renderWorkersTab();
-    notifyAttendanceWorkers();
-  }
-
-  // ══════════════════════════════════════════════════════
-  // 탭 1: 일일 연장근로 입력 (시간 입력 + 미입력 재직 근로자 체크 저장)
-  // ══════════════════════════════════════════════════════
-  function getDayEntryByWorkerId(dateStr = state.dailyDate) {
-    const map = new Map();
-    state.entries.forEach((e) => {
-      if (e.work_date === dateStr && e.worker_id) {
-        map.set(Number(e.worker_id), e);
-      }
-    });
-    return map;
-  }
-
-  function getUnrecordedActiveWorkers(dateStr = state.dailyDate) {
-    const dayEntryByWorkerId = getDayEntryByWorkerId(dateStr);
-    return getActiveWorkers().filter((w) => !dayEntryByWorkerId.has(Number(w.id)));
-  }
-
-  function setupDailyEvents() {
-    const dateInput = document.getElementById('otDailyDateInput');
-    const btnPrev = document.getElementById('otBtnPrevDay');
-    const btnNext = document.getElementById('otBtnNextDay');
-    const btnToday = document.getElementById('otBtnToday');
-    const hoursInput = document.getElementById('otDailyHoursInput');
-    const btnHoursMinus = document.getElementById('otBtnHoursMinus');
-    const btnHoursPlus = document.getElementById('otBtnHoursPlus');
-    const btnToggleAll = document.getElementById('otBtnToggleSelectAllDaily');
-    const btnQuickAdd = document.getElementById('otBtnQuickAddWorker');
-    const btnSaveBatch = document.getElementById('otBtnSaveDailyBatch');
-
-    const changeDailyDate = (nextDate) => {
-      if (!nextDate) return;
-      state.dailyDate = nextDate;
-      state.selectedDailyWorkerIds.clear();
-      if (dateInput) dateInput.value = state.dailyDate;
-      renderDailyView();
-    };
-
-    const stepDailyHours = (deltaTenths) => {
-      if (!hoursInput) return;
-      const currentTenths = toTenths(hoursInput.value);
-      const nextTenths = Math.min(240, Math.max(0, currentTenths + deltaTenths));
-      hoursInput.value = formatHoursNum(nextTenths);
-      syncDailySaveBarUI();
-    };
-
-    if (dateInput) {
-      dateInput.value = state.dailyDate;
-      dateInput.addEventListener('change', () => changeDailyDate(dateInput.value));
-    }
-    if (btnPrev) btnPrev.addEventListener('click', () => changeDailyDate(shiftDateString(state.dailyDate, -1)));
-    if (btnNext) btnNext.addEventListener('click', () => changeDailyDate(shiftDateString(state.dailyDate, 1)));
-    if (btnToday) btnToday.addEventListener('click', () => changeDailyDate(getLocalDateString()));
-
-    if (btnHoursMinus) btnHoursMinus.addEventListener('click', () => stepDailyHours(-5));
-    if (btnHoursPlus) btnHoursPlus.addEventListener('click', () => stepDailyHours(5));
-
-    if (hoursInput) {
-      hoursInput.addEventListener('input', syncDailySaveBarUI);
-      hoursInput.addEventListener('blur', () => {
-        const raw = hoursInput.value.trim();
-        if (raw === '') return;
-        hoursInput.value = formatHoursNum(toTenths(raw));
-        syncDailySaveBarUI();
-      });
-    }
-
-    if (btnToggleAll) {
-      btnToggleAll.addEventListener('click', () => {
-        const unrecordedWorkers = getUnrecordedActiveWorkers();
-        const allSelected =
-          unrecordedWorkers.length > 0 &&
-          unrecordedWorkers.every((w) => state.selectedDailyWorkerIds.has(Number(w.id)));
-
-        state.selectedDailyWorkerIds.clear();
-        if (!allSelected) {
-          unrecordedWorkers.forEach((w) => state.selectedDailyWorkerIds.add(Number(w.id)));
-        }
-
-        const listEl = document.getElementById('otDailyWorkersList');
-        if (listEl) {
-          listEl.querySelectorAll('[data-ot-check-worker]').forEach((cb) => {
-            const checked = !allSelected && state.selectedDailyWorkerIds.has(Number(cb.dataset.otCheckWorker));
-            cb.checked = checked;
-            const card = cb.closest('.ot-worker-check-card');
-            if (card) card.classList.toggle('is-checked', checked);
-          });
-        }
-        syncDailySaveBarUI();
-      });
-    }
-
-    if (btnQuickAdd) btnQuickAdd.addEventListener('click', openBatchAddWorkersModal);
-    if (btnSaveBatch) btnSaveBatch.addEventListener('click', saveDailyBatch);
+    notifyAttendanceOvertimeData();
   }
 
   function getOvertimeEntrySaveErrorMsg(err) {
@@ -503,311 +595,42 @@
     return msg;
   }
 
-  function updateDailyKPIs() {
-    const countEl = document.getElementById('otDailyWorkerCount');
-    const allowanceEl = document.getElementById('otDailyTotalAllowance');
-
-    const dayEntries = state.entries.filter((e) => e.work_date === state.dailyDate);
-    const overtimeWorkerCount = dayEntries.filter((e) => toTenths(e.overtime_hours) > 0).length;
-    const totalAllowance = dayEntries.reduce((sum, e) => sum + getEntryAllowance(e), 0);
-
-    if (countEl) countEl.textContent = `${overtimeWorkerCount}명`;
-    if (allowanceEl) allowanceEl.textContent = formatWon(totalAllowance);
-  }
-
-  function syncDailySaveBarUI() {
-    const unrecordedWorkers = getUnrecordedActiveWorkers();
-    const selectedWorkers = unrecordedWorkers.filter((w) => state.selectedDailyWorkerIds.has(Number(w.id)));
-    const selectedCount = selectedWorkers.length;
-
-    const hintEl = document.getElementById('otDailySelectedHint');
-    const btnToggleAll = document.getElementById('otBtnToggleSelectAllDaily');
-    const hoursInput = document.getElementById('otDailyHoursInput');
-    const previewEl = document.getElementById('otDailySavePreview');
-    const btnSave = document.getElementById('otBtnSaveDailyBatch');
-
-    if (hintEl) hintEl.textContent = `${selectedCount}명 선택`;
-    if (btnToggleAll) {
-      const allSelected = unrecordedWorkers.length > 0 && selectedCount === unrecordedWorkers.length;
-      btnToggleAll.textContent = allSelected ? '선택 해제' : '전체 선택';
-      btnToggleAll.disabled = unrecordedWorkers.length === 0;
-    }
-
-    const rawHours = (hoursInput?.value || '').trim();
-    const hasHoursVal = rawHours !== '';
-    const parsedHours = Number(rawHours);
-    const isValidHours = hasHoursVal && Number.isFinite(parsedHours) && parsedHours >= 0 && parsedHours <= 24;
-    const tenths = isValidHours ? toTenths(rawHours) : 0;
-
-    if (selectedCount === 0) {
-      if (previewEl) {
-        previewEl.textContent = '시간을 입력하고 해당 근로자를 체크한 뒤 저장하세요.';
-        previewEl.classList.remove('is-ready');
-      }
-      if (btnSave) {
-        btnSave.textContent = '저장';
-        btnSave.disabled = true;
-      }
-      return;
-    }
-
-    if (!isValidHours) {
-      if (previewEl) {
-        previewEl.textContent = `${selectedCount}명 선택됨 — 연장 시간(0.0 ~ 24.0)을 입력해 주세요.`;
-        previewEl.classList.remove('is-ready');
-      }
-      if (btnSave) {
-        btnSave.textContent = '저장';
-        btnSave.disabled = true;
-      }
-      return;
-    }
-
-    let estTotal = 0;
-    selectedWorkers.forEach((w) => {
-      const wage = Number(w.hourly_wage) || state.defaultHourlyWage;
-      const mult = normalizeMultiplier(w.overtime_multiplier, state.defaultMultiplier);
-      estTotal += calcAllowance(tenths / 10, wage, mult);
-    });
-
-    if (previewEl) {
-      previewEl.textContent = `선택 ${selectedCount}명 × ${formatHours(tenths)} → 예상 수당 ${formatWon(estTotal)}`;
-      previewEl.classList.add('is-ready');
-    }
-    if (btnSave) {
-      btnSave.textContent = '저장';
-      btnSave.disabled = false;
-    }
-  }
-
-  function renderDailyView() {
-    const dateInput = document.getElementById('otDailyDateInput');
-    const dateDisplay = document.getElementById('otDailyDateDisplay');
-    const listEl = document.getElementById('otDailyWorkersList');
-    const saveBar = document.getElementById('otDailySaveBar');
-    const recordedCard = document.getElementById('otDailyRecordedCard');
-    const recordedCountEl = document.getElementById('otDailyRecordedCount');
-    const recordedTbody = document.getElementById('otDailyRecordedTableBody');
-    const otherCard = document.getElementById('otDailyOtherEntriesCard');
-    const otherList = document.getElementById('otDailyOtherEntriesList');
-
-    if (dateInput && dateInput.value !== state.dailyDate) {
-      dateInput.value = state.dailyDate;
-    }
-    if (dateDisplay) {
-      dateDisplay.textContent = formatKoreanFullDate(state.dailyDate);
-    }
-
-    const activeWorkers = getActiveWorkers();
-    const activeIds = new Set(activeWorkers.map((w) => Number(w.id)));
-    const dayEntryByWorkerId = getDayEntryByWorkerId(state.dailyDate);
-    const unrecordedWorkers = activeWorkers.filter((w) => !dayEntryByWorkerId.has(Number(w.id)));
-    const unrecordedIds = new Set(unrecordedWorkers.map((w) => Number(w.id)));
-
-    for (const id of Array.from(state.selectedDailyWorkerIds)) {
-      if (!unrecordedIds.has(id)) state.selectedDailyWorkerIds.delete(id);
-    }
-
-    if (listEl) {
-      if (activeWorkers.length === 0) {
-        listEl.innerHTML = `
-          <div class="empty-inline" style="grid-column: 1 / -1;">
-            등록된 재직 근로자가 없습니다. 상단의 <strong>+ 근로자 추가</strong> 또는 <strong>근로자 관리</strong> 탭에서 생산직 근로자를 등록해 주세요.
-          </div>
-        `;
-        if (saveBar) saveBar.hidden = true;
-      } else if (unrecordedWorkers.length === 0) {
-        listEl.innerHTML = `
-          <div class="empty-inline" style="grid-column: 1 / -1;">
-            모든 재직 근로자의 당일 연장시간이 입력되었습니다.
-          </div>
-        `;
-        if (saveBar) saveBar.hidden = true;
-      } else {
-        if (saveBar) saveBar.hidden = false;
-
-        listEl.innerHTML = unrecordedWorkers
-          .map((w) => {
-            const id = Number(w.id);
-            const isChecked = state.selectedDailyWorkerIds.has(id);
-            const cardClasses = [
-              'ot-worker-check-card',
-              isChecked ? 'is-checked' : ''
-            ]
-              .filter(Boolean)
-              .join(' ');
-
-            return `
-              <div class="${cardClasses}">
-                <label class="ot-worker-check-label">
-                  <input type="checkbox" class="entry-select-checkbox" data-ot-check-worker="${id}" ${isChecked ? 'checked' : ''}>
-                  <span class="ot-worker-check-meta">
-                    <span class="ot-worker-check-name">${escapeHtml(w.name)}</span>
-                  </span>
-                </label>
-              </div>
-            `;
-          })
-          .join('');
-
-        listEl.querySelectorAll('[data-ot-check-worker]').forEach((cb) => {
-          cb.addEventListener('change', () => {
-            const id = Number(cb.dataset.otCheckWorker);
-            if (cb.checked) state.selectedDailyWorkerIds.add(id);
-            else state.selectedDailyWorkerIds.delete(id);
-            const card = cb.closest('.ot-worker-check-card');
-            if (card) card.classList.toggle('is-checked', cb.checked);
-            syncDailySaveBarUI();
-          });
-        });
-      }
-    }
-
-    // 연장시간이 입력된 당일 재직 근로자 내역 (테이블)
-    const recordedEntries = activeWorkers
-      .map((w) => {
-        const entry = dayEntryByWorkerId.get(Number(w.id));
-        return entry ? { worker: w, entry } : null;
-      })
-      .filter(Boolean);
-
-    if (recordedCard && recordedTbody) {
-      if (recordedCountEl) recordedCountEl.textContent = `${recordedEntries.length}명`;
-      if (recordedEntries.length === 0) {
-        recordedCard.hidden = true;
-        recordedTbody.innerHTML = '';
-      } else {
-        recordedCard.hidden = false;
-        recordedTbody.innerHTML = recordedEntries
-          .map(({ worker, entry }) => {
-            const tenths = toTenths(entry.overtime_hours);
-            const memoText = entry.memo ? escapeHtml(entry.memo) : '-';
-            return `
-              <tr>
-                <th scope="row"><strong>${escapeHtml(worker.name || entry.worker_name)}</strong></th>
-                <td class="num-col">${formatHours(tenths)}</td>
-                <td ${entry.memo ? '' : 'data-empty="true"'}>${memoText}</td>
-                <td class="action-col">
-                  <button type="button" class="btn btn-secondary btn-sm" data-ot-recorded-edit="${entry.id}">수정</button>
-                  <button type="button" class="btn btn-danger btn-sm" data-ot-recorded-delete="${entry.id}">삭제</button>
-                </td>
-              </tr>
-            `;
-          })
-          .join('');
-
-        recordedTbody.querySelectorAll('[data-ot-recorded-edit]').forEach((btn) => {
-          btn.addEventListener('click', () => openEditOvertimeEntryModal(Number(btn.dataset.otRecordedEdit)));
-        });
-        recordedTbody.querySelectorAll('[data-ot-recorded-delete]').forEach((btn) => {
-          btn.addEventListener('click', () => deleteOvertimeEntry(Number(btn.dataset.otRecordedDelete)));
-        });
-      }
-    }
-
-    // 퇴직/휴직 또는 삭제된 근로자의 당일 기존 기록
-    const workerById = new Map(state.workers.map((w) => [Number(w.id), w]));
-    const otherEntries = state.entries.filter(
-      (e) => e.work_date === state.dailyDate && (!e.worker_id || !activeIds.has(Number(e.worker_id)))
-    );
-
-    if (otherCard && otherList) {
-      if (otherEntries.length === 0) {
-        otherCard.hidden = true;
-        otherList.innerHTML = '';
-      } else {
-        otherCard.hidden = false;
-        otherList.innerHTML = otherEntries
-          .map((entry) => {
-            const tenths = toTenths(entry.overtime_hours);
-            const rate = calcOvertimeRate(entry.hourly_wage, entry.overtime_multiplier);
-            const workerObj = entry.worker_id ? workerById.get(Number(entry.worker_id)) : null;
-            const statusMeta = workerObj
-              ? getWorkerStatusMeta(getWorkerStatus(workerObj))
-              : { label: '삭제됨', cls: 'is-retired' };
-            return `
-              <article class="entry-item">
-                <div class="entry-item-top">
-                  <div class="entry-item-title-wrap">
-                    <div class="entry-item-headline">
-                      <span class="entry-restaurant-name">${escapeHtml(entry.worker_name)}</span>
-                      <span class="ot-status-badge ${statusMeta.cls}">${statusMeta.label}</span>
-                    </div>
-                    <div class="entry-menu-detail">
-                      ${formatHours(tenths)} · 연장시급 ${formatWon(rate)}
-                    </div>
-                    ${entry.memo ? `<div class="entry-memo-text">메모: ${escapeHtml(entry.memo)}</div>` : ''}
-                  </div>
-                  <strong class="entry-item-amount">${formatWon(getEntryAllowance(entry))}</strong>
-                </div>
-                <div class="entry-item-actions">
-                  <button type="button" class="btn btn-secondary btn-sm" data-ot-edit-entry="${entry.id}">수정</button>
-                  <button type="button" class="btn btn-danger btn-sm" data-ot-delete-entry="${entry.id}">삭제</button>
-                </div>
-              </article>
-            `;
-          })
-          .join('');
-
-        otherList.querySelectorAll('[data-ot-edit-entry]').forEach((btn) => {
-          btn.addEventListener('click', () => openEditOvertimeEntryModal(Number(btn.dataset.otEditEntry)));
-        });
-        otherList.querySelectorAll('[data-ot-delete-entry]').forEach((btn) => {
-          btn.addEventListener('click', () => deleteOvertimeEntry(Number(btn.dataset.otDeleteEntry)));
-        });
-      }
-    }
-
-    updateDailyKPIs();
-    syncDailySaveBarUI();
-  }
-
-  async function saveDailyBatch() {
+  // ── 달력 통합 모달용 일일 연장근로 일괄 저장 ──
+  async function saveDailyOvertimeForDate(dateStr, workerIds, hours, memo = '') {
     const supabaseClient = getSupabase();
     const auth = getAuth();
-    if (!auth.hasAccess || !supabaseClient || !auth.user?.id) return;
+    if (!auth.hasAccess || !supabaseClient || !auth.user?.id) {
+      throw new Error('로그인이 필요합니다.');
+    }
 
-    const unrecordedWorkers = getUnrecordedActiveWorkers();
-    const selectedWorkers = unrecordedWorkers.filter((w) => state.selectedDailyWorkerIds.has(Number(w.id)));
+    const idSet = new Set((workerIds || []).map(Number).filter(Boolean));
+    const selectedWorkers = getActiveWorkers().filter((w) => idSet.has(Number(w.id)));
     if (selectedWorkers.length === 0) {
-      showToast('근로자를 먼저 선택해 주세요.');
-      return;
+      throw new Error('근로자를 선택해 주세요.');
     }
 
-    const hoursInput = document.getElementById('otDailyHoursInput');
-    const memoInput = document.getElementById('otDailyMemoInput');
-    const rawHours = (hoursInput?.value || '').trim();
-    const parsedHours = Number(rawHours);
-    if (rawHours === '' || !Number.isFinite(parsedHours) || parsedHours < 0 || parsedHours > 24) {
-      showToast('0.0 ~ 24.0시간 범위로 입력해 주세요.');
-      hoursInput?.focus();
-      return;
+    const parsedHours = Number(hours);
+    if (!Number.isFinite(parsedHours) || parsedHours < 0 || parsedHours > 24) {
+      throw new Error('연장 시간은 0.0 ~ 24.0시간 범위로 입력해 주세요.');
     }
-    const tenths = toTenths(rawHours);
-
-    const memo = (memoInput?.value || '').trim();
+    const tenths = toTenths(parsedHours);
+    const cleanMemo = String(memo || '').trim();
     const nowIso = new Date().toISOString();
 
-    const btnSave = document.getElementById('otBtnSaveDailyBatch');
-    if (btnSave) {
-      btnSave.disabled = true;
-      btnSave.textContent = '저장 중...';
-    }
+    const upsertRows = selectedWorkers.map((w) => ({
+      user_id: auth.user.id,
+      work_date: dateStr,
+      worker_id: Number(w.id),
+      worker_name: w.name,
+      department: '',
+      overtime_hours: Number((tenths / 10).toFixed(1)),
+      hourly_wage: Number(w.hourly_wage) || getDefaultWageForWorker(w),
+      overtime_multiplier: normalizeMultiplier(w.overtime_multiplier, DEFAULT_MULTIPLIER),
+      memo: cleanMemo,
+      updated_at: nowIso
+    }));
 
     try {
-      const upsertRows = selectedWorkers.map((w) => ({
-        user_id: auth.user.id,
-        work_date: state.dailyDate,
-        worker_id: Number(w.id),
-        worker_name: w.name,
-        department: '',
-        overtime_hours: Number((tenths / 10).toFixed(1)),
-        hourly_wage: Number(w.hourly_wage) || state.defaultHourlyWage,
-        overtime_multiplier: normalizeMultiplier(w.overtime_multiplier, state.defaultMultiplier),
-        memo,
-        updated_at: nowIso
-      }));
-
       const { data, error } = await supabaseClient
         .from('overtime_entries')
         .upsert(upsertRows, { onConflict: 'user_id,worker_id,work_date' })
@@ -820,21 +643,13 @@
         state.entries = state.entries.concat(data);
       }
 
-      showToast(`${formatKoreanFullDate(state.dailyDate)} · ${selectedWorkers.length}명 (${formatHours(tenths)}) 저장 완료`);
-
       state.entries.sort((a, b) => (b.work_date.localeCompare(a.work_date)) || (b.id - a.id));
-      state.selectedDailyWorkerIds.clear();
-      if (memoInput) memoInput.value = '';
       saveLocalCache(auth.user.id);
       renderAll();
+
+      return { count: selectedWorkers.length, tenths };
     } catch (err) {
-      console.error('[Overtime] Failed to save daily batch:', err);
-      alert('연장근로 저장 실패: ' + getOvertimeEntrySaveErrorMsg(err));
-    } finally {
-      if (btnSave) {
-        btnSave.textContent = '저장';
-      }
-      syncDailySaveBarUI();
+      throw new Error(getOvertimeEntrySaveErrorMsg(err));
     }
   }
 
@@ -1194,20 +1009,34 @@
     const sorted = [...entries].sort((a, b) => (a.work_date.localeCompare(b.work_date)) || (a.id - b.id));
     let sumTenths = 0;
     let sumAllowance = 0;
+    let dateGroupAlt = false;
 
     tbody.innerHTML = sorted
-      .map((entry) => {
+      .map((entry, idx) => {
         const weekday = getWeekdayLabel(entry.work_date);
         const tenths = toTenths(entry.overtime_hours);
         const wage = Number(entry.hourly_wage) || DEFAULT_HOURLY_WAGE;
         const otRate = calcOvertimeRate(wage, entry.overtime_multiplier);
         const allowance = getEntryAllowance(entry);
 
+        const isGroupStart = idx === 0 || sorted[idx - 1].work_date !== entry.work_date;
+        const isGroupEnd = idx < sorted.length - 1 && sorted[idx + 1].work_date !== entry.work_date;
+        if (isGroupStart && idx > 0) {
+          dateGroupAlt = !dateGroupAlt;
+        }
+        const rowClasses = [
+          isGroupStart ? 'is-date-group-start' : 'is-date-group-cont',
+          isGroupEnd ? 'is-date-group-end' : '',
+          dateGroupAlt ? 'is-date-group-alt' : ''
+        ]
+          .filter(Boolean)
+          .join(' ');
+
         sumTenths += tenths;
         sumAllowance += allowance;
 
         return `
-          <tr>
+          <tr class="${rowClasses}">
             <th scope="row">${entry.work_date} (${weekday})</th>
             <td>${escapeHtml(entry.worker_name)}</td>
             <td class="num-col">${formatHours(tenths)}</td>
@@ -1318,8 +1147,8 @@
     if (btnCsv) btnCsv.disabled = workerEntries.length === 0;
 
     if (workerEntries.length === 0) {
-      const defWage = matchedWorker ? (Number(matchedWorker.hourly_wage) || state.defaultHourlyWage) : state.defaultHourlyWage;
-      const defMult = matchedWorker ? normalizeMultiplier(matchedWorker.overtime_multiplier, state.defaultMultiplier) : state.defaultMultiplier;
+      const defWage = matchedWorker ? (Number(matchedWorker.hourly_wage) || getDefaultWageForWorker(matchedWorker)) : DEFAULT_HOURLY_WAGE;
+      const defMult = matchedWorker ? normalizeMultiplier(matchedWorker.overtime_multiplier, DEFAULT_MULTIPLIER) : DEFAULT_MULTIPLIER;
       const defRate = calcOvertimeRate(defWage, defMult);
 
       if (summaryBox) {
@@ -1532,6 +1361,7 @@
     const accountId = ctx()?.formatAccountIdentifier?.(getAuth().user?.email || '') || '';
     let sumTenths = 0;
     let sumAllowance = 0;
+    let dateGroupAlt = false;
 
     const rowsHtml = sorted
       .map((entry, idx) => {
@@ -1541,11 +1371,23 @@
         const otRate = calcOvertimeRate(wage, entry.overtime_multiplier);
         const allowance = getEntryAllowance(entry);
 
+        const isGroupStart = idx === 0 || sorted[idx - 1].work_date !== entry.work_date;
+        const isGroupEnd = idx < sorted.length - 1 && sorted[idx + 1].work_date !== entry.work_date;
+        if (isGroupStart && idx > 0) {
+          dateGroupAlt = !dateGroupAlt;
+        }
+        const rowClasses = [
+          isGroupEnd ? 'is-date-group-end' : '',
+          dateGroupAlt ? 'is-date-group-alt' : ''
+        ]
+          .filter(Boolean)
+          .join(' ');
+
         sumTenths += tenths;
         sumAllowance += allowance;
 
         return `
-          <tr>
+          <tr class="${rowClasses}">
             <td class="center-col">${idx + 1}</td>
             <td class="center-col">${entry.work_date} (${weekday})</td>
             <td>${escapeHtml(entry.worker_name)}</td>
@@ -1571,7 +1413,7 @@
           </div>
         </div>
 
-        <table class="ot-print-table">
+        <table class="ot-print-table ot-print-daily-table">
           <thead>
             <tr>
               <th>No.</th>
@@ -1882,7 +1724,7 @@
   function updateEditOtCalc() {
     const hours = Number(document.getElementById('editOtEntryHours')?.value) || 0;
     const wage = Math.max(0, parseInt(document.getElementById('editOtEntryWage')?.value, 10) || 0);
-    const mult = normalizeMultiplier(document.getElementById('editOtEntryMultiplier')?.value, state.defaultMultiplier);
+    const mult = normalizeMultiplier(document.getElementById('editOtEntryMultiplier')?.value, DEFAULT_MULTIPLIER);
     const tenths = toTenths(hours);
     const otRate = calcOvertimeRate(wage, mult);
     const total = calcAllowance(tenths / 10, wage, mult);
@@ -1903,8 +1745,8 @@
       `근로자: <strong>${escapeHtml(entry.worker_name)}</strong>`;
     document.getElementById('editOtEntryDate').value = entry.work_date;
     document.getElementById('editOtEntryHours').value = formatHoursNum(toTenths(entry.overtime_hours));
-    document.getElementById('editOtEntryWage').value = String(entry.hourly_wage ?? state.defaultHourlyWage);
-    document.getElementById('editOtEntryMultiplier').value = formatMultiplier(entry.overtime_multiplier ?? state.defaultMultiplier);
+    document.getElementById('editOtEntryWage').value = String(entry.hourly_wage ?? DEFAULT_HOURLY_WAGE);
+    document.getElementById('editOtEntryMultiplier').value = formatMultiplier(entry.overtime_multiplier ?? DEFAULT_MULTIPLIER);
     document.getElementById('editOtEntryMemo').value = entry.memo || '';
 
     updateEditOtCalc();
@@ -1928,7 +1770,7 @@
     }
     const tenths = toTenths(rawHours);
     const wage = Math.max(0, parseInt(document.getElementById('editOtEntryWage').value, 10) || 0);
-    const mult = normalizeMultiplier(document.getElementById('editOtEntryMultiplier').value, state.defaultMultiplier);
+    const mult = normalizeMultiplier(document.getElementById('editOtEntryMultiplier').value, DEFAULT_MULTIPLIER);
     const memo = document.getElementById('editOtEntryMemo').value.trim();
 
     const submitBtn = document.getElementById('btnSubmitEditOtEntry');
@@ -2010,71 +1852,389 @@
   }
 
   // ══════════════════════════════════════════════════════
-  // 탭 3: 근로자 명단 관리 (기본 급여 기준 + 일괄 추가 + 테이블 + 일괄 수정)
+  // 탭 2: 근로자 명단 관리 & 유형별 급여 설정 모달
   // ══════════════════════════════════════════════════════
-  function setupDefaultSettingsEvents() {
-    const wageInput = document.getElementById('otDefaultWageInput');
-    const multInput = document.getElementById('otDefaultMultiplierInput');
-    const previewEl = document.getElementById('otDefaultRatePreview');
-    const btnSave = document.getElementById('otBtnSaveDefaults');
+  function readIntInput(id) {
+    const el = document.getElementById(id);
+    if (!el) return 0;
+    const n = parseInt(el.value, 10);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  }
 
-    const updatePreview = () => {
-      const wage = wageInput?.value === '' ? state.defaultHourlyWage : Math.max(0, parseInt(wageInput?.value, 10) || 0);
-      const mult = normalizeMultiplier(multInput?.value, state.defaultMultiplier);
-      if (previewEl) {
-        previewEl.innerHTML = `적용 연장 시급 (×${formatMultiplier(mult)}배): <strong>${formatWon(calcOvertimeRate(wage, mult))}</strong>/시간`;
-      }
-    };
+  function syncSalaryDraftFromForm() {
+    const profileKey = state.salaryModalProfile;
+    const target = state.salaryModalDraft[profileKey];
+    if (!target) return;
 
-    if (wageInput) wageInput.addEventListener('input', updatePreview);
-    if (multInput) multInput.addEventListener('input', updatePreview);
-    if (btnSave) {
-      btnSave.addEventListener('click', () => {
-        const wage = Math.max(0, parseInt(wageInput?.value, 10) || 0);
-        const mult = normalizeMultiplier(multInput?.value, DEFAULT_MULTIPLIER);
-        state.defaultHourlyWage = wage;
-        state.defaultMultiplier = mult;
-        saveUserDefaults(getAuth().user?.id);
-        syncDefaultsCardUI();
-        showToast(`기본 시급 ${formatWon(wage)} · ×${formatMultiplier(mult)}배 (${formatWon(calcOvertimeRate(wage, mult))}/h) 저장됨`);
-      });
+    target.base_salary = readIntInput('salBaseSalaryInput');
+    target.overtime_hours_divisor = normalizeHoursDivisor(
+      document.getElementById('salOvertimeHoursInput')?.value,
+      profileKey === 'daily' ? 8 : 209
+    );
+    target.overtime_multiplier = normalizeMultiplier(
+      document.getElementById('salOvertimeMultiplierInput')?.value,
+      DEFAULT_MULTIPLIER
+    );
+
+    if (profileKey === 'regular_domestic') {
+      target.meal_allowance = readIntInput('salMealAllowanceInput');
+      target.car_allowance = readIntInput('salCarAllowanceInput');
+      target.bonus_amount = readIntInput('salBonusInput');
+    } else if (profileKey === 'regular_foreign') {
+      target.bonus_amount = readIntInput('salBonusInput');
+    }
+    target.other_allowance = readIntInput('salOtherAllowanceInput');
+
+    if (profileKey === 'daily') {
+      target.deduction_health = 0;
+      target.deduction_income_tax = 0;
+      target.deduction_local_tax = 0;
+      target.deduction_pension = 0;
+      target.deduction_lodging = 0;
+    } else {
+      target.deduction_health = readIntInput('salDedHealthInput');
+      target.deduction_income_tax = readIntInput('salDedIncomeTaxInput');
+      target.deduction_local_tax = readIntInput('salDedLocalTaxInput');
+      target.deduction_pension = readIntInput('salDedPensionInput');
+      target.deduction_lodging = readIntInput('salDedLodgingInput');
+    }
+  }
+
+  function updateSalarySummaryPreview() {
+    const profileKey = state.salaryModalProfile;
+    const data = state.salaryModalDraft[profileKey] || DEFAULT_SALARY_SETTINGS.regular_domestic;
+    const baseSalary = Math.max(0, Number(data.base_salary) || 0);
+    const divisor = getProfileHoursDivisor(profileKey, data);
+    const mult = getProfileMultiplier(profileKey, data);
+    const hourlyWage = calcProfileHourlyWage(profileKey, baseSalary, divisor);
+    const overtimeRate = calcProfileOvertimeRate(profileKey, baseSalary, divisor, mult);
+
+    const rateTextEl = document.getElementById('salOvertimeRateText');
+    const detailEl = document.getElementById('salOvertimeFormulaDetail');
+    const summaryEl = document.getElementById('salSummaryPreview');
+
+    if (rateTextEl) rateTextEl.textContent = `${formatWon(overtimeRate)}/시간`;
+    if (detailEl) {
+      detailEl.textContent = `기본급 ${formatWon(baseSalary)} ÷ ${divisor} × ${formatMultiplier(mult)} (기본시급 ${formatWon(hourlyWage)})`;
     }
 
-    syncDefaultsCardUI();
+    let allowanceTotal = baseSalary + (Number(data.other_allowance) || 0);
+    if (profileKey === 'regular_domestic') {
+      allowanceTotal += (Number(data.meal_allowance) || 0) + (Number(data.car_allowance) || 0) + (Number(data.bonus_amount) || 0);
+    } else if (profileKey === 'regular_foreign') {
+      allowanceTotal += Number(data.bonus_amount) || 0;
+    }
+
+    if (profileKey === 'daily') {
+      if (summaryEl) {
+        summaryEl.innerHTML = `
+          <div class="sal-summary-item">
+            <span class="kpi-label">지급 항목 합계 (일당 + 기타)</span>
+            <strong>${formatWon(allowanceTotal)}</strong>
+          </div>
+          <div class="sal-summary-item is-highlight">
+            <span class="kpi-label">적용 연장시급 (시간당)</span>
+            <strong>${formatWon(overtimeRate)}/h</strong>
+          </div>
+        `;
+      }
+      return;
+    }
+
+    const deductionTotal =
+      (Number(data.deduction_health) || 0) +
+      (Number(data.deduction_income_tax) || 0) +
+      (Number(data.deduction_local_tax) || 0) +
+      (Number(data.deduction_pension) || 0) +
+      (Number(data.deduction_lodging) || 0);
+
+    const netBase = allowanceTotal - deductionTotal;
+
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <div class="sal-summary-item">
+          <span class="kpi-label">지급 항목 합계 (연장 제외)</span>
+          <strong>${formatWon(allowanceTotal)}</strong>
+        </div>
+        <div class="sal-summary-item">
+          <span class="kpi-label">공제 항목 합계</span>
+          <strong class="is-deduct">-${formatWon(deductionTotal)}</strong>
+        </div>
+        <div class="sal-summary-item is-highlight">
+          <span class="kpi-label">예상 차감 기준액</span>
+          <strong>${formatWon(netBase)}</strong>
+        </div>
+      `;
+    }
+  }
+
+  function renderSalaryProfileForm() {
+    const profileKey = state.salaryModalProfile;
+    const data = state.salaryModalDraft[profileKey] || DEFAULT_SALARY_SETTINGS.regular_domestic;
+
+    document.querySelectorAll('[data-salary-profile]').forEach((btn) => {
+      const active = btn.dataset.salaryProfile === profileKey;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    const baseLabel = document.getElementById('salBaseSalaryLabel');
+    const hoursLabel = document.getElementById('salOvertimeHoursLabel');
+    const hoursInput = document.getElementById('salOvertimeHoursInput');
+    const multInput = document.getElementById('salOvertimeMultiplierInput');
+    const mealWrap = document.getElementById('salMealWrap');
+    const carWrap = document.getElementById('salCarWrap');
+    const bonusWrap = document.getElementById('salBonusWrap');
+    const deductionSection = document.getElementById('salDeductionSection');
+
+    if (baseLabel) {
+      baseLabel.textContent = profileKey === 'daily' ? '기본급 (일당, 원)' : '기본급 (월, 원)';
+    }
+    if (hoursLabel) {
+      hoursLabel.textContent = profileKey === 'daily' ? '연장 기준 시간 (기본 8)' : '연장 기준 시간 (기본 209)';
+    }
+    if (mealWrap) mealWrap.hidden = profileKey !== 'regular_domestic';
+    if (carWrap) carWrap.hidden = profileKey !== 'regular_domestic';
+    if (bonusWrap) bonusWrap.hidden = profileKey === 'daily';
+    if (deductionSection) deductionSection.hidden = profileKey === 'daily';
+
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = String(Math.max(0, Number(val) || 0));
+    };
+
+    setVal('salBaseSalaryInput', data.base_salary);
+    if (hoursInput) hoursInput.value = String(getProfileHoursDivisor(profileKey, data));
+    if (multInput) multInput.value = formatMultiplier(getProfileMultiplier(profileKey, data));
+    setVal('salMealAllowanceInput', data.meal_allowance || 0);
+    setVal('salCarAllowanceInput', data.car_allowance || 0);
+    setVal('salBonusInput', data.bonus_amount || 0);
+    setVal('salOtherAllowanceInput', data.other_allowance || 0);
+    setVal('salDedHealthInput', data.deduction_health || 0);
+    setVal('salDedIncomeTaxInput', data.deduction_income_tax || 0);
+    setVal('salDedLocalTaxInput', data.deduction_local_tax || 0);
+    setVal('salDedPensionInput', data.deduction_pension || 0);
+    setVal('salDedLodgingInput', data.deduction_lodging || 0);
+
+    updateSalarySummaryPreview();
+  }
+
+  function openSalarySettingsModal(initialProfile = 'regular_domestic') {
+    if (!getAuth().hasAccess) return;
+    state.salaryModalDraft = normalizeSalarySettings(state.salarySettings);
+    state.salaryModalProfile = DEFAULT_SALARY_SETTINGS[initialProfile] ? initialProfile : 'regular_domestic';
+    const applyCb = document.getElementById('salApplyToExistingWorkers');
+    if (applyCb) applyCb.checked = true;
+    renderSalaryProfileForm();
+
+    const dialog = document.getElementById('salarySettingsDialog');
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  function setupSalarySettingsModal() {
+    const btnOpen = document.getElementById('otBtnOpenSalarySettings');
+    const form = document.getElementById('salarySettingsForm');
+
+    if (btnOpen) {
+      btnOpen.addEventListener('click', () => openSalarySettingsModal('regular_domestic'));
+    }
+
+    document.querySelectorAll('[data-salary-profile]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        syncSalaryDraftFromForm();
+        state.salaryModalProfile = btn.dataset.salaryProfile;
+        renderSalaryProfileForm();
+      });
+    });
+
+    const inputIds = [
+      'salBaseSalaryInput',
+      'salOvertimeHoursInput',
+      'salOvertimeMultiplierInput',
+      'salMealAllowanceInput',
+      'salCarAllowanceInput',
+      'salBonusInput',
+      'salOtherAllowanceInput',
+      'salDedHealthInput',
+      'salDedIncomeTaxInput',
+      'salDedLocalTaxInput',
+      'salDedPensionInput',
+      'salDedLodgingInput'
+    ];
+    inputIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', () => {
+          syncSalaryDraftFromForm();
+          updateSalarySummaryPreview();
+        });
+      }
+    });
+
+    if (form) {
+      form.addEventListener('submit', handleSalarySettingsSubmit);
+    }
+  }
+
+  async function handleSalarySettingsSubmit(e) {
+    e.preventDefault();
+    const supabaseClient = getSupabase();
+    const auth = getAuth();
+    if (!auth.hasAccess || !auth.user?.id) return;
+
+    syncSalaryDraftFromForm();
+    const nextSettings = normalizeSalarySettings(state.salaryModalDraft);
+    const applyExisting = Boolean(document.getElementById('salApplyToExistingWorkers')?.checked);
+    const activeProfile = state.salaryModalProfile;
+
+    const btnSave = document.getElementById('btnSaveSalarySettings');
+    if (btnSave) {
+      btnSave.disabled = true;
+      btnSave.textContent = '저장 중...';
+    }
+
+    try {
+      state.salarySettings = nextSettings;
+      saveLocalSalarySettings(auth.user.id, nextSettings);
+
+      if (supabaseClient) {
+        const { error } = await supabaseClient
+          .from('worker_salary_settings')
+          .upsert(
+            {
+              user_id: auth.user.id,
+              settings: nextSettings,
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'user_id' }
+          );
+        if (error) {
+          const msg = String(error.message || '').toLowerCase();
+          const code = String(error.code || '');
+          if (msg.includes('does not exist') || msg.includes('404') || code === '42P01' || code === 'PGRST205') {
+            setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 급여 설정이 DB에도 동기화됩니다.');
+          } else {
+            throw error;
+          }
+        }
+      }
+
+      let updatedWorkersCount = 0;
+      if (applyExisting && supabaseClient) {
+        const profileData = nextSettings[activeProfile];
+        const newBaseSalary = Math.max(0, Math.round(Number(profileData.base_salary) || 0));
+        const newWage = calcProfileHourlyWage(activeProfile, newBaseSalary, profileData.overtime_hours_divisor);
+        const newMult = getProfileMultiplier(activeProfile, profileData);
+
+        const targetWorkers = state.workers.filter((w) => {
+          const wProfile = getWorkerProfileKey(getWorkerEmploymentType(w), getWorkerNationalityType(w));
+          if (wProfile !== activeProfile) return false;
+          const curBase = w.base_salary !== undefined && w.base_salary !== null ? Number(w.base_salary) : null;
+          return (
+            curBase !== newBaseSalary ||
+            Number(w.hourly_wage) !== newWage ||
+            normalizeMultiplier(w.overtime_multiplier) !== newMult
+          );
+        });
+
+        if (targetWorkers.length > 0) {
+          const targetIds = targetWorkers.map((w) => Number(w.id));
+          const { data: updatedRows, error: wErr } = await supabaseClient
+            .from('overtime_workers')
+            .update({
+              base_salary: newBaseSalary,
+              hourly_wage: newWage,
+              overtime_multiplier: newMult,
+              updated_at: new Date().toISOString()
+            })
+            .in('id', targetIds)
+            .eq('user_id', auth.user.id)
+            .select();
+          if (wErr) throw wErr;
+
+          const updatedById = new Map((updatedRows || []).map((r) => [Number(r.id), r]));
+          state.workers = state.workers.map((w) => updatedById.get(Number(w.id)) || w);
+          updatedWorkersCount = updatedById.size;
+          saveLocalCache(auth.user.id);
+        }
+      }
+
+      document.getElementById('salarySettingsDialog')?.close();
+      renderAll();
+
+      const profileLabel = activeProfile === 'daily'
+        ? '일용직'
+        : activeProfile === 'regular_foreign'
+          ? '외국인(정규직)'
+          : '내국인(정규직)';
+      showToast(
+        updatedWorkersCount > 0
+          ? `급여 설정 저장 완료 (${profileLabel} 근로자 ${updatedWorkersCount}명 급여 반영)`
+          : '급여 설정을 저장했습니다.'
+      );
+    } catch (err) {
+      console.error('[Overtime] Save salary settings failed:', err);
+      alert('급여 설정 저장 실패: ' + err.message);
+    } finally {
+      if (btnSave) {
+        btnSave.disabled = false;
+        btnSave.textContent = '급여 설정 저장';
+      }
+    }
   }
 
   function handleWorkerDbError(err, fallbackPrefix) {
     console.error('[Overtime] Worker DB error:', err);
     const msg = String(err?.message || '');
     const code = String(err?.code || '');
-    if (code === '42703' || msg.toLowerCase().includes('employment_status')) {
-      setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하여 employment_status 컬럼을 추가해 주세요.');
-      alert(`${fallbackPrefix}: DB에 employment_status 컬럼이 없습니다.\nSupabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해 주세요.`);
+    if (
+      code === '42703' ||
+      code === 'PGRST204' ||
+      msg.toLowerCase().includes('employment_status') ||
+      msg.toLowerCase().includes('employment_type') ||
+      msg.toLowerCase().includes('nationality_type') ||
+      msg.toLowerCase().includes('base_salary')
+    ) {
+      setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하여 근로자 컬럼을 추가해 주세요.');
+      alert(`${fallbackPrefix}: DB에 최신 근로자 컬럼이 없습니다.\nSupabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해 주세요.`);
       return;
     }
     alert(`${fallbackPrefix}: ${msg}`);
   }
 
-  // ── 테이블 선택 & 일괄 수정 바 ──
+  function getFilteredWorkers() {
+    if (state.workerTypeFilter === 'all') return state.workers;
+    return state.workers.filter((w) => getWorkerEmploymentType(w) === state.workerTypeFilter);
+  }
+
+  // ── 테이블 선택 & 필터 & 일괄 수정 바 ──
   function setupWorkerTableSelection() {
     const selectAll = document.getElementById('otWorkersSelectAll');
     const btnToggleAll = document.getElementById('otBtnToggleSelectAllWorkers');
     const btnOpenBulk = document.getElementById('otBtnOpenBulkWorkerModal');
 
+    document.querySelectorAll('[data-worker-type-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.workerTypeFilter = btn.dataset.workerTypeFilter || 'all';
+        renderWorkersTab();
+      });
+    });
+
     const toggleAll = (forceSelect) => {
-      const allIds = state.workers.map((w) => Number(w.id));
-      const allSelected = allIds.length > 0 && allIds.every((id) => state.selectedWorkerIds.has(id));
+      const visibleWorkers = getFilteredWorkers();
+      const visibleIds = visibleWorkers.map((w) => Number(w.id));
+      const allSelected = visibleIds.length > 0 && visibleIds.every((id) => state.selectedWorkerIds.has(id));
       const shouldSelect = typeof forceSelect === 'boolean' ? forceSelect : !allSelected;
 
-      state.selectedWorkerIds.clear();
-      if (shouldSelect) {
-        allIds.forEach((id) => state.selectedWorkerIds.add(id));
-      }
+      visibleIds.forEach((id) => {
+        if (shouldSelect) state.selectedWorkerIds.add(id);
+        else state.selectedWorkerIds.delete(id);
+      });
 
       const tbody = document.getElementById('otWorkersTableBody');
       if (tbody) {
         tbody.querySelectorAll('[data-select-worker]').forEach((cb) => {
-          const checked = shouldSelect && state.selectedWorkerIds.has(Number(cb.dataset.selectWorker));
+          const checked = state.selectedWorkerIds.has(Number(cb.dataset.selectWorker));
           cb.checked = checked;
           const row = cb.closest('tr');
           if (row) row.classList.toggle('selected-entry-row', checked);
@@ -2095,26 +2255,29 @@
     const statusEl = document.getElementById('otWorkersSelectedStatus');
     const btnOpenBulk = document.getElementById('otBtnOpenBulkWorkerModal');
 
+    const visibleWorkers = getFilteredWorkers();
     const totalCount = state.workers.length;
     if (bulkBar) bulkBar.hidden = totalCount === 0;
 
-    const selectedCount = state.workers.filter((w) => state.selectedWorkerIds.has(Number(w.id))).length;
-    const allSelected = totalCount > 0 && selectedCount === totalCount;
+    const visibleSelectedCount = visibleWorkers.filter((w) => state.selectedWorkerIds.has(Number(w.id))).length;
+    const totalSelectedCount = state.workers.filter((w) => state.selectedWorkerIds.has(Number(w.id))).length;
+    const allVisibleSelected = visibleWorkers.length > 0 && visibleSelectedCount === visibleWorkers.length;
 
     if (selectAll) {
-      selectAll.checked = allSelected;
-      selectAll.indeterminate = selectedCount > 0 && !allSelected;
+      selectAll.checked = allVisibleSelected;
+      selectAll.indeterminate = visibleSelectedCount > 0 && !allVisibleSelected;
     }
     if (btnToggleAll) {
-      btnToggleAll.textContent = allSelected ? '선택 해제' : '전체 선택';
+      btnToggleAll.textContent = allVisibleSelected ? '선택 해제' : '전체 선택';
+      btnToggleAll.disabled = visibleWorkers.length === 0;
     }
     if (statusEl) {
-      statusEl.textContent = selectedCount > 0
-        ? `${selectedCount}명 선택됨`
+      statusEl.textContent = totalSelectedCount > 0
+        ? `${totalSelectedCount}명 선택됨`
         : '일괄 수정할 근로자를 선택하세요';
     }
     if (btnOpenBulk) {
-      btnOpenBulk.disabled = selectedCount === 0;
+      btnOpenBulk.disabled = totalSelectedCount === 0;
     }
   }
 
@@ -2130,26 +2293,49 @@
       if (!validIds.has(id)) state.selectedWorkerIds.delete(id);
     }
 
+    document.querySelectorAll('[data-worker-type-filter]').forEach((btn) => {
+      const active = btn.dataset.workerTypeFilter === state.workerTypeFilter;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
     let activeCount = 0;
     let leaveCount = 0;
     let retiredCount = 0;
+    let regularCount = 0;
+    let dailyCount = 0;
     state.workers.forEach((w) => {
       const s = getWorkerStatus(w);
       if (s === 'active') activeCount += 1;
       else if (s === 'leave') leaveCount += 1;
       else retiredCount += 1;
+
+      if (getWorkerEmploymentType(w) === 'daily') dailyCount += 1;
+      else regularCount += 1;
     });
 
     if (countPill) countPill.textContent = `재직 ${activeCount} / ${MAX_ACTIVE_WORKERS}명`;
     if (summaryEl) {
       summaryEl.textContent = state.workers.length > 0
-        ? `전체 ${state.workers.length}명 (재직 ${activeCount} · 휴직 ${leaveCount} · 퇴직 ${retiredCount}) · 재직 근로자만 일일 연장근로 입력에 표시됩니다`
-        : `재직 근로자는 최대 ${MAX_ACTIVE_WORKERS}명까지 등록 가능하며, 일일 연장근로 입력 화면에 표시됩니다`;
+        ? `전체 ${state.workers.length}명 (정규직 ${regularCount} · 일용직 ${dailyCount} / 재직 ${activeCount} · 휴직 ${leaveCount} · 퇴직 ${retiredCount})`
+        : `재직 근로자는 최대 ${MAX_ACTIVE_WORKERS}명까지 등록 가능하며, 근태 관리 달력 화면에 표시됩니다`;
     }
 
     if (!tbody || !wrapEl || !emptyEl) return;
 
+    const filteredWorkers = getFilteredWorkers();
+
     if (state.workers.length === 0) {
+      emptyEl.innerHTML = '등록된 생산직 근로자가 없습니다. 상단의 <strong>+ 근로자 추가</strong> 버튼을 눌러 여러 명을 한꺼번에 등록하세요.';
+      emptyEl.hidden = false;
+      wrapEl.hidden = true;
+      tbody.innerHTML = '';
+      syncWorkerSelectionUI();
+      return;
+    }
+
+    if (filteredWorkers.length === 0) {
+      emptyEl.innerHTML = '선택한 고용 형태에 해당하는 근로자가 없습니다.';
       emptyEl.hidden = false;
       wrapEl.hidden = true;
       tbody.innerHTML = '';
@@ -2160,31 +2346,47 @@
     emptyEl.hidden = true;
     wrapEl.hidden = false;
 
-    tbody.innerHTML = state.workers
+    tbody.innerHTML = filteredWorkers
       .map((w) => {
         const id = Number(w.id);
-        const wage = Number(w.hourly_wage) || state.defaultHourlyWage;
-        const mult = normalizeMultiplier(w.overtime_multiplier, state.defaultMultiplier);
+        const empType = getWorkerEmploymentType(w);
+        const natType = getWorkerNationalityType(w);
+        const empMeta = EMPLOYMENT_TYPE_META[empType];
+        const natMeta = NATIONALITY_TYPE_META[natType];
+        const baseSalary = getWorkerBaseSalary(w);
+        const wage = Number(w.hourly_wage) || getDefaultWageForWorker(w);
+        const mult = normalizeMultiplier(w.overtime_multiplier, getDefaultMultiplierForWorker(w));
         const otRate = calcOvertimeRate(wage, mult);
         const status = getWorkerStatus(w);
         const meta = getWorkerStatusMeta(status);
         const isSelected = state.selectedWorkerIds.has(id);
+        const natBadge = `<span class="ot-nat-tag">${escapeHtml(natMeta.label)}</span>`;
+        const statusCellHtml = empType === 'daily'
+          ? '<td data-empty="true"></td>'
+          : `<td><span class="ot-status-badge ${meta.cls}">${meta.label}</span></td>`;
 
         return `
           <tr class="${isSelected ? 'selected-entry-row' : ''}">
             <th scope="row">
               <label class="entry-select-label">
                 <input type="checkbox" class="entry-select-checkbox" data-select-worker="${id}" ${isSelected ? 'checked' : ''} aria-label="${escapeHtml(w.name)} 선택">
-                <strong>${escapeHtml(w.name)}</strong>
+                <span class="ot-worker-name-cell">
+                  <strong>${escapeHtml(w.name)}</strong>
+                  <span class="ot-worker-type-tags">
+                    <span class="ot-emp-badge ${empMeta.cls}">${empMeta.label}</span>
+                    ${natBadge}
+                  </span>
+                </span>
               </label>
             </th>
+            <td class="num-col">${formatWon(baseSalary)}</td>
             <td class="num-col">${formatWon(wage)}</td>
             <td class="num-col">
               ×${formatMultiplier(mult)}
               <span class="ot-rate-sub">${formatWon(otRate)}/h</span>
             </td>
             <td ${w.memo ? '' : 'data-empty="true"'}>${w.memo ? escapeHtml(w.memo) : '-'}</td>
-            <td><span class="ot-status-badge ${meta.cls}">${meta.label}</span></td>
+            ${statusCellHtml}
             <td class="action-col">
               <button type="button" class="btn btn-secondary btn-sm" data-edit-worker="${id}">수정</button>
               <button type="button" class="btn btn-danger btn-sm" data-delete-worker="${id}">삭제</button>
@@ -2219,10 +2421,20 @@
   function createBatchWorkerRowHtml(rowData = {}) {
     const name = rowData.name || '';
     const memo = rowData.memo || '';
+    const empType = rowData.employment_type === 'daily' ? 'daily' : 'regular';
+    const natType = rowData.nationality_type === 'foreign' ? 'foreign' : 'domestic';
 
     return `
       <div class="batch-add-row">
         <input type="text" class="form-control" data-batch-name placeholder="근로자 성명 *" value="${escapeHtml(name)}" maxlength="40" aria-label="근로자 성명">
+        <select class="form-control" data-batch-emp-type aria-label="고용 형태">
+          <option value="regular" ${empType === 'regular' ? 'selected' : ''}>정규직</option>
+          <option value="daily" ${empType === 'daily' ? 'selected' : ''}>일용직</option>
+        </select>
+        <select class="form-control" data-batch-nat-type aria-label="국적 구분">
+          <option value="domestic" ${natType === 'domestic' ? 'selected' : ''}>내국인</option>
+          <option value="foreign" ${natType === 'foreign' ? 'selected' : ''}>외국인</option>
+        </select>
         <input type="text" class="form-control" data-batch-memo placeholder="메모 (선택)" value="${escapeHtml(memo)}" maxlength="120" aria-label="메모">
         <button type="button" class="btn btn-danger btn-sm batch-add-row-remove" data-batch-remove aria-label="행 삭제">✕</button>
       </div>
@@ -2233,6 +2445,7 @@
     const container = document.getElementById('batchAddRowsContainer');
     if (!container) return;
     container.insertAdjacentHTML('beforeend', rowsDataList.map((r) => createBatchWorkerRowHtml(r)).join(''));
+
     container.querySelectorAll('[data-batch-remove]').forEach((btn) => {
       if (btn.dataset.bound === 'true') return;
       btn.dataset.bound = 'true';
@@ -2258,10 +2471,13 @@
 
     const activeCount = getActiveWorkers().length;
     const remaining = Math.max(0, MAX_ACTIVE_WORKERS - activeCount);
+    const domRate = calcProfileOvertimeRate('regular_domestic', getProfileSalaryData('regular_domestic').base_salary);
+    const forRate = calcProfileOvertimeRate('regular_foreign', getProfileSalaryData('regular_foreign').base_salary);
+    const dayRate = calcProfileOvertimeRate('daily', getProfileSalaryData('daily').base_salary);
     if (hintEl) {
       hintEl.innerHTML =
-        `현재 재직 <strong>${activeCount} / ${MAX_ACTIVE_WORKERS}명</strong> (재직 추가 가능 <strong>${remaining}명</strong>) · ` +
-        `기본 급여 기준: <strong>${formatWon(state.defaultHourlyWage)} × ${formatMultiplier(state.defaultMultiplier)}배 (${formatWon(calcOvertimeRate(state.defaultHourlyWage, state.defaultMultiplier))}/h)</strong>`;
+        `현재 재직 <strong>${activeCount} / ${MAX_ACTIVE_WORKERS}명</strong> (재직 추가 가능 <strong>${remaining}명</strong>)<br>` +
+        `연장시급 기준: 내국인 <strong>${formatWon(domRate)}/h</strong> · 외국인 <strong>${formatWon(forRate)}/h</strong> · 일용직 <strong>${formatWon(dayRate)}/h</strong>`;
     }
     if (pasteEl) pasteEl.value = '';
     if (container) {
@@ -2306,13 +2522,14 @@
           return { name: parts[0], memo: '' };
         });
 
-        // 비어 있는 기존 행이 있으면 제거하고 새로 채움
         const existingNonEmpty = [];
         container?.querySelectorAll('.batch-add-row').forEach((row) => {
           const nameVal = row.querySelector('[data-batch-name]')?.value.trim();
           if (nameVal) {
             existingNonEmpty.push({
               name: nameVal,
+              employment_type: row.querySelector('[data-batch-emp-type]')?.value || 'regular',
+              nationality_type: row.querySelector('[data-batch-nat-type]')?.value || 'domestic',
               memo: row.querySelector('[data-batch-memo]')?.value.trim() || ''
             });
           }
@@ -2340,9 +2557,11 @@
     rowEls.forEach((row) => {
       const name = row.querySelector('[data-batch-name]')?.value.trim() || '';
       if (!name) return;
+      const empType = row.querySelector('[data-batch-emp-type]')?.value === 'daily' ? 'daily' : 'regular';
+      const natType = row.querySelector('[data-batch-nat-type]')?.value === 'foreign' ? 'foreign' : 'domestic';
       const memo = row.querySelector('[data-batch-memo]')?.value.trim() || '';
 
-      candidates.push({ name, memo });
+      candidates.push({ name, empType, natType, memo });
     });
 
     if (candidates.length === 0) {
@@ -2382,8 +2601,11 @@
         user_id: auth.user.id,
         name: c.name,
         department: '',
-        hourly_wage: state.defaultHourlyWage,
-        overtime_multiplier: state.defaultMultiplier,
+        employment_type: c.empType,
+        nationality_type: c.natType,
+        base_salary: getDefaultBaseSalaryForWorker(c.empType, c.natType),
+        hourly_wage: getDefaultWageForWorker(c.empType, c.natType),
+        overtime_multiplier: getDefaultMultiplierForWorker(c.empType, c.natType),
         employment_status: 'active',
         is_active: true,
         sort_order: nextOrder,
@@ -2418,9 +2640,63 @@
   }
 
   // ── 근로자 개별 수정 모달 ──
+  function syncWorkerModalTypeUI() {
+    const empSelect = document.getElementById('workerEmploymentTypeSelect');
+    const natGroup = document.getElementById('workerNationalityGroup');
+    const natSelect = document.getElementById('workerNationalityTypeSelect');
+    const statusGroup = document.getElementById('workerStatusGroup');
+    const statusSelect = document.getElementById('workerStatusSelect');
+    const baseSalaryLabel = document.getElementById('workerBaseSalaryLabel');
+    const isDaily = empSelect?.value === 'daily';
+
+    if (natGroup) natGroup.hidden = false;
+    if (natSelect) natSelect.disabled = false;
+    if (statusGroup) statusGroup.hidden = isDaily;
+    if (statusSelect) statusSelect.disabled = isDaily;
+    if (baseSalaryLabel) {
+      baseSalaryLabel.textContent = isDaily ? '기본급 (일당, 원)' : '기본급 (월, 원)';
+    }
+  }
+
   function setupWorkerModal() {
     const form = document.getElementById('workerForm');
     if (form) form.addEventListener('submit', handleWorkerSubmit);
+
+    const empSelect = document.getElementById('workerEmploymentTypeSelect');
+    const baseSalaryInput = document.getElementById('workerBaseSalaryInput');
+    const btnApplyRate = document.getElementById('btnApplySalaryRateToWorker');
+
+    if (empSelect) {
+      empSelect.addEventListener('change', syncWorkerModalTypeUI);
+    }
+
+    if (baseSalaryInput) {
+      baseSalaryInput.addEventListener('input', () => {
+        const empType = document.getElementById('workerEmploymentTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
+        const natType = document.getElementById('workerNationalityTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
+        const profileKey = getWorkerProfileKey(empType, natType);
+        const baseVal = Math.max(0, parseInt(baseSalaryInput.value, 10) || 0);
+        const wageInput = document.getElementById('workerWageInput');
+        if (wageInput) {
+          wageInput.value = String(calcProfileHourlyWage(profileKey, baseVal));
+        }
+        updateWorkerBulkWageUI();
+      });
+    }
+
+    if (btnApplyRate) {
+      btnApplyRate.addEventListener('click', () => {
+        const empType = document.getElementById('workerEmploymentTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
+        const natType = document.getElementById('workerNationalityTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
+        const baseInput = document.getElementById('workerBaseSalaryInput');
+        const wageInput = document.getElementById('workerWageInput');
+        const multInput = document.getElementById('workerMultiplierInput');
+        if (baseInput) baseInput.value = String(getDefaultBaseSalaryForWorker(empType, natType));
+        if (wageInput) wageInput.value = String(getDefaultWageForWorker(empType, natType));
+        if (multInput) multInput.value = formatMultiplier(getDefaultMultiplierForWorker(empType, natType));
+        updateWorkerBulkWageUI();
+      });
+    }
 
     const syncIds = [
       { id: 'workerWageInput', evt: 'input' },
@@ -2459,7 +2735,7 @@
     const startDate = document.getElementById('workerSyncStartDate')?.value || '';
     const endDate = document.getElementById('workerSyncEndDate')?.value || '';
     const cleanWage = Math.max(0, Math.round(Number(newWage) || 0));
-    const cleanMult = normalizeMultiplier(newMultiplier, state.defaultMultiplier);
+    const cleanMult = normalizeMultiplier(newMultiplier, DEFAULT_MULTIPLIER);
 
     const workerEntries = state.entries.filter((entry) => {
       if (Number(entry.worker_id) !== targetId) return false;
@@ -2476,9 +2752,9 @@
     const multInput = document.getElementById('workerMultiplierInput');
     const rateHint = document.getElementById('workerOvertimeRateHint');
     const newWage = wageInput?.value === ''
-      ? state.defaultHourlyWage
+      ? DEFAULT_HOURLY_WAGE
       : Math.max(0, parseInt(wageInput?.value, 10) || 0);
-    const newMult = normalizeMultiplier(multInput?.value, state.defaultMultiplier);
+    const newMult = normalizeMultiplier(multInput?.value, DEFAULT_MULTIPLIER);
 
     if (rateHint) {
       rateHint.innerHTML = `연장 시급 (×${formatMultiplier(newMult)}배): <strong>${formatWon(calcOvertimeRate(newWage, newMult))}</strong>`;
@@ -2564,6 +2840,9 @@
     const titleEl = document.getElementById('workerDialogTitle');
     const idInput = document.getElementById('workerEditId');
     const nameInput = document.getElementById('workerNameInput');
+    const empSelect = document.getElementById('workerEmploymentTypeSelect');
+    const natSelect = document.getElementById('workerNationalityTypeSelect');
+    const baseSalaryInput = document.getElementById('workerBaseSalaryInput');
     const wageInput = document.getElementById('workerWageInput');
     const multInput = document.getElementById('workerMultiplierInput');
     const statusSelect = document.getElementById('workerStatusSelect');
@@ -2578,17 +2857,26 @@
     if (syncStart) syncStart.value = getMonthBounds(getLocalMonthString()).start;
     if (syncEnd) syncEnd.value = getLocalDateString();
 
-    state.editingWorkerOriginalWage = Number(worker.hourly_wage) || state.defaultHourlyWage;
-    state.editingWorkerOriginalMultiplier = normalizeMultiplier(worker.overtime_multiplier, state.defaultMultiplier);
+    const empType = getWorkerEmploymentType(worker);
+    const natType = getWorkerNationalityType(worker);
+    const fallbackWage = getDefaultWageForWorker(empType, natType);
+    const fallbackMult = getDefaultMultiplierForWorker(empType, natType);
+
+    state.editingWorkerOriginalWage = Number(worker.hourly_wage) || fallbackWage;
+    state.editingWorkerOriginalMultiplier = normalizeMultiplier(worker.overtime_multiplier, fallbackMult);
 
     titleEl.textContent = '✏️ 근로자 정보 수정';
     idInput.value = String(worker.id);
     nameInput.value = worker.name || '';
-    wageInput.value = String(worker.hourly_wage ?? state.defaultHourlyWage);
-    multInput.value = formatMultiplier(worker.overtime_multiplier ?? state.defaultMultiplier);
+    if (empSelect) empSelect.value = empType;
+    if (natSelect) natSelect.value = natType;
+    if (baseSalaryInput) baseSalaryInput.value = String(getWorkerBaseSalary(worker));
+    wageInput.value = String(worker.hourly_wage ?? fallbackWage);
+    multInput.value = formatMultiplier(worker.overtime_multiplier ?? fallbackMult);
     statusSelect.value = getWorkerStatus(worker);
     memoInput.value = worker.memo || '';
 
+    syncWorkerModalTypeUI();
     updateWorkerBulkWageUI();
     if (dialog && !dialog.open) dialog.showModal();
     nameInput.focus();
@@ -2606,7 +2894,7 @@
       patch.hourly_wage = Math.max(0, Math.round(Number(wage) || 0));
     }
     if (multiplier !== null && multiplier !== undefined) {
-      patch.overtime_multiplier = normalizeMultiplier(multiplier, state.defaultMultiplier);
+      patch.overtime_multiplier = normalizeMultiplier(multiplier, DEFAULT_MULTIPLIER);
     }
 
     const chunkSize = 200;
@@ -2642,9 +2930,12 @@
     if (!editId) return;
 
     const name = document.getElementById('workerNameInput').value.trim();
+    const empType = document.getElementById('workerEmploymentTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
+    const natType = document.getElementById('workerNationalityTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
+    const baseSalary = Math.max(0, parseInt(document.getElementById('workerBaseSalaryInput')?.value, 10) || 0);
     const hourlyWage = Math.max(0, parseInt(document.getElementById('workerWageInput').value, 10) || 0);
-    const mult = normalizeMultiplier(document.getElementById('workerMultiplierInput').value, state.defaultMultiplier);
-    const status = document.getElementById('workerStatusSelect').value || 'active';
+    const mult = normalizeMultiplier(document.getElementById('workerMultiplierInput').value, DEFAULT_MULTIPLIER);
+    const status = empType === 'daily' ? 'active' : (document.getElementById('workerStatusSelect').value || 'active');
     const memo = document.getElementById('workerMemoInput').value.trim();
     const syncEnabled = Boolean(document.getElementById('workerSyncWageCheckbox')?.checked);
     const submitBtn = document.getElementById('btnSubmitWorker');
@@ -2676,6 +2967,9 @@
         .from('overtime_workers')
         .update({
           name,
+          employment_type: empType,
+          nationality_type: natType,
+          base_salary: baseSalary,
           hourly_wage: hourlyWage,
           overtime_multiplier: mult,
           employment_status: status,
@@ -2755,7 +3049,6 @@
       state.entries = state.entries.map((e) =>
         Number(e.worker_id) === Number(workerId) ? { ...e, worker_id: null } : e
       );
-      state.selectedDailyWorkerIds.delete(Number(workerId));
       state.selectedWorkerIds.delete(Number(workerId));
       saveLocalCache(auth.user.id);
       renderAll();
@@ -2773,9 +3066,13 @@
 
   function setupBulkWorkerModal() {
     const form = document.getElementById('bulkWorkerForm');
+    const applyEmpType = document.getElementById('bulkWorkerApplyEmpType');
+    const applyNatType = document.getElementById('bulkWorkerApplyNatType');
     const applyWage = document.getElementById('bulkWorkerApplyWage');
     const applyMult = document.getElementById('bulkWorkerApplyMultiplier');
     const applyStatus = document.getElementById('bulkWorkerApplyStatus');
+    const empSelect = document.getElementById('bulkWorkerEmpTypeSelect');
+    const natSelect = document.getElementById('bulkWorkerNatTypeSelect');
     const wageInput = document.getElementById('bulkWorkerWageInput');
     const multInput = document.getElementById('bulkWorkerMultiplierInput');
     const statusSelect = document.getElementById('bulkWorkerStatusSelect');
@@ -2785,16 +3082,18 @@
     const syncEnd = document.getElementById('bulkWorkerSyncEndDate');
 
     const syncEnabledInputs = () => {
+      if (empSelect) empSelect.disabled = !applyEmpType?.checked;
+      if (natSelect) natSelect.disabled = !applyNatType?.checked;
       if (wageInput) wageInput.disabled = !applyWage?.checked;
       if (multInput) multInput.disabled = !applyMult?.checked;
       if (statusSelect) statusSelect.disabled = !applyStatus?.checked;
       updateBulkWorkerPreview();
     };
 
-    [applyWage, applyMult, applyStatus].forEach((el) => {
+    [applyEmpType, applyNatType, applyWage, applyMult, applyStatus].forEach((el) => {
       if (el) el.addEventListener('change', syncEnabledInputs);
     });
-    [wageInput, multInput, statusSelect, syncEntriesCb, syncScope, syncStart, syncEnd].forEach((el) => {
+    [empSelect, natSelect, wageInput, multInput, statusSelect, syncEntriesCb, syncScope, syncStart, syncEnd].forEach((el) => {
       if (el) el.addEventListener('input', updateBulkWorkerPreview);
       if (el) el.addEventListener('change', updateBulkWorkerPreview);
     });
@@ -2812,9 +3111,13 @@
 
     const dialog = document.getElementById('bulkWorkerDialog');
     const summaryEl = document.getElementById('bulkWorkerTargetSummary');
+    const applyEmpType = document.getElementById('bulkWorkerApplyEmpType');
+    const applyNatType = document.getElementById('bulkWorkerApplyNatType');
     const applyWage = document.getElementById('bulkWorkerApplyWage');
     const applyMult = document.getElementById('bulkWorkerApplyMultiplier');
     const applyStatus = document.getElementById('bulkWorkerApplyStatus');
+    const empSelect = document.getElementById('bulkWorkerEmpTypeSelect');
+    const natSelect = document.getElementById('bulkWorkerNatTypeSelect');
     const wageInput = document.getElementById('bulkWorkerWageInput');
     const multInput = document.getElementById('bulkWorkerMultiplierInput');
     const statusSelect = document.getElementById('bulkWorkerStatusSelect');
@@ -2829,15 +3132,25 @@
       summaryEl.innerHTML = `선택 근로자 <strong>${selected.length}명</strong>: ${namesPreview}${extra}`;
     }
 
+    if (applyEmpType) applyEmpType.checked = false;
+    if (applyNatType) applyNatType.checked = false;
     if (applyWage) applyWage.checked = false;
     if (applyMult) applyMult.checked = false;
     if (applyStatus) applyStatus.checked = false;
+    if (empSelect) {
+      empSelect.value = 'regular';
+      empSelect.disabled = true;
+    }
+    if (natSelect) {
+      natSelect.value = 'domestic';
+      natSelect.disabled = true;
+    }
     if (wageInput) {
-      wageInput.value = String(state.defaultHourlyWage);
+      wageInput.value = String(getDefaultWageForProfile('regular_domestic'));
       wageInput.disabled = true;
     }
     if (multInput) {
-      multInput.value = formatMultiplier(state.defaultMultiplier);
+      multInput.value = formatMultiplier(DEFAULT_MULTIPLIER);
       multInput.disabled = true;
     }
     if (statusSelect) {
@@ -2872,11 +3185,15 @@
 
   function updateBulkWorkerPreview() {
     const selected = getSelectedWorkers();
+    const applyEmpType = Boolean(document.getElementById('bulkWorkerApplyEmpType')?.checked);
+    const applyNatType = Boolean(document.getElementById('bulkWorkerApplyNatType')?.checked);
     const applyWage = Boolean(document.getElementById('bulkWorkerApplyWage')?.checked);
     const applyMult = Boolean(document.getElementById('bulkWorkerApplyMultiplier')?.checked);
     const applyStatus = Boolean(document.getElementById('bulkWorkerApplyStatus')?.checked);
+    const newEmpType = document.getElementById('bulkWorkerEmpTypeSelect')?.value || 'regular';
+    const newNatType = document.getElementById('bulkWorkerNatTypeSelect')?.value || 'domestic';
     const newWage = Math.max(0, parseInt(document.getElementById('bulkWorkerWageInput')?.value, 10) || 0);
-    const newMult = normalizeMultiplier(document.getElementById('bulkWorkerMultiplierInput')?.value, state.defaultMultiplier);
+    const newMult = normalizeMultiplier(document.getElementById('bulkWorkerMultiplierInput')?.value, DEFAULT_MULTIPLIER);
     const newStatus = document.getElementById('bulkWorkerStatusSelect')?.value || 'active';
 
     const previewEl = document.getElementById('bulkWorkerPreview');
@@ -2890,6 +3207,8 @@
 
     if (previewEl) {
       const parts = [];
+      if (applyEmpType) parts.push(`고용형태 → <strong>${EMPLOYMENT_TYPE_META[newEmpType]?.label || '정규직'}</strong>`);
+      if (applyNatType) parts.push(`국적 → <strong>${NATIONALITY_TYPE_META[newNatType]?.label || '내국인'}</strong>`);
       if (applyWage) parts.push(`기본시급 → <strong>${formatWon(newWage)}</strong>`);
       if (applyMult) parts.push(`연장배수 → <strong>×${formatMultiplier(newMult)}배</strong>`);
       if (applyStatus) parts.push(`상태 → <strong>${getWorkerStatusMeta(newStatus).label}</strong>`);
@@ -2930,8 +3249,8 @@
     targets.forEach((e) => {
       totalTenths += toTenths(e.overtime_hours);
       beforeTotal += getEntryAllowance(e);
-      const effWage = applyWage ? newWage : (Number(e.hourly_wage) || state.defaultHourlyWage);
-      const effMult = applyMult ? newMult : normalizeMultiplier(e.overtime_multiplier, state.defaultMultiplier);
+      const effWage = applyWage ? newWage : (Number(e.hourly_wage) || DEFAULT_HOURLY_WAGE);
+      const effMult = applyMult ? newMult : normalizeMultiplier(e.overtime_multiplier, DEFAULT_MULTIPLIER);
       afterTotal += calcAllowance(e.overtime_hours, effWage, effMult);
     });
     const diff = afterTotal - beforeTotal;
@@ -2958,17 +3277,21 @@
       return;
     }
 
+    const applyEmpType = Boolean(document.getElementById('bulkWorkerApplyEmpType')?.checked);
+    const applyNatType = Boolean(document.getElementById('bulkWorkerApplyNatType')?.checked);
     const applyWage = Boolean(document.getElementById('bulkWorkerApplyWage')?.checked);
     const applyMult = Boolean(document.getElementById('bulkWorkerApplyMultiplier')?.checked);
     const applyStatus = Boolean(document.getElementById('bulkWorkerApplyStatus')?.checked);
 
-    if (!applyWage && !applyMult && !applyStatus) {
-      alert('일괄 변경할 항목(기본시급, 연장시급배수, 근로 상태)을 하나 이상 체크해 주세요.');
+    if (!applyEmpType && !applyNatType && !applyWage && !applyMult && !applyStatus) {
+      alert('일괄 변경할 항목을 하나 이상 체크해 주세요.');
       return;
     }
 
+    const newEmpType = document.getElementById('bulkWorkerEmpTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
+    const newNatType = document.getElementById('bulkWorkerNatTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
     const newWage = Math.max(0, parseInt(document.getElementById('bulkWorkerWageInput')?.value, 10) || 0);
-    const newMult = normalizeMultiplier(document.getElementById('bulkWorkerMultiplierInput')?.value, state.defaultMultiplier);
+    const newMult = normalizeMultiplier(document.getElementById('bulkWorkerMultiplierInput')?.value, DEFAULT_MULTIPLIER);
     const newStatus = document.getElementById('bulkWorkerStatusSelect')?.value || 'active';
 
     const selectedIds = selected.map((w) => Number(w.id));
@@ -2998,6 +3321,8 @@
     }
 
     const patch = { updated_at: new Date().toISOString() };
+    if (applyEmpType) patch.employment_type = newEmpType;
+    if (applyNatType) patch.nationality_type = newNatType;
     if (applyWage) patch.hourly_wage = newWage;
     if (applyMult) patch.overtime_multiplier = newMult;
     if (applyStatus) {
@@ -3060,16 +3385,16 @@
     }
   }
 
-  // ── 외부(meals.js) 연동 훅 ──
+  // ── 외부(meals.js / attendance.js) 연동 훅 ──
   async function onAuthChanged(authState) {
     if (!authState || !authState.hasAccess || !authState.user?.id) {
       clearData();
-      loadUserDefaults(null);
+      loadLocalSalarySettings(null);
       renderAll();
       return;
     }
 
-    loadUserDefaults(authState.user.id);
+    loadLocalSalarySettings(authState.user.id);
 
     if (state.loadedUserId !== authState.user.id) {
       clearData();
@@ -3083,14 +3408,12 @@
   function onLogout() {
     clearAllUserCaches();
     clearData();
-    loadUserDefaults(null);
+    loadLocalSalarySettings(null);
     renderAll();
   }
 
   function onTabActivated(tabName) {
-    if (tabName === 'overtime-daily') {
-      renderDailyView();
-    } else if (tabName === 'overtime-summary') {
+    if (tabName === 'overtime-summary' || tabName === 'overtime-reports') {
       renderSummaryView();
     } else if (tabName === 'overtime-workers') {
       renderWorkersTab();
@@ -3102,14 +3425,28 @@
     onLogout,
     onTabActivated,
     getWorkers: () => state.workers,
+    getEntries: () => state.entries,
     getActiveWorkers,
     getWorkerStatus,
-    openAddWorkerModal: () => openBatchAddWorkersModal()
+    getWorkerEmploymentType,
+    getWorkerNationalityType,
+    getWorkerBaseSalary,
+    getDefaultWageForWorker,
+    calcOvertimeRate,
+    calcAllowance,
+    getEntryAllowance,
+    toTenths,
+    formatHours,
+    formatHoursNum,
+    saveDailyOvertimeForDate,
+    openEditOvertimeEntryModal,
+    deleteOvertimeEntry,
+    openAddWorkerModal: () => openBatchAddWorkersModal(),
+    openSalarySettingsModal
   };
 
   window.addEventListener('DOMContentLoaded', () => {
-    setupDefaultSettingsEvents();
-    setupDailyEvents();
+    setupSalarySettingsModal();
     setupSummaryEvents();
     setupWorkerTableSelection();
     setupBatchAddWorkersModal();

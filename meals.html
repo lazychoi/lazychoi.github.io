@@ -79,13 +79,9 @@
         <span class="tab-icon" aria-hidden="true">📅</span>
         <span class="tab-label">근태 관리</span>
       </button>
-      <button type="button" role="tab" id="tabOvertimeDaily" class="meals-tab" data-tab="overtime-daily" aria-selected="false">
-        <span class="tab-icon" aria-hidden="true">⏱️</span>
-        <span class="tab-label">연장 근로</span>
-      </button>
-      <button type="button" role="tab" id="tabOvertimeSummary" class="meals-tab" data-tab="overtime-summary" aria-selected="false">
-        <span class="tab-icon" aria-hidden="true">📊</span>
-        <span class="tab-label">수당 정산</span>
+      <button type="button" role="tab" id="tabOvertimeReports" class="meals-tab" data-tab="overtime-reports" aria-selected="false">
+        <span class="tab-icon" aria-hidden="true">🖨️</span>
+        <span class="tab-label">대장 출력</span>
       </button>
       <button type="button" role="tab" id="tabOvertimeWorkers" class="meals-tab" data-tab="overtime-workers" aria-selected="false">
         <span class="tab-icon" aria-hidden="true">👷</span>
@@ -165,7 +161,7 @@
     </section>
 
     <!-- ============================================================
-         근태/연장근로 탭 0: 근태 관리 (달력 · 근태관리대장 · 근로자별 근태현황)
+         근태/연장근로 탭 0: 근태 관리 (달력 요약 + 선택 날짜 상세 내역 & 통합 등록)
          ============================================================ -->
     <section id="panelOvertimeAttendance" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabOvertimeAttendance" tabindex="0" hidden>
       <!-- 월간 달력 카드 -->
@@ -183,11 +179,13 @@
 
         <div id="attMonthSummaryBar" class="att-month-summary-bar" aria-live="polite">
           <div class="att-summary-pills">
+            <span class="att-type-pill is-overtime">연장 <strong id="attMonthOvertimeCount">0</strong>건</span>
+            <span class="att-type-pill is-daily">일용 <strong id="attMonthDailyCount">0</strong>건</span>
             <span class="att-type-pill is-early">조퇴 <strong id="attMonthEarlyCount">0</strong>건</span>
             <span class="att-type-pill is-annual">연차 <strong id="attMonthAnnualCount">0</strong>건</span>
             <span class="att-type-pill is-absent">결근 <strong id="attMonthAbsentCount">0</strong>건</span>
           </div>
-          <span class="att-calendar-hint">날짜를 클릭하여 근태를 입력하세요</span>
+          <span class="att-calendar-hint">날짜를 클릭하면 아래에 상세 내역이 표시됩니다</span>
         </div>
 
         <div class="att-calendar-weekdays" aria-hidden="true">
@@ -200,425 +198,313 @@
           <span class="att-cal-wday is-sat">토</span>
         </div>
 
-        <div id="attCalendarGrid" class="att-calendar-grid" role="grid" aria-label="월간 근태 달력"></div>
+        <div id="attCalendarGrid" class="att-calendar-grid" role="grid" aria-label="월간 근태·연장근로 달력"></div>
       </div>
 
-      <!-- 달력 하단 현황 버튼 -->
-      <div class="meals-card ot-report-selector-card no-print">
-        <div class="att-report-btn-group" role="group" aria-label="근태 현황 보기 선택">
-          <button type="button" id="attBtnViewAll" class="ot-report-btn" data-att-report="all" aria-pressed="false">
-            근태관리대장(전체근로자)
-          </button>
-          <button type="button" id="attBtnViewWorker" class="ot-report-btn" data-att-report="worker" aria-pressed="false">
-            근로자별 근태현황
-          </button>
+      <!-- 달력 아래: 선택한 날짜 상세 내역 & 근태/연장근로 등록 -->
+      <section id="attSelectedDayCard" class="meals-card att-selected-day-card" aria-labelledby="attSelectedDayHeading" aria-live="polite">
+        <div class="card-header-row wrap-header">
+          <div>
+            <h2 id="attSelectedDayHeading" class="card-title">📅 상세 내역</h2>
+            <p id="attSelectedDaySummary" class="card-subtitle">선택한 날짜의 근태 및 연장근로 내역</p>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" id="attBtnOpenAddAttendance" class="btn btn-secondary btn-sm">+ 근태 등록</button>
+            <button type="button" id="attBtnOpenAddOvertime" class="btn btn-primary btn-sm">+ 연장 등록</button>
+          </div>
         </div>
 
-        <!-- 현황 조회 기간 필터 (현황 버튼 선택 시 표시) -->
-        <div id="attReportPeriodBar" class="att-report-period-bar" hidden>
-          <div class="segment-group" role="radiogroup" aria-label="근태 현황 조회 기간">
-            <button type="button" id="attBtnPeriodMonth" class="segment-btn active" data-att-period-mode="month" aria-pressed="true">
-              월간 (달력 기준)
+        <div id="attSelectedDayList" class="att-selected-day-list"></div>
+      </section>
+    </section>
+
+    <!-- ============================================================
+         근태/연장근로 탭 1: 대장 출력 (근태관리대장 · 근로자별 근태현황 · 연장수당 정산)
+         ============================================================ -->
+    <section id="panelOvertimeReports" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabOvertimeReports" tabindex="0" hidden>
+      <!-- 대분류 전환 (근태 대장·현황 ↔ 연장수당 정산·일람표) -->
+      <div class="meals-card no-print">
+        <div class="segment-group" role="radiogroup" aria-label="대장 종류 선택">
+          <button type="button" id="repBtnSectionAttendance" class="segment-btn active" data-report-section="attendance" aria-pressed="true">
+            📅 근태 대장 · 현황
+          </button>
+          <button type="button" id="repBtnSectionOvertime" class="segment-btn" data-report-section="overtime" aria-pressed="false">
+            ⏱️ 연장수당 정산 · 일람표
+          </button>
+        </div>
+      </div>
+
+      <!-- 하위 영역 A: 근태 대장 · 현황 -->
+      <div id="reportsAttendanceSection">
+        <div class="meals-card ot-report-selector-card no-print">
+          <div class="att-report-btn-group" role="group" aria-label="근태 현황 보기 선택">
+            <button type="button" id="attBtnViewAll" class="ot-report-btn active" data-att-report="all" aria-pressed="true">
+              근태관리대장(전체근로자)
             </button>
-            <button type="button" id="attBtnPeriodYear" class="segment-btn" data-att-period-mode="year" aria-pressed="false">
-              연간
+            <button type="button" id="attBtnViewWorker" class="ot-report-btn" data-att-report="worker" aria-pressed="false">
+              근로자별 근태현황
             </button>
-            <button type="button" id="attBtnPeriodRange" class="segment-btn" data-att-period-mode="range" aria-pressed="false">
+          </div>
+
+          <div id="attReportPeriodBar" class="att-report-period-bar">
+            <div class="segment-group" role="radiogroup" aria-label="근태 현황 조회 기간">
+              <button type="button" id="attBtnPeriodMonth" class="segment-btn active" data-att-period-mode="month" aria-pressed="true">
+                월간
+              </button>
+              <button type="button" id="attBtnPeriodYear" class="segment-btn" data-att-period-mode="year" aria-pressed="false">
+                연간
+              </button>
+              <button type="button" id="attBtnPeriodRange" class="segment-btn" data-att-period-mode="range" aria-pressed="false">
+                기간 지정
+              </button>
+            </div>
+
+            <div id="attPeriodMonthWrap" class="att-period-subpanel">
+              <div class="month-nav-row">
+                <button type="button" id="attReportBtnPrevMonth" class="btn btn-secondary btn-icon" aria-label="이전 달">◀</button>
+                <input type="month" id="attReportMonthInput" class="form-control month-input" aria-label="근태 조회 연월 선택">
+                <button type="button" id="attReportBtnNextMonth" class="btn btn-secondary btn-icon" aria-label="다음 달">▶</button>
+                <button type="button" id="attReportBtnThisMonth" class="btn btn-ghost btn-sm">이번달</button>
+              </div>
+            </div>
+
+            <div id="attPeriodYearWrap" class="att-period-subpanel" hidden>
+              <div class="month-nav-row">
+                <button type="button" id="attBtnPrevYear" class="btn btn-secondary btn-icon" aria-label="이전 연도">◀</button>
+                <select id="attReportYearSelect" class="form-control month-input" aria-label="조회 연도 선택"></select>
+                <button type="button" id="attBtnNextYear" class="btn btn-secondary btn-icon" aria-label="다음 연도">▶</button>
+              </div>
+            </div>
+
+            <div id="attPeriodRangeWrap" class="att-period-subpanel" hidden>
+              <div class="date-range-inputs">
+                <div class="form-group">
+                  <label for="attReportStartDate" class="field-label">시작일</label>
+                  <input type="date" id="attReportStartDate" class="form-control">
+                </div>
+                <div class="form-group">
+                  <label for="attReportEndDate" class="field-label">종료일</label>
+                  <input type="date" id="attReportEndDate" class="form-control">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1) 근태관리대장 (전체근로자) -->
+        <section id="attReportAllCard" class="meals-card" aria-labelledby="attReportAllHeading">
+          <div class="card-header-row wrap-header">
+            <h2 id="attReportAllHeading" class="card-title">
+              근태관리대장 (전체근로자) <span id="attReportAllPeriodPill" class="count-pill"></span>
+            </h2>
+            <div class="toolbar-actions no-print">
+              <button type="button" id="attBtnPrintAll" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
+              <button type="button" id="attBtnCsvAll" class="btn btn-secondary btn-sm">⬇️ CSV</button>
+            </div>
+          </div>
+
+          <div id="attReportAllEmpty" class="empty-inline" hidden>표시할 근로자 또는 근태 내역이 없습니다.</div>
+
+          <div id="attReportAllTableWrap" tabindex="0" role="region" aria-labelledby="attReportAllHeading" class="table-wrapper" hidden>
+            <table class="meals-table att-all-table">
+              <caption class="visually-hidden">전체 근로자 근태관리대장</caption>
+              <thead>
+                <tr>
+                  <th scope="col">No.</th>
+                  <th scope="col">근로자</th>
+                  <th scope="col" class="num-col">일용</th>
+                  <th scope="col" class="num-col">조퇴</th>
+                  <th scope="col" class="num-col">연차</th>
+                  <th scope="col" class="num-col">결근</th>
+                  <th scope="col" class="num-col">합계</th>
+                  <th scope="col">상세 내역</th>
+                </tr>
+              </thead>
+              <tbody id="attReportAllBody"></tbody>
+              <tfoot id="attReportAllFoot"></tfoot>
+            </table>
+          </div>
+        </section>
+
+        <!-- 2) 근로자별 근태현황 -->
+        <section id="attReportWorkerCard" class="meals-card" aria-labelledby="attReportWorkerHeading" hidden>
+          <div class="card-header-row wrap-header">
+            <h2 id="attReportWorkerHeading" class="card-title">
+              근로자별 근태현황 <span id="attReportWorkerPeriodPill" class="count-pill"></span>
+            </h2>
+            <div class="toolbar-actions no-print">
+              <button type="button" id="attBtnPrintWorker" class="btn btn-primary btn-sm" disabled>🖨️ 인쇄</button>
+              <button type="button" id="attBtnCsvWorker" class="btn btn-secondary btn-sm" disabled>⬇️ CSV</button>
+            </div>
+          </div>
+
+          <div class="form-group ot-report-worker-picker no-print">
+            <label for="attReportWorkerSelect" class="field-label">근로자 선택</label>
+            <select id="attReportWorkerSelect" class="form-control">
+              <option value="">근로자를 선택하세요</option>
+            </select>
+          </div>
+
+          <div id="attWorkerEmptyPrompt" class="empty-inline">
+            근로자를 선택하면 해당 근로자의 일용·조퇴·연차·결근 현황과 날짜별 상세 내역이 표시됩니다.
+          </div>
+
+          <div id="attWorkerReportContent" hidden>
+            <div id="attWorkerSummaryBox" class="ot-single-worker-summary" aria-live="polite"></div>
+
+            <div id="attWorkerNoEntries" class="empty-inline" hidden>
+              선택한 기간에 해당 근로자의 근태 기록이 없습니다.
+            </div>
+
+            <div id="attWorkerTableWrap" tabindex="0" role="region" aria-labelledby="attReportWorkerHeading" class="table-wrapper" hidden>
+              <table class="meals-table att-worker-table">
+                <caption class="visually-hidden">선택한 근로자의 날짜별 근태 현황</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">날짜</th>
+                    <th scope="col">구분</th>
+                    <th scope="col">메모</th>
+                    <th scope="col" class="action-col no-print">관리</th>
+                  </tr>
+                </thead>
+                <tbody id="attWorkerTableBody"></tbody>
+                <tfoot id="attWorkerTableFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 하위 영역 B: 연장수당 정산 · 일람표 -->
+      <div id="reportsOvertimeSection" hidden>
+        <!-- 조회 기간 & 근로자 필터 -->
+        <div class="meals-card summary-filter-card no-print">
+          <div class="segment-group" role="radiogroup" aria-label="연장근로 정산 기간 방식">
+            <button type="button" id="otBtnModeMonth" class="segment-btn active" data-ot-range-mode="month" aria-pressed="true">
+              월간 조회
+            </button>
+            <button type="button" id="otBtnModeRange" class="segment-btn" data-ot-range-mode="range" aria-pressed="false">
               기간 지정
             </button>
           </div>
 
-          <div id="attPeriodYearWrap" class="att-period-subpanel" hidden>
+          <div id="otMonthControlWrap" class="range-subpanel">
             <div class="month-nav-row">
-              <button type="button" id="attBtnPrevYear" class="btn btn-secondary btn-icon" aria-label="이전 연도">◀</button>
-              <select id="attReportYearSelect" class="form-control month-input" aria-label="조회 연도 선택"></select>
-              <button type="button" id="attBtnNextYear" class="btn btn-secondary btn-icon" aria-label="다음 연도">▶</button>
+              <button type="button" id="otBtnPrevMonth" class="btn btn-secondary btn-icon" aria-label="이전 달">◀</button>
+              <input type="month" id="otSummaryMonthInput" class="form-control month-input" aria-label="연장근로 정산 연월 선택">
+              <button type="button" id="otBtnNextMonth" class="btn btn-secondary btn-icon" aria-label="다음 달">▶</button>
+              <button type="button" id="otBtnThisMonth" class="btn btn-ghost btn-sm">이번달</button>
             </div>
           </div>
 
-          <div id="attPeriodRangeWrap" class="att-period-subpanel" hidden>
+          <div id="otRangeControlWrap" class="range-subpanel" hidden>
             <div class="date-range-inputs">
               <div class="form-group">
-                <label for="attReportStartDate" class="field-label">시작일</label>
-                <input type="date" id="attReportStartDate" class="form-control">
+                <label for="otSummaryStartDate" class="field-label">시작일</label>
+                <input type="date" id="otSummaryStartDate" class="form-control">
               </div>
               <div class="form-group">
-                <label for="attReportEndDate" class="field-label">종료일</label>
-                <input type="date" id="attReportEndDate" class="form-control">
+                <label for="otSummaryEndDate" class="field-label">종료일</label>
+                <input type="date" id="otSummaryEndDate" class="form-control">
+              </div>
+            </div>
+            <div class="preset-chip-row">
+              <button type="button" class="chip-btn" data-ot-preset="this_month">이번 달</button>
+              <button type="button" class="chip-btn" data-ot-preset="last_month">지난 달</button>
+              <button type="button" class="chip-btn" data-ot-preset="last_7">최근 7일</button>
+              <button type="button" class="chip-btn" data-ot-preset="last_30">최근 30일</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 기간 요약 KPI -->
+        <div class="meals-card summary-kpi-card">
+          <div class="summary-period-badge" id="otSummaryPeriodText">-</div>
+          <div class="summary-kpi-grid">
+            <div class="summary-kpi-main">
+              <span class="kpi-label">총 연장근로수당 합계</span>
+              <strong id="otSummaryTotalAllowance" class="summary-grand-total">0원</strong>
+            </div>
+            <div class="summary-kpi-subgrid ot-kpi-subgrid">
+              <div class="summary-kpi-mini">
+                <span class="kpi-label">대상 근로자</span>
+                <strong id="otSummaryWorkersCount">0명</strong>
+              </div>
+              <div class="summary-kpi-mini">
+                <span class="kpi-label">연장 일수·건수</span>
+                <strong id="otSummaryDaysCount">0일 · 0건</strong>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- 1) 근태관리대장 (전체근로자) -->
-      <section id="attReportAllCard" class="meals-card" aria-labelledby="attReportAllHeading" hidden>
-        <div class="card-header-row wrap-header">
-          <h2 id="attReportAllHeading" class="card-title">
-            근태관리대장 (전체근로자) <span id="attReportAllPeriodPill" class="count-pill"></span>
-          </h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="attBtnPrintAll" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
-            <button type="button" id="attBtnCsvAll" class="btn btn-secondary btn-sm">⬇️ CSV</button>
+        <!-- 일람표 보기 선택 버튼 -->
+        <div class="meals-card ot-report-selector-card no-print">
+          <div class="ot-report-btn-group" role="group" aria-label="일람표 보기 선택">
+            <button type="button" id="otBtnViewAdminAll" class="ot-report-btn" data-ot-report="admin-all" aria-pressed="false">
+              관리자용 일람표(전체 근로자)
+            </button>
+            <button type="button" id="otBtnViewAdminDaily" class="ot-report-btn" data-ot-report="admin-daily" aria-pressed="false">
+              관리자용 일람표(날짜별)
+            </button>
+            <button type="button" id="otBtnViewWorker" class="ot-report-btn" data-ot-report="worker" aria-pressed="false">
+              근로자별 일람표
+            </button>
           </div>
         </div>
 
-        <div id="attReportAllEmpty" class="empty-inline" hidden>표시할 근로자 또는 근태 내역이 없습니다.</div>
-
-        <div id="attReportAllTableWrap" tabindex="0" role="region" aria-labelledby="attReportAllHeading" class="table-wrapper" hidden>
-          <table class="meals-table att-all-table">
-            <caption class="visually-hidden">전체 근로자 근태관리대장</caption>
-            <thead>
-              <tr>
-                <th scope="col">No.</th>
-                <th scope="col">근로자</th>
-                <th scope="col" class="num-col">조퇴</th>
-                <th scope="col" class="num-col">연차</th>
-                <th scope="col" class="num-col">결근</th>
-                <th scope="col" class="num-col">합계</th>
-                <th scope="col">상세 내역</th>
-              </tr>
-            </thead>
-            <tbody id="attReportAllBody"></tbody>
-            <tfoot id="attReportAllFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-
-      <!-- 2) 근로자별 근태현황 -->
-      <section id="attReportWorkerCard" class="meals-card" aria-labelledby="attReportWorkerHeading" hidden>
-        <div class="card-header-row wrap-header">
-          <h2 id="attReportWorkerHeading" class="card-title">
-            근로자별 근태현황 <span id="attReportWorkerPeriodPill" class="count-pill"></span>
-          </h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="attBtnPrintWorker" class="btn btn-primary btn-sm" disabled>🖨️ 인쇄</button>
-            <button type="button" id="attBtnCsvWorker" class="btn btn-secondary btn-sm" disabled>⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div class="form-group ot-report-worker-picker no-print">
-          <label for="attReportWorkerSelect" class="field-label">근로자 선택</label>
-          <select id="attReportWorkerSelect" class="form-control">
-            <option value="">근로자를 선택하세요</option>
-          </select>
-        </div>
-
-        <div id="attWorkerEmptyPrompt" class="empty-inline">
-          근로자를 선택하면 해당 근로자의 조퇴·연차·결근 현황과 날짜별 상세 내역이 표시됩니다.
-        </div>
-
-        <div id="attWorkerReportContent" hidden>
-          <div id="attWorkerSummaryBox" class="ot-single-worker-summary" aria-live="polite"></div>
-
-          <div id="attWorkerNoEntries" class="empty-inline" hidden>
-            선택한 기간에 해당 근로자의 근태 기록이 없습니다.
+        <!-- 1) 관리자용 일람표 (전체 근로자): 근로자별 연장근로수당 일람표 -->
+        <section id="otReportAdminAllCard" class="meals-card" aria-labelledby="otWorkerSummaryHeading" hidden>
+          <div class="card-header-row wrap-header">
+            <h2 id="otWorkerSummaryHeading" class="card-title">근로자별 연장근로수당 일람표</h2>
+            <div class="toolbar-actions no-print">
+              <button type="button" id="otBtnPrintAdminAll" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
+              <button type="button" id="otBtnCsvAdminAll" class="btn btn-secondary btn-sm">⬇️ CSV</button>
+            </div>
           </div>
 
-          <div id="attWorkerTableWrap" tabindex="0" role="region" aria-labelledby="attReportWorkerHeading" class="table-wrapper" hidden>
-            <table class="meals-table att-worker-table">
-              <caption class="visually-hidden">선택한 근로자의 날짜별 근태 현황</caption>
+          <div id="otWorkerSummaryEmpty" class="empty-inline" hidden>선택한 기간에 등록된 연장근로 내역이 없습니다.</div>
+
+          <div id="otWorkerSummaryTableWrap" tabindex="0" role="region" aria-labelledby="otWorkerSummaryHeading" class="table-wrapper" hidden>
+            <table class="meals-table ot-summary-table">
+              <caption class="visually-hidden">선택한 기간 동안 근로자별 연장근로시간 및 수당 일람표</caption>
               <thead>
                 <tr>
-                  <th scope="col">날짜</th>
-                  <th scope="col">구분</th>
-                  <th scope="col">메모</th>
-                  <th scope="col" class="action-col no-print">관리</th>
+                  <th scope="col">No.</th>
+                  <th scope="col">근로자</th>
+                  <th scope="col" class="num-col">연장 일수</th>
+                  <th scope="col" class="num-col">총 연장시간</th>
+                  <th scope="col" class="num-col">적용 시급</th>
+                  <th scope="col" class="num-col">연장근로수당</th>
                 </tr>
               </thead>
-              <tbody id="attWorkerTableBody"></tbody>
-              <tfoot id="attWorkerTableFoot"></tfoot>
+              <tbody id="otWorkerSummaryBody"></tbody>
+              <tfoot id="otWorkerSummaryFoot"></tfoot>
             </table>
           </div>
-        </div>
-      </section>
-    </section>
+        </section>
 
-    <!-- ============================================================
-         연장 근로 관리 탭 1: 일일 연장근로 입력
-         ============================================================ -->
-    <section id="panelOvertimeDaily" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabOvertimeDaily" tabindex="0" hidden>
-      <!-- 날짜 이동 + 당일 KPI -->
-      <div class="meals-card date-nav-card">
-        <div class="date-nav-row">
-          <button type="button" id="otBtnPrevDay" class="btn btn-secondary btn-icon" aria-label="이전 날짜">◀</button>
-          <div class="ot-date-picker-box">
-            <span id="otDailyDateDisplay" class="ot-date-display">2026. 11. 30. 월요일</span>
-            <span class="ot-date-picker-icon" aria-hidden="true">📅</span>
-            <input type="date" id="otDailyDateInput" class="ot-date-native-overlay" aria-label="연장근로 날짜 선택">
-          </div>
-          <button type="button" id="otBtnNextDay" class="btn btn-secondary btn-icon" aria-label="다음 날짜">▶</button>
-          <button type="button" id="otBtnToday" class="btn btn-ghost btn-sm">오늘</button>
-        </div>
-
-        <div class="ot-daily-kpi-grid" aria-live="polite">
-          <div class="daily-kpi-item">
-            <span class="kpi-label">👷 연장 근로 인원</span>
-            <strong id="otDailyWorkerCount" class="kpi-value">0명</strong>
-          </div>
-          <div class="daily-kpi-item daily-kpi-total">
-            <span class="kpi-label">수당 합계</span>
-            <strong id="otDailyTotalAllowance" class="kpi-value">0원</strong>
-          </div>
-        </div>
-      </div>
-
-      <!-- 연장시간 입력 + 재직 근로자 체크 저장 카드 -->
-      <section id="otDailyInputCard" class="meals-card" aria-labelledby="otDailyInputHeading">
-        <div class="card-header-row wrap-header">
-          <div>
-            <h2 id="otDailyInputHeading" class="card-title">일일 연장근로 입력</h2>
-            <p class="card-subtitle">연장 시간을 입력한 뒤 해당 근로자를 체크하고 저장하세요</p>
-          </div>
-          <button type="button" id="otBtnQuickAddWorker" class="btn btn-primary btn-sm">+ 근로자 추가</button>
-        </div>
-
-        <div class="ot-daily-entry-inputs">
-          <div class="form-group">
-            <label for="otDailyHoursInput" class="field-label">연장 시간 (0.1 단위)</label>
-            <div class="ot-hours-stepper">
-              <button type="button" id="otBtnHoursMinus" class="ot-step-btn" aria-label="0.5시간 감소">−0.5</button>
-              <div class="ot-hours-input-wrap">
-                <input type="number" id="otDailyHoursInput" class="ot-hours-input" min="0" max="24" step="0.1" inputmode="decimal" placeholder="예: 2.0">
-                <span class="ot-hours-unit">시간</span>
-              </div>
-              <button type="button" id="otBtnHoursPlus" class="ot-step-btn" aria-label="0.5시간 증가">+0.5</button>
+        <!-- 2) 관리자용 일람표 (날짜별): 기간 연장근로 상세 내역 -->
+        <section id="otReportAdminDailyCard" class="meals-card" aria-labelledby="otEntriesHeading" hidden>
+          <div class="card-header-row wrap-header">
+            <h2 id="otEntriesHeading" class="card-title">
+              기간 연장근로 상세 내역 <span id="otEntriesCount" class="count-pill">0건</span>
+            </h2>
+            <div class="toolbar-actions no-print">
+              <button type="button" id="otBtnPrintAdminDaily" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
+              <button type="button" id="otBtnCsvAdminDaily" class="btn btn-secondary btn-sm">⬇️ CSV</button>
             </div>
           </div>
-          <div class="form-group">
-            <label for="otDailyMemoInput" class="field-label">메모 (선택)</label>
-            <input type="text" id="otDailyMemoInput" class="form-control" placeholder="예: 야간 출하 작업" maxlength="120">
-          </div>
-        </div>
 
-        <div class="ot-daily-select-bar">
-          <div class="ot-daily-select-left">
-            <span class="field-label">재직 근로자 선택</span>
-            <span id="otDailySelectedHint" class="count-pill">0명 선택</span>
-          </div>
-          <button type="button" id="otBtnToggleSelectAllDaily" class="btn btn-ghost btn-sm">전체 선택</button>
-        </div>
+          <div id="otEntriesEmpty" class="empty-inline" hidden>표시할 연장근로 상세 내역이 없습니다.</div>
 
-        <div id="otDailyWorkersList" class="ot-worker-check-grid"></div>
-
-        <div id="otDailySaveBar" class="ot-save-bar" hidden>
-          <span id="otDailySavePreview" class="ot-unsaved-text">시간을 입력하고 해당 근로자를 체크한 뒤 저장하세요.</span>
-          <button type="button" id="otBtnSaveDailyBatch" class="btn btn-primary btn-lg" disabled>저장</button>
-        </div>
-      </section>
-
-      <!-- 연장시간이 입력된 당일 근로자 내역 (테이블) -->
-      <section id="otDailyRecordedCard" class="meals-card" aria-labelledby="otDailyRecordedHeading" hidden>
-        <div class="card-header-row">
-          <h2 id="otDailyRecordedHeading" class="card-title">
-            연장근로 입력 내역 <span id="otDailyRecordedCount" class="count-pill">0명</span>
-          </h2>
-        </div>
-        <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="otDailyRecordedHeading">
-          <table class="meals-table ot-daily-recorded-table">
-            <caption class="visually-hidden">선택한 날짜에 연장근로시간이 입력된 근로자 내역</caption>
-            <thead>
-              <tr>
-                <th scope="col">근로자명</th>
-                <th scope="col" class="num-col">시간</th>
-                <th scope="col">메모</th>
-                <th scope="col" class="action-col">관리</th>
-              </tr>
-            </thead>
-            <tbody id="otDailyRecordedTableBody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- 퇴직/휴직 근로자의 당일 기존 기록 (있을 때만 표시) -->
-      <section id="otDailyOtherEntriesCard" class="meals-card" aria-labelledby="otDailyOtherHeading" hidden>
-        <div class="card-header-row">
-          <h2 id="otDailyOtherHeading" class="card-title">퇴직/휴직 근로자</h2>
-        </div>
-        <div id="otDailyOtherEntriesList" class="entry-card-list"></div>
-      </section>
-    </section>
-
-    <!-- ============================================================
-         연장 근로 관리 탭 2: 기간 정산 · 수당 일람표 출력
-         ============================================================ -->
-    <section id="panelOvertimeSummary" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabOvertimeSummary" hidden>
-      <!-- 조회 기간 & 근로자 필터 -->
-      <div class="meals-card summary-filter-card no-print">
-        <div class="segment-group" role="radiogroup" aria-label="연장근로 정산 기간 방식">
-          <button type="button" id="otBtnModeMonth" class="segment-btn active" data-ot-range-mode="month" aria-pressed="true">
-            월간 조회
-          </button>
-          <button type="button" id="otBtnModeRange" class="segment-btn" data-ot-range-mode="range" aria-pressed="false">
-            기간 지정
-          </button>
-        </div>
-
-        <div id="otMonthControlWrap" class="range-subpanel">
-          <div class="month-nav-row">
-            <button type="button" id="otBtnPrevMonth" class="btn btn-secondary btn-icon" aria-label="이전 달">◀</button>
-            <input type="month" id="otSummaryMonthInput" class="form-control month-input" aria-label="연장근로 정산 연월 선택">
-            <button type="button" id="otBtnNextMonth" class="btn btn-secondary btn-icon" aria-label="다음 달">▶</button>
-            <button type="button" id="otBtnThisMonth" class="btn btn-ghost btn-sm">이번달</button>
-          </div>
-        </div>
-
-        <div id="otRangeControlWrap" class="range-subpanel" hidden>
-          <div class="date-range-inputs">
-            <div class="form-group">
-              <label for="otSummaryStartDate" class="field-label">시작일</label>
-              <input type="date" id="otSummaryStartDate" class="form-control">
-            </div>
-            <div class="form-group">
-              <label for="otSummaryEndDate" class="field-label">종료일</label>
-              <input type="date" id="otSummaryEndDate" class="form-control">
-            </div>
-          </div>
-          <div class="preset-chip-row">
-            <button type="button" class="chip-btn" data-ot-preset="this_month">이번 달</button>
-            <button type="button" class="chip-btn" data-ot-preset="last_month">지난 달</button>
-            <button type="button" class="chip-btn" data-ot-preset="last_7">최근 7일</button>
-            <button type="button" class="chip-btn" data-ot-preset="last_30">최근 30일</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 기간 요약 KPI -->
-      <div class="meals-card summary-kpi-card">
-        <div class="summary-period-badge" id="otSummaryPeriodText">-</div>
-        <div class="summary-kpi-grid">
-          <div class="summary-kpi-main">
-            <span class="kpi-label">총 연장근로수당 합계</span>
-            <strong id="otSummaryTotalAllowance" class="summary-grand-total">0원</strong>
-          </div>
-          <div class="summary-kpi-subgrid ot-kpi-subgrid">
-            <div class="summary-kpi-mini">
-              <span class="kpi-label">대상 근로자</span>
-              <strong id="otSummaryWorkersCount">0명</strong>
-            </div>
-            <div class="summary-kpi-mini">
-              <span class="kpi-label">연장 일수·건수</span>
-              <strong id="otSummaryDaysCount">0일 · 0건</strong>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 일람표 보기 선택 버튼 -->
-      <div class="meals-card ot-report-selector-card no-print">
-        <div class="ot-report-btn-group" role="group" aria-label="일람표 보기 선택">
-          <button type="button" id="otBtnViewAdminAll" class="ot-report-btn" data-ot-report="admin-all" aria-pressed="false">
-            관리자용 일람표(전체 근로자)
-          </button>
-          <button type="button" id="otBtnViewAdminDaily" class="ot-report-btn" data-ot-report="admin-daily" aria-pressed="false">
-            관리자용 일람표(날짜별)
-          </button>
-          <button type="button" id="otBtnViewWorker" class="ot-report-btn" data-ot-report="worker" aria-pressed="false">
-            근로자별 일람표
-          </button>
-        </div>
-      </div>
-
-      <!-- 1) 관리자용 일람표 (전체 근로자): 근로자별 연장근로수당 일람표 -->
-      <section id="otReportAdminAllCard" class="meals-card" aria-labelledby="otWorkerSummaryHeading" hidden>
-        <div class="card-header-row wrap-header">
-          <h2 id="otWorkerSummaryHeading" class="card-title">근로자별 연장근로수당 일람표</h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="otBtnPrintAdminAll" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
-            <button type="button" id="otBtnCsvAdminAll" class="btn btn-secondary btn-sm">⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div id="otWorkerSummaryEmpty" class="empty-inline" hidden>선택한 기간에 등록된 연장근로 내역이 없습니다.</div>
-
-        <div id="otWorkerSummaryTableWrap" tabindex="0" role="region" aria-labelledby="otWorkerSummaryHeading" class="table-wrapper" hidden>
-          <table class="meals-table ot-summary-table">
-            <caption class="visually-hidden">선택한 기간 동안 근로자별 연장근로시간 및 수당 일람표</caption>
-            <thead>
-              <tr>
-                <th scope="col">No.</th>
-                <th scope="col">근로자</th>
-                <th scope="col" class="num-col">연장 일수</th>
-                <th scope="col" class="num-col">총 연장시간</th>
-                <th scope="col" class="num-col">적용 시급</th>
-                <th scope="col" class="num-col">연장근로수당</th>
-              </tr>
-            </thead>
-            <tbody id="otWorkerSummaryBody"></tbody>
-            <tfoot id="otWorkerSummaryFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-
-      <!-- 2) 관리자용 일람표 (날짜별): 기간 연장근로 상세 내역 -->
-      <section id="otReportAdminDailyCard" class="meals-card" aria-labelledby="otEntriesHeading" hidden>
-        <div class="card-header-row wrap-header">
-          <h2 id="otEntriesHeading" class="card-title">
-            기간 연장근로 상세 내역 <span id="otEntriesCount" class="count-pill">0건</span>
-          </h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="otBtnPrintAdminDaily" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
-            <button type="button" id="otBtnCsvAdminDaily" class="btn btn-secondary btn-sm">⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div id="otEntriesEmpty" class="empty-inline" hidden>표시할 연장근로 상세 내역이 없습니다.</div>
-
-        <div id="otEntriesTableWrap" tabindex="0" role="region" aria-labelledby="otEntriesHeading" class="table-wrapper" hidden>
-          <table class="meals-table ot-entries-table">
-            <caption class="visually-hidden">선택한 기간의 일자별 연장근로 상세 내역</caption>
-            <thead>
-              <tr>
-                <th scope="col">날짜</th>
-                <th scope="col">근로자</th>
-                <th scope="col" class="num-col">연장시간</th>
-                <th scope="col" class="num-col">기본시급</th>
-                <th scope="col" class="num-col">연장시급</th>
-                <th scope="col" class="num-col">수당</th>
-                <th scope="col">메모</th>
-                <th scope="col" class="action-col no-print">관리</th>
-              </tr>
-            </thead>
-            <tbody id="otEntriesTableBody"></tbody>
-            <tfoot id="otEntriesTableFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-
-      <!-- 3) 근로자별 일람표 -->
-      <section id="otReportWorkerCard" class="meals-card" aria-labelledby="otSingleWorkerHeading" hidden>
-        <div class="card-header-row wrap-header">
-          <h2 id="otSingleWorkerHeading" class="card-title">근로자별 일람표</h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="otBtnPrintSingleWorker" class="btn btn-primary btn-sm" disabled>🖨️ 인쇄</button>
-            <button type="button" id="otBtnCsvSingleWorker" class="btn btn-secondary btn-sm" disabled>⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div class="form-group ot-report-worker-picker no-print">
-          <label for="otReportWorkerSelect" class="field-label">근로자 선택</label>
-          <select id="otReportWorkerSelect" class="form-control">
-            <option value="">근로자를 선택하세요</option>
-          </select>
-        </div>
-
-        <div id="otSingleWorkerEmpty" class="empty-inline">
-          근로자를 선택하면 날짜별 연장근로 내역과 총 연장근로 내역이 표시됩니다.
-        </div>
-
-        <div id="otSingleWorkerContent" hidden>
-          <div id="otSingleWorkerSummaryBox" class="ot-single-worker-summary" aria-live="polite"></div>
-
-          <div id="otSingleWorkerNoEntries" class="empty-inline" hidden>
-            선택한 기간에 해당 근로자의 연장근로 내역이 없습니다.
-          </div>
-
-          <div id="otSingleWorkerTableWrap" tabindex="0" role="region" aria-labelledby="otSingleWorkerHeading" class="table-wrapper" hidden>
-            <table class="meals-table ot-single-worker-table">
-              <caption class="visually-hidden">선택한 근로자의 날짜별 연장근로 상세 내역</caption>
+          <div id="otEntriesTableWrap" tabindex="0" role="region" aria-labelledby="otEntriesHeading" class="table-wrapper" hidden>
+            <table class="meals-table ot-entries-table">
+              <caption class="visually-hidden">선택한 기간의 일자별 연장근로 상세 내역</caption>
               <thead>
                 <tr>
                   <th scope="col">날짜</th>
+                  <th scope="col">근로자</th>
                   <th scope="col" class="num-col">연장시간</th>
                   <th scope="col" class="num-col">기본시급</th>
                   <th scope="col" class="num-col">연장시급</th>
@@ -627,42 +513,67 @@
                   <th scope="col" class="action-col no-print">관리</th>
                 </tr>
               </thead>
-              <tbody id="otSingleWorkerTableBody"></tbody>
-              <tfoot id="otSingleWorkerTableFoot"></tfoot>
+              <tbody id="otEntriesTableBody"></tbody>
+              <tfoot id="otEntriesTableFoot"></tfoot>
             </table>
           </div>
-        </div>
-      </section>
+        </section>
+
+        <!-- 3) 근로자별 일람표 -->
+        <section id="otReportWorkerCard" class="meals-card" aria-labelledby="otSingleWorkerHeading" hidden>
+          <div class="card-header-row wrap-header">
+            <h2 id="otSingleWorkerHeading" class="card-title">근로자별 일람표</h2>
+            <div class="toolbar-actions no-print">
+              <button type="button" id="otBtnPrintSingleWorker" class="btn btn-primary btn-sm" disabled>🖨️ 인쇄</button>
+              <button type="button" id="otBtnCsvSingleWorker" class="btn btn-secondary btn-sm" disabled>⬇️ CSV</button>
+            </div>
+          </div>
+
+          <div class="form-group ot-report-worker-picker no-print">
+            <label for="otReportWorkerSelect" class="field-label">근로자 선택</label>
+            <select id="otReportWorkerSelect" class="form-control">
+              <option value="">근로자를 선택하세요</option>
+            </select>
+          </div>
+
+          <div id="otSingleWorkerEmpty" class="empty-inline">
+            근로자를 선택하면 날짜별 연장근로 내역과 총 연장근로 내역이 표시됩니다.
+          </div>
+
+          <div id="otSingleWorkerContent" hidden>
+            <div id="otSingleWorkerSummaryBox" class="ot-single-worker-summary" aria-live="polite"></div>
+
+            <div id="otSingleWorkerNoEntries" class="empty-inline" hidden>
+              선택한 기간에 해당 근로자의 연장근로 내역이 없습니다.
+            </div>
+
+            <div id="otSingleWorkerTableWrap" tabindex="0" role="region" aria-labelledby="otSingleWorkerHeading" class="table-wrapper" hidden>
+              <table class="meals-table ot-single-worker-table">
+                <caption class="visually-hidden">선택한 근로자의 날짜별 연장근로 상세 내역</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">날짜</th>
+                    <th scope="col" class="num-col">연장시간</th>
+                    <th scope="col" class="num-col">기본시급</th>
+                    <th scope="col" class="num-col">연장시급</th>
+                    <th scope="col" class="num-col">수당</th>
+                    <th scope="col">메모</th>
+                    <th scope="col" class="action-col no-print">관리</th>
+                  </tr>
+                </thead>
+                <tbody id="otSingleWorkerTableBody"></tbody>
+                <tfoot id="otSingleWorkerTableFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
     </section>
 
     <!-- ============================================================
-         연장 근로 관리 탭 3: 근로자 명단 관리 (최대 20인)
+         근태/연장근로 탭 2: 근로자 명단 관리 (정규직/일용직 · 급여 설정 모달)
          ============================================================ -->
     <section id="panelOvertimeWorkers" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabOvertimeWorkers" hidden>
-      <!-- 기본 시급 & 연장시급배수 설정 카드 -->
-      <div class="meals-card ot-defaults-card">
-        <div class="card-header-row">
-          <div>
-            <h2 class="card-title">기본 급여 기준 설정</h2>
-            <p class="card-subtitle">새 근로자 추가 및 일괄 적용 시 기본값으로 사용됩니다</p>
-          </div>
-        </div>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="otDefaultWageInput" class="field-label">기본 시급 (원)</label>
-            <input type="number" id="otDefaultWageInput" class="form-control" min="0" step="10" inputmode="numeric" value="10320">
-          </div>
-          <div class="form-group">
-            <label for="otDefaultMultiplierInput" class="field-label">연장 시급 배수</label>
-            <input type="number" id="otDefaultMultiplierInput" class="form-control" min="0.1" max="10" step="0.1" inputmode="decimal" value="1.5">
-          </div>
-        </div>
-        <div class="ot-defaults-footer">
-          <span id="otDefaultRatePreview" class="ot-default-rate-preview">적용 연장 시급: <strong>15,480원</strong>/시간</span>
-          <button type="button" id="otBtnSaveDefaults" class="btn btn-secondary btn-sm">기본값 저장</button>
-        </div>
-      </div>
-
       <!-- 근로자 목록 테이블 카드 -->
       <section class="meals-card" aria-labelledby="otWorkersTableHeading">
         <div class="card-header-row wrap-header">
@@ -670,9 +581,18 @@
             <h2 id="otWorkersTableHeading" class="card-title">
               생산직 근로자 목록 <span id="otActiveWorkerCountPill" class="count-pill">재직 0 / 20명</span>
             </h2>
-            <p id="otWorkerStatusSummary" class="card-subtitle">재직 근로자는 최대 20명까지 등록 가능하며, 일일 연장근로 입력 화면에 표시됩니다</p>
+            <p id="otWorkerStatusSummary" class="card-subtitle">재직 근로자는 최대 20명까지 등록 가능하며, 근태 관리 달력 화면에 표시됩니다</p>
           </div>
-          <button type="button" id="otBtnAddWorker" class="btn btn-primary btn-sm">+ 근로자 추가</button>
+          <div class="toolbar-actions">
+            <button type="button" id="otBtnOpenSalarySettings" class="btn btn-secondary btn-sm">💰 급여 설정</button>
+            <button type="button" id="otBtnAddWorker" class="btn btn-primary btn-sm">+ 근로자 추가</button>
+          </div>
+        </div>
+
+        <div id="otWorkerTypeFilterBar" class="segment-group ot-worker-type-filter" role="radiogroup" aria-label="고용 형태 필터">
+          <button type="button" class="segment-btn active" data-worker-type-filter="all" aria-pressed="true">전체</button>
+          <button type="button" class="segment-btn" data-worker-type-filter="regular" aria-pressed="false">정규직</button>
+          <button type="button" class="segment-btn" data-worker-type-filter="daily" aria-pressed="false">일용직</button>
         </div>
 
         <div id="otWorkersBulkBar" class="summary-bulk-bar" hidden>
@@ -689,7 +609,7 @@
 
         <div id="otWorkersTableWrap" tabindex="0" role="region" aria-labelledby="otWorkersTableHeading" class="table-wrapper" hidden>
           <table class="meals-table ot-workers-table">
-            <caption class="visually-hidden">등록된 생산직 근로자의 성명, 기본시급, 연장시급배수, 메모, 재직 상태 목록</caption>
+            <caption class="visually-hidden">등록된 생산직 근로자의 성명, 고용형태, 기본급, 기본시급, 연장시급배수, 메모, 재직 상태 목록</caption>
             <thead>
               <tr>
                 <th scope="col">
@@ -698,6 +618,7 @@
                     <span>근로자</span>
                   </label>
                 </th>
+                <th scope="col" class="num-col">기본급</th>
                 <th scope="col" class="num-col">기본시급</th>
                 <th scope="col" class="num-col">연장시급배수</th>
                 <th scope="col">메모</th>
@@ -1856,6 +1777,31 @@
 
       <div class="form-row-2">
         <div class="form-group">
+          <label for="workerEmploymentTypeSelect" class="field-label">고용 형태</label>
+          <select id="workerEmploymentTypeSelect" class="form-control" required>
+            <option value="regular">정규직</option>
+            <option value="daily">일용직</option>
+          </select>
+        </div>
+        <div class="form-group" id="workerNationalityGroup">
+          <label for="workerNationalityTypeSelect" class="field-label">국적 구분</label>
+          <select id="workerNationalityTypeSelect" class="form-control">
+            <option value="domestic">내국인</option>
+            <option value="foreign">외국인</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <div class="label-with-action">
+          <label for="workerBaseSalaryInput" id="workerBaseSalaryLabel" class="field-label">기본급 (월, 원)</label>
+          <button type="button" id="btnApplySalaryRateToWorker" class="btn-link-sm">급여 설정 적용</button>
+        </div>
+        <input type="number" id="workerBaseSalaryInput" class="form-control" min="0" step="100" inputmode="numeric" placeholder="예: 2156880">
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
           <label for="workerWageInput" class="field-label">기본 시급 (원, 필수)</label>
           <input type="number" id="workerWageInput" class="form-control" min="0" step="10" inputmode="numeric" value="10320" required>
         </div>
@@ -1867,7 +1813,7 @@
       <small id="workerOvertimeRateHint" class="field-hint">연장 시급 (×1.5배): <strong>15,480원</strong></small>
 
       <div class="form-row-2">
-        <div class="form-group">
+        <div class="form-group" id="workerStatusGroup">
           <label for="workerStatusSelect" class="field-label">근로 상태</label>
           <select id="workerStatusSelect" class="form-control" required>
             <option value="active">재직</option>
@@ -1970,6 +1916,111 @@
     </form>
   </dialog>
 
+  <!-- 8. 유형별 급여 설정 모달 -->
+  <dialog id="salarySettingsDialog" class="meals-dialog meals-dialog-wide" closedby="any" aria-labelledby="salarySettingsDialogTitle">
+    <div class="dialog-header">
+      <h2 id="salarySettingsDialogTitle">💰 급여 설정</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="salarySettingsDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="salarySettingsForm" class="dialog-form">
+      <div class="form-group">
+        <span class="field-label">구분 선택 (내국인 · 외국인 · 일용직)</span>
+        <div class="segment-group" role="radiogroup" aria-label="급여 설정 대상 구분">
+          <button type="button" class="segment-btn active" data-salary-profile="regular_domestic" aria-pressed="true">내국인 (정규직)</button>
+          <button type="button" class="segment-btn" data-salary-profile="regular_foreign" aria-pressed="false">외국인 (정규직)</button>
+          <button type="button" class="segment-btn" data-salary-profile="daily" aria-pressed="false">일용직</button>
+        </div>
+      </div>
+
+      <div class="sal-section-block">
+        <h3 class="sal-section-title">지급 항목</h3>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="salBaseSalaryInput" id="salBaseSalaryLabel" class="field-label">기본급 (월, 원)</label>
+            <input type="number" id="salBaseSalaryInput" class="form-control" min="0" step="100" inputmode="numeric" required>
+          </div>
+          <div class="form-group">
+            <span class="field-label">연장수당 (자동 계산)</span>
+            <div id="salOvertimeFormulaBox" class="sal-formula-box" aria-live="polite">
+              <strong id="salOvertimeRateText">15,480원/시간</strong>
+              <span id="salOvertimeFormulaDetail" class="sal-formula-detail">기본급 ÷ 209 × 1.5</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="salOvertimeHoursInput" id="salOvertimeHoursLabel" class="field-label">연장 기준 시간</label>
+            <input type="number" id="salOvertimeHoursInput" class="form-control" min="0.1" max="744" step="0.1" inputmode="decimal" value="209" required>
+          </div>
+          <div class="form-group">
+            <label for="salOvertimeMultiplierInput" class="field-label">연장 배수</label>
+            <input type="number" id="salOvertimeMultiplierInput" class="form-control" min="0.1" max="10" step="0.1" inputmode="decimal" value="1.5" required>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group" id="salMealWrap">
+            <label for="salMealAllowanceInput" class="field-label">식대 (원)</label>
+            <input type="number" id="salMealAllowanceInput" class="form-control" min="0" step="100" inputmode="numeric">
+          </div>
+          <div class="form-group" id="salCarWrap">
+            <label for="salCarAllowanceInput" class="field-label">차량보조금 (원)</label>
+            <input type="number" id="salCarAllowanceInput" class="form-control" min="0" step="100" inputmode="numeric">
+          </div>
+          <div class="form-group" id="salBonusWrap">
+            <label for="salBonusInput" class="field-label">상여금 (원)</label>
+            <input type="number" id="salBonusInput" class="form-control" min="0" step="100" inputmode="numeric">
+          </div>
+          <div class="form-group">
+            <label for="salOtherAllowanceInput" class="field-label">기타 (원)</label>
+            <input type="number" id="salOtherAllowanceInput" class="form-control" min="0" step="100" inputmode="numeric">
+          </div>
+        </div>
+      </div>
+
+      <div id="salDeductionSection" class="sal-section-block">
+        <h3 class="sal-section-title">공제 항목</h3>
+        <div class="sal-deduction-grid">
+          <div class="form-group">
+            <label for="salDedHealthInput" class="field-label">건강보험 (원)</label>
+            <input type="number" id="salDedHealthInput" class="form-control" min="0" step="10" inputmode="numeric">
+          </div>
+          <div class="form-group">
+            <label for="salDedIncomeTaxInput" class="field-label">소득세 (원)</label>
+            <input type="number" id="salDedIncomeTaxInput" class="form-control" min="0" step="10" inputmode="numeric">
+          </div>
+          <div class="form-group">
+            <label for="salDedLocalTaxInput" class="field-label">지방소득세 (원)</label>
+            <input type="number" id="salDedLocalTaxInput" class="form-control" min="0" step="10" inputmode="numeric">
+          </div>
+          <div class="form-group">
+            <label for="salDedPensionInput" class="field-label">국민연금 (원)</label>
+            <input type="number" id="salDedPensionInput" class="form-control" min="0" step="10" inputmode="numeric">
+          </div>
+          <div class="form-group">
+            <label for="salDedLodgingInput" class="field-label">숙박비 (원)</label>
+            <input type="number" id="salDedLodgingInput" class="form-control" min="0" step="100" inputmode="numeric">
+          </div>
+        </div>
+      </div>
+
+      <div id="salSummaryPreview" class="sal-summary-grid" aria-live="polite"></div>
+
+      <div class="bulk-sync-box">
+        <label class="checkbox-row bulk-sync-toggle">
+          <input type="checkbox" id="salApplyToExistingWorkers" checked>
+          <span>저장 시 현재 구분에 해당하는 기존 근로자의 기본급·기본시급·연장배수에도 자동 반영</span>
+        </label>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="salarySettingsDialog">취소</button>
+        <button type="submit" id="btnSaveSalarySettings" class="btn btn-primary">급여 설정 저장</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- 9. 근로자 여러 명 일괄 추가 모달 -->
   <dialog id="batchAddWorkersDialog" class="meals-dialog meals-dialog-wide" closedby="any" aria-labelledby="batchAddWorkersDialogTitle">
     <div class="dialog-header">
@@ -2012,6 +2063,28 @@
     </div>
     <form id="bulkWorkerForm" class="dialog-form">
       <div id="bulkWorkerTargetSummary" class="bulk-summary-banner"></div>
+
+      <div class="bulk-field-row">
+        <label class="checkbox-row bulk-sync-toggle">
+          <input type="checkbox" id="bulkWorkerApplyEmpType">
+          <span>고용 형태 변경</span>
+        </label>
+        <select id="bulkWorkerEmpTypeSelect" class="form-control" disabled>
+          <option value="regular">정규직</option>
+          <option value="daily">일용직</option>
+        </select>
+      </div>
+
+      <div class="bulk-field-row">
+        <label class="checkbox-row bulk-sync-toggle">
+          <input type="checkbox" id="bulkWorkerApplyNatType">
+          <span>국적 구분 변경</span>
+        </label>
+        <select id="bulkWorkerNatTypeSelect" class="form-control" disabled>
+          <option value="domestic">내국인</option>
+          <option value="foreign">외국인</option>
+        </select>
+      </div>
 
       <div class="bulk-field-row">
         <label class="checkbox-row bulk-sync-toggle">
@@ -2079,12 +2152,21 @@
     </form>
   </dialog>
 
-  <!-- 11. 근태 입력 / 수정 모달 -->
-  <dialog id="attendanceDialog" class="meals-dialog" closedby="any" aria-labelledby="attendanceDialogTitle">
+  <!-- 11. 근태 · 연장근로 통합 등록 / 수정 모달 -->
+  <dialog id="attendanceDialog" class="meals-dialog meals-dialog-wide" closedby="any" aria-labelledby="attendanceDialogTitle">
     <div class="dialog-header">
-      <h2 id="attendanceDialogTitle">📅 근태 입력</h2>
+      <h2 id="attendanceDialogTitle">📅 근태 · 연장근로 등록</h2>
       <button type="button" class="dialog-close-btn" data-close-dialog="attendanceDialog" aria-label="닫기">✕</button>
     </div>
+
+    <div id="attModalModeBar" class="att-modal-mode-bar">
+      <div class="segment-group" role="radiogroup" aria-label="등록 유형 선택">
+        <button type="button" class="segment-btn active" data-att-modal-mode="attendance" aria-pressed="true">📅 근태 등록</button>
+        <button type="button" class="segment-btn" data-att-modal-mode="overtime" aria-pressed="false">⏱️ 연장근로 등록</button>
+      </div>
+    </div>
+
+    <!-- 근태 등록/수정 폼 -->
     <form id="attendanceForm" class="dialog-form">
       <input type="hidden" id="attEditEntryId">
       <input type="hidden" id="attFormDate">
@@ -2095,24 +2177,42 @@
       </div>
 
       <div class="form-group">
-        <label for="attWorkerSelect" class="field-label">근로자 선택 (필수)</label>
-        <select id="attWorkerSelect" class="form-control" required>
-          <option value="">근로자를 선택하세요</option>
-        </select>
-      </div>
-
-      <div class="form-group">
         <span class="field-label">근태 구분 (필수)</span>
         <div class="att-type-group" role="radiogroup" aria-label="근태 구분 선택">
+          <button type="button" class="att-type-btn is-daily" data-att-type="daily_work" aria-pressed="false">일용</button>
           <button type="button" class="att-type-btn is-early active" data-att-type="early_leave" aria-pressed="true">조퇴</button>
           <button type="button" class="att-type-btn is-annual" data-att-type="annual_leave" aria-pressed="false">연차</button>
           <button type="button" class="att-type-btn is-absent" data-att-type="absent" aria-pressed="false">결근</button>
         </div>
       </div>
 
+      <div id="attSingleWorkerGroup" class="form-group">
+        <label for="attWorkerSelect" class="field-label">근로자 선택 (필수)</label>
+        <select id="attWorkerSelect" class="form-control">
+          <option value="">근로자를 선택하세요</option>
+        </select>
+      </div>
+
+      <div id="attDailyBatchGroup" class="form-group" hidden>
+        <div class="ot-daily-select-bar" style="padding-top: 0; border-top: none;">
+          <div class="ot-daily-select-left">
+            <span class="field-label">근무 근로자 선택</span>
+            <span id="attDailySelectedHint" class="count-pill">0명 선택</span>
+          </div>
+          <div class="toolbar-actions">
+            <label class="checkbox-row" style="font-size: 12.5px;">
+              <input type="checkbox" id="attDailyIncludeRegular">
+              <span>정규직 포함</span>
+            </label>
+            <button type="button" id="attBtnToggleAllDaily" class="btn btn-ghost btn-sm">전체 선택</button>
+          </div>
+        </div>
+        <div id="attDailyWorkersList" class="ot-worker-check-grid"></div>
+      </div>
+
       <div class="form-group">
         <label for="attMemoInput" class="field-label">메모 (선택)</label>
-        <input type="text" id="attMemoInput" class="form-control" placeholder="예: 병원 진료, 개인 사유 등" maxlength="120">
+        <input type="text" id="attMemoInput" class="form-control" placeholder="예: 현장 작업, 병원 진료, 개인 사유 등" maxlength="120">
       </div>
 
       <div class="dialog-actions">
@@ -2122,12 +2222,43 @@
       </div>
     </form>
 
-    <div id="attModalDayListSection" class="att-modal-day-section" hidden>
-      <div class="att-modal-day-header">
-        <h3 class="att-modal-day-title">해당 날짜 등록 내역 <span id="attModalDayCount" class="count-pill">0건</span></h3>
+    <!-- 연장근로 등록 폼 -->
+    <form id="attOvertimeForm" class="dialog-form" hidden>
+      <div class="ot-daily-entry-inputs">
+        <div class="form-group">
+          <label for="attOtHoursInput" class="field-label">연장 시간 (0.1 단위)</label>
+          <div class="ot-hours-stepper">
+            <button type="button" id="attOtBtnHoursMinus" class="ot-step-btn" aria-label="0.5시간 감소">−0.5</button>
+            <div class="ot-hours-input-wrap">
+              <input type="number" id="attOtHoursInput" class="ot-hours-input" min="0" max="24" step="0.1" inputmode="decimal" placeholder="예: 2.0">
+              <span class="ot-hours-unit">시간</span>
+            </div>
+            <button type="button" id="attOtBtnHoursPlus" class="ot-step-btn" aria-label="0.5시간 증가">+0.5</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="attOtMemoInput" class="field-label">메모 (선택)</label>
+          <input type="text" id="attOtMemoInput" class="form-control" placeholder="예: 야간 출하 작업" maxlength="120">
+        </div>
       </div>
-      <div id="attModalDayList" class="att-modal-day-list"></div>
-    </div>
+
+      <div class="ot-daily-select-bar">
+        <div class="ot-daily-select-left">
+          <span class="field-label">재직 근로자 선택</span>
+          <span id="attOtSelectedHint" class="count-pill">0명 선택</span>
+        </div>
+        <button type="button" id="attOtBtnToggleSelectAll" class="btn btn-ghost btn-sm">전체 선택</button>
+      </div>
+
+      <div id="attOtWorkersList" class="ot-worker-check-grid"></div>
+
+      <div id="attOtSavePreview" class="ot-unsaved-text">시간을 입력하고 해당 근로자를 체크한 뒤 저장하세요.</div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="attendanceDialog">취소</button>
+        <button type="submit" id="attOtBtnSubmit" class="btn btn-primary" disabled>연장근로 저장</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- 12. 거래처 관리 목록 모달 -->

@@ -373,8 +373,7 @@
 
     const tabMap = {
       'overtime-attendance': { tab: 'tabOvertimeAttendance', panel: 'panelOvertimeAttendance' },
-      'overtime-daily': { tab: 'tabOvertimeDaily', panel: 'panelOvertimeDaily' },
-      'overtime-summary': { tab: 'tabOvertimeSummary', panel: 'panelOvertimeSummary' },
+      'overtime-reports': { tab: 'tabOvertimeReports', panel: 'panelOvertimeReports' },
       'overtime-workers': { tab: 'tabOvertimeWorkers', panel: 'panelOvertimeWorkers' },
       'sales-tx': { tab: 'tabSalesTx', panel: 'panelSalesTx' },
       'sales-inventory': { tab: 'tabSalesInventory', panel: 'panelSalesInventory' },
@@ -418,6 +417,9 @@
 
     if (tabName === 'overtime-attendance') {
       window.AttendanceApp?.onTabActivated?.(tabName);
+    } else if (tabName === 'overtime-reports') {
+      window.AttendanceApp?.onTabActivated?.(tabName);
+      window.OvertimeApp?.onTabActivated?.('overtime-summary');
     } else if (tabName.startsWith('overtime-')) {
       window.OvertimeApp?.onTabActivated?.(tabName);
     } else if (tabName.startsWith('sales-')) {

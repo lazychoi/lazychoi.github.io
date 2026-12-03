@@ -488,6 +488,15 @@
   .ot-entries-table td:nth-child(7)::before { content: var(--label-7); }
   .ot-entries-table td:nth-child(8)::before { content: var(--label-8); }
 
+  .ot-entries-table tbody tr.is-date-group-end {
+    margin-block-end: 18px;
+    border-bottom: 2px solid #64748b;
+  }
+
+  .ot-entries-table tbody tr.is-date-group-alt {
+    background: #f8fafc;
+  }
+
   .ot-single-worker-table {
     --label-2: "연장시간";
     --label-3: "기본시급";
@@ -512,11 +521,12 @@
   }
 
   .ot-workers-table {
-    --label-2: "기본시급";
-    --label-3: "연장시급배수";
-    --label-4: "메모";
-    --label-5: "상태";
-    --label-6: "관리";
+    --label-2: "기본급";
+    --label-3: "기본시급";
+    --label-4: "연장시급배수";
+    --label-5: "메모";
+    --label-6: "상태";
+    --label-7: "관리";
   }
 
   .ot-workers-table td:nth-child(2)::before { content: var(--label-2); }
@@ -524,33 +534,189 @@
   .ot-workers-table td:nth-child(4)::before { content: var(--label-4); }
   .ot-workers-table td:nth-child(5)::before { content: var(--label-5); }
   .ot-workers-table td:nth-child(6)::before { content: var(--label-6); }
+  .ot-workers-table td:nth-child(7)::before { content: var(--label-7); }
 }
 
-/* ── Worker Management Defaults, Table & Batch Modals ── */
-.ot-defaults-card {
+@container (width >= 600px) {
+  .ot-entries-table thead th {
+    background: #f1f5f9;
+    color: #334155;
+    border-top: 2px solid #475569;
+    border-bottom: 2px solid #475569;
+  }
+
+  .ot-entries-table tbody tr.is-date-group-alt th,
+  .ot-entries-table tbody tr.is-date-group-alt td {
+    background: #f8fafc;
+  }
+
+  .ot-entries-table tbody tr.is-date-group-cont th {
+    color: #94a3b8;
+    font-weight: 500;
+  }
+
+  .ot-entries-table tbody tr.is-date-group-end th,
+  .ot-entries-table tbody tr.is-date-group-end td {
+    border-bottom: 2px solid #64748b;
+  }
+
+  .ot-entries-table tfoot th,
+  .ot-entries-table tfoot td {
+    border-top: 2px solid #475569;
+    border-bottom: 2px solid #475569;
+  }
+}
+
+/* ── Worker Management Type Filter, Badges, Salary Settings & Batch Modals ── */
+.ot-worker-type-filter {
+  margin-bottom: 12px;
+}
+
+.ot-worker-name-cell {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ot-worker-type-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ot-emp-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ot-emp-badge.is-regular {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+
+.ot-emp-badge.is-daily {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid rgba(5, 150, 105, 0.25);
+}
+
+.ot-nat-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid rgba(100, 116, 139, 0.22);
+}
+
+.sal-section-block {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.ot-defaults-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
 }
 
-.ot-default-rate-preview {
+.sal-section-title {
+  margin: 0;
   font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.sal-formula-box {
+  min-block-size: var(--target-size);
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid rgba(37, 99, 235, 0.28);
+  background: #eff6ff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.sal-formula-box strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.sal-formula-detail {
+  font-size: 11.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.ot-default-rate-preview strong {
+.sal-deduction-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sal-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.sal-summary-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sal-summary-item .kpi-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sal-summary-item strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.sal-summary-item strong.is-deduct {
+  color: #dc2626;
+}
+
+.sal-summary-item.is-highlight {
+  background: #eff6ff;
+  border-color: rgba(37, 99, 235, 0.3);
+}
+
+.sal-summary-item.is-highlight strong {
   color: var(--accent);
+}
+
+@media (min-width: 640px) {
+  .sal-deduction-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sal-summary-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .ot-status-badge {
@@ -634,7 +800,7 @@
 
 .batch-add-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr 1fr auto;
   gap: 6px;
   padding: 10px;
   border: 1px solid var(--border);
@@ -650,11 +816,22 @@
   background: #ffffff;
 }
 
+.batch-add-row .form-control:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.batch-add-row [data-batch-name] {
+  grid-column: 1 / 3;
+}
+
 .batch-add-row [data-batch-memo] {
   grid-column: 1 / -1;
 }
 
 .batch-add-row-remove {
+  grid-column: 3;
+  grid-row: 1;
   justify-self: end;
 }
 
@@ -681,16 +858,19 @@
 
 @media (min-width: 640px) {
   .batch-add-row {
-    grid-template-columns: 1fr 1.4fr auto;
+    grid-template-columns: 1.1fr 0.85fr 0.85fr 1.2fr auto;
     gap: 8px;
     padding: 8px;
   }
 
+  .batch-add-row [data-batch-name],
   .batch-add-row [data-batch-memo] {
     grid-column: auto;
   }
 
   .batch-add-row-remove {
+    grid-column: auto;
+    grid-row: auto;
     justify-self: auto;
   }
 }
@@ -810,6 +990,25 @@
     background: #e2e8f0;
     font-weight: 800;
     border-top: 2px solid #0f172a;
+  }
+
+  .ot-print-daily-table thead th {
+    border-top: 2px solid #0f172a;
+    border-bottom: 2px solid #0f172a;
+  }
+
+  .ot-print-daily-table tbody tr.is-date-group-alt td {
+    background: #f8fafc;
+  }
+
+  .ot-print-daily-table tbody tr.is-date-group-end td {
+    border-bottom: 2px solid #0f172a;
+  }
+
+  .ot-print-daily-table tfoot th,
+  .ot-print-daily-table tfoot td {
+    border-top: 2px solid #0f172a;
+    border-bottom: 2px solid #0f172a;
   }
 
   .ot-print-note {
