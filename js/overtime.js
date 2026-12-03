@@ -288,6 +288,20 @@
     return getProfileMultiplier(getWorkerProfileKey(workerOrEmpType || 'regular', natType));
   }
 
+  function getWorkerHoursDivisor(worker) {
+    const emp = getWorkerEmploymentType(worker);
+    const nat = getWorkerNationalityType(worker);
+    const profileKey = getWorkerProfileKey(emp, nat);
+    const fallbackDivisor = getProfileHoursDivisor(profileKey);
+    if (worker && worker.overtime_hours_divisor !== undefined && worker.overtime_hours_divisor !== null && worker.overtime_hours_divisor !== '') {
+      const parsed = Number(worker.overtime_hours_divisor);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return normalizeHoursDivisor(parsed, fallbackDivisor);
+      }
+    }
+    return fallbackDivisor;
+  }
+
   function getWorkerBaseSalary(worker) {
     if (worker && worker.base_salary !== undefined && worker.base_salary !== null && worker.base_salary !== '') {
       return Math.max(0, Math.round(Number(worker.base_salary) || 0));
@@ -300,7 +314,7 @@
     if (!Number.isFinite(currentWage) || currentWage === defaultWage) {
       return getDefaultBaseSalaryForProfile(profileKey);
     }
-    return Math.round(Math.max(0, currentWage) * getProfileHoursDivisor(profileKey));
+    return Math.round(Math.max(0, currentWage) * getWorkerHoursDivisor(worker));
   }
 
   function calcOvertimeRate(hourlyWage, multiplier = DEFAULT_MULTIPLIER) {
@@ -2123,15 +2137,18 @@
       if (applyExisting && supabaseClient) {
         const profileData = nextSettings[activeProfile];
         const newBaseSalary = Math.max(0, Math.round(Number(profileData.base_salary) || 0));
-        const newWage = calcProfileHourlyWage(activeProfile, newBaseSalary, profileData.overtime_hours_divisor);
+        const newDivisor = getProfileHoursDivisor(activeProfile, profileData);
+        const newWage = calcProfileHourlyWage(activeProfile, newBaseSalary, newDivisor);
         const newMult = getProfileMultiplier(activeProfile, profileData);
 
         const targetWorkers = state.workers.filter((w) => {
           const wProfile = getWorkerProfileKey(getWorkerEmploymentType(w), getWorkerNationalityType(w));
           if (wProfile !== activeProfile) return false;
           const curBase = w.base_salary !== undefined && w.base_salary !== null ? Number(w.base_salary) : null;
+          const curDivisor = getWorkerHoursDivisor(w);
           return (
             curBase !== newBaseSalary ||
+            curDivisor !== newDivisor ||
             Number(w.hourly_wage) !== newWage ||
             normalizeMultiplier(w.overtime_multiplier) !== newMult
           );
@@ -2139,17 +2156,31 @@
 
         if (targetWorkers.length > 0) {
           const targetIds = targetWorkers.map((w) => Number(w.id));
-          const { data: updatedRows, error: wErr } = await supabaseClient
+          const workerPatch = {
+            base_salary: newBaseSalary,
+            overtime_hours_divisor: newDivisor,
+            hourly_wage: newWage,
+            overtime_multiplier: newMult,
+            updated_at: new Date().toISOString()
+          };
+          let { data: updatedRows, error: wErr } = await supabaseClient
             .from('overtime_workers')
-            .update({
-              base_salary: newBaseSalary,
-              hourly_wage: newWage,
-              overtime_multiplier: newMult,
-              updated_at: new Date().toISOString()
-            })
+            .update(workerPatch)
             .in('id', targetIds)
             .eq('user_id', auth.user.id)
             .select();
+          if (wErr && isMissingHoursDivisorColumnError(wErr)) {
+            setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 연장 기준 시간이 DB에도 저장됩니다.');
+            const { overtime_hours_divisor: _omit, ...fallbackPatch } = workerPatch;
+            const retryRes = await supabaseClient
+              .from('overtime_workers')
+              .update(fallbackPatch)
+              .in('id', targetIds)
+              .eq('user_id', auth.user.id)
+              .select();
+            updatedRows = retryRes.data;
+            wErr = retryRes.error;
+          }
           if (wErr) throw wErr;
 
           const updatedById = new Map((updatedRows || []).map((r) => [Number(r.id), r]));
@@ -2183,6 +2214,12 @@
     }
   }
 
+  function isMissingHoursDivisorColumnError(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (code === '42703' || code === 'PGRST204') && msg.includes('overtime_hours_divisor');
+  }
+
   function handleWorkerDbError(err, fallbackPrefix) {
     console.error('[Overtime] Worker DB error:', err);
     const msg = String(err?.message || '');
@@ -2193,7 +2230,8 @@
       msg.toLowerCase().includes('employment_status') ||
       msg.toLowerCase().includes('employment_type') ||
       msg.toLowerCase().includes('nationality_type') ||
-      msg.toLowerCase().includes('base_salary')
+      msg.toLowerCase().includes('base_salary') ||
+      msg.toLowerCase().includes('overtime_hours_divisor')
     ) {
       setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하여 근로자 컬럼을 추가해 주세요.');
       alert(`${fallbackPrefix}: DB에 최신 근로자 컬럼이 없습니다.\nSupabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해 주세요.`);
@@ -2597,6 +2635,7 @@
     let nextOrder = state.workers.reduce((max, w) => Math.max(max, Number(w.sort_order) || 0), 0);
     const payload = candidates.map((c) => {
       nextOrder += 1;
+      const profileKey = getWorkerProfileKey(c.empType, c.natType);
       return {
         user_id: auth.user.id,
         name: c.name,
@@ -2604,6 +2643,7 @@
         employment_type: c.empType,
         nationality_type: c.natType,
         base_salary: getDefaultBaseSalaryForWorker(c.empType, c.natType),
+        overtime_hours_divisor: getProfileHoursDivisor(profileKey),
         hourly_wage: getDefaultWageForWorker(c.empType, c.natType),
         overtime_multiplier: getDefaultMultiplierForWorker(c.empType, c.natType),
         employment_status: 'active',
@@ -2618,10 +2658,20 @@
     submitBtn.textContent = '등록 중...';
 
     try {
-      const { data, error } = await supabaseClient
+      let { data, error } = await supabaseClient
         .from('overtime_workers')
         .insert(payload)
         .select();
+      if (error && isMissingHoursDivisorColumnError(error)) {
+        setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 연장 기준 시간이 DB에도 저장됩니다.');
+        const fallbackPayload = payload.map(({ overtime_hours_divisor: _omit, ...rest }) => rest);
+        const retryRes = await supabaseClient
+          .from('overtime_workers')
+          .insert(fallbackPayload)
+          .select();
+        data = retryRes.data;
+        error = retryRes.error;
+      }
       if (error) throw error;
 
       if (Array.isArray(data)) {
@@ -2640,14 +2690,39 @@
   }
 
   // ── 근로자 개별 수정 모달 ──
-  function syncWorkerModalTypeUI() {
+  function recalcWorkerWageFromBase() {
+    const empType = document.getElementById('workerEmploymentTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
+    const natType = document.getElementById('workerNationalityTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
+    const profileKey = getWorkerProfileKey(empType, natType);
+    const baseSalaryInput = document.getElementById('workerBaseSalaryInput');
+    const hoursDivisorInput = document.getElementById('workerHoursDivisorInput');
+    const wageInput = document.getElementById('workerWageInput');
+    const baseVal = Math.max(0, parseInt(baseSalaryInput?.value, 10) || 0);
+    const fallbackDivisor = empType === 'daily' ? 8 : 209;
+    const rawHours = hoursDivisorInput?.value;
+    const hoursDivisor = normalizeHoursDivisor(
+      rawHours !== undefined && rawHours !== '' ? rawHours : getProfileHoursDivisor(profileKey),
+      fallbackDivisor
+    );
+    if (wageInput) {
+      wageInput.value = String(calcProfileHourlyWage(profileKey, baseVal, hoursDivisor));
+    }
+    updateWorkerBulkWageUI();
+  }
+
+  function syncWorkerModalTypeUI(shouldResetHours = false) {
     const empSelect = document.getElementById('workerEmploymentTypeSelect');
     const natGroup = document.getElementById('workerNationalityGroup');
     const natSelect = document.getElementById('workerNationalityTypeSelect');
     const statusGroup = document.getElementById('workerStatusGroup');
     const statusSelect = document.getElementById('workerStatusSelect');
     const baseSalaryLabel = document.getElementById('workerBaseSalaryLabel');
+    const hoursDivisorLabel = document.getElementById('workerHoursDivisorLabel');
+    const hoursDivisorInput = document.getElementById('workerHoursDivisorInput');
     const isDaily = empSelect?.value === 'daily';
+    const natType = natSelect?.value === 'foreign' ? 'foreign' : 'domestic';
+    const profileKey = getWorkerProfileKey(isDaily ? 'daily' : 'regular', natType);
+    const defaultHours = isDaily ? 8 : 209;
 
     if (natGroup) natGroup.hidden = false;
     if (natSelect) natSelect.disabled = false;
@@ -2655,6 +2730,13 @@
     if (statusSelect) statusSelect.disabled = isDaily;
     if (baseSalaryLabel) {
       baseSalaryLabel.textContent = isDaily ? '기본급 (일당, 원)' : '기본급 (월, 원)';
+    }
+    if (hoursDivisorLabel) {
+      hoursDivisorLabel.textContent = `연장 기준 시간 (기본 ${defaultHours})`;
+    }
+    if (shouldResetHours === true && hoursDivisorInput) {
+      hoursDivisorInput.value = String(getProfileHoursDivisor(profileKey));
+      recalcWorkerWageFromBase();
     }
   }
 
@@ -2664,34 +2746,32 @@
 
     const empSelect = document.getElementById('workerEmploymentTypeSelect');
     const baseSalaryInput = document.getElementById('workerBaseSalaryInput');
+    const hoursDivisorInput = document.getElementById('workerHoursDivisorInput');
     const btnApplyRate = document.getElementById('btnApplySalaryRateToWorker');
 
     if (empSelect) {
-      empSelect.addEventListener('change', syncWorkerModalTypeUI);
+      empSelect.addEventListener('change', () => syncWorkerModalTypeUI(true));
     }
 
     if (baseSalaryInput) {
-      baseSalaryInput.addEventListener('input', () => {
-        const empType = document.getElementById('workerEmploymentTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
-        const natType = document.getElementById('workerNationalityTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
-        const profileKey = getWorkerProfileKey(empType, natType);
-        const baseVal = Math.max(0, parseInt(baseSalaryInput.value, 10) || 0);
-        const wageInput = document.getElementById('workerWageInput');
-        if (wageInput) {
-          wageInput.value = String(calcProfileHourlyWage(profileKey, baseVal));
-        }
-        updateWorkerBulkWageUI();
-      });
+      baseSalaryInput.addEventListener('input', recalcWorkerWageFromBase);
+    }
+
+    if (hoursDivisorInput) {
+      hoursDivisorInput.addEventListener('input', recalcWorkerWageFromBase);
     }
 
     if (btnApplyRate) {
       btnApplyRate.addEventListener('click', () => {
         const empType = document.getElementById('workerEmploymentTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
         const natType = document.getElementById('workerNationalityTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
+        const profileKey = getWorkerProfileKey(empType, natType);
         const baseInput = document.getElementById('workerBaseSalaryInput');
+        const applyHoursInput = document.getElementById('workerHoursDivisorInput');
         const wageInput = document.getElementById('workerWageInput');
         const multInput = document.getElementById('workerMultiplierInput');
         if (baseInput) baseInput.value = String(getDefaultBaseSalaryForWorker(empType, natType));
+        if (applyHoursInput) applyHoursInput.value = String(getProfileHoursDivisor(profileKey));
         if (wageInput) wageInput.value = String(getDefaultWageForWorker(empType, natType));
         if (multInput) multInput.value = formatMultiplier(getDefaultMultiplierForWorker(empType, natType));
         updateWorkerBulkWageUI();
@@ -2843,6 +2923,7 @@
     const empSelect = document.getElementById('workerEmploymentTypeSelect');
     const natSelect = document.getElementById('workerNationalityTypeSelect');
     const baseSalaryInput = document.getElementById('workerBaseSalaryInput');
+    const hoursDivisorInput = document.getElementById('workerHoursDivisorInput');
     const wageInput = document.getElementById('workerWageInput');
     const multInput = document.getElementById('workerMultiplierInput');
     const statusSelect = document.getElementById('workerStatusSelect');
@@ -2871,12 +2952,13 @@
     if (empSelect) empSelect.value = empType;
     if (natSelect) natSelect.value = natType;
     if (baseSalaryInput) baseSalaryInput.value = String(getWorkerBaseSalary(worker));
+    if (hoursDivisorInput) hoursDivisorInput.value = String(getWorkerHoursDivisor(worker));
     wageInput.value = String(worker.hourly_wage ?? fallbackWage);
     multInput.value = formatMultiplier(worker.overtime_multiplier ?? fallbackMult);
     statusSelect.value = getWorkerStatus(worker);
     memoInput.value = worker.memo || '';
 
-    syncWorkerModalTypeUI();
+    syncWorkerModalTypeUI(false);
     updateWorkerBulkWageUI();
     if (dialog && !dialog.open) dialog.showModal();
     nameInput.focus();
@@ -2932,7 +3014,12 @@
     const name = document.getElementById('workerNameInput').value.trim();
     const empType = document.getElementById('workerEmploymentTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
     const natType = document.getElementById('workerNationalityTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
+    const profileKey = getWorkerProfileKey(empType, natType);
     const baseSalary = Math.max(0, parseInt(document.getElementById('workerBaseSalaryInput')?.value, 10) || 0);
+    const hoursDivisor = normalizeHoursDivisor(
+      document.getElementById('workerHoursDivisorInput')?.value,
+      getProfileHoursDivisor(profileKey)
+    );
     const hourlyWage = Math.max(0, parseInt(document.getElementById('workerWageInput').value, 10) || 0);
     const mult = normalizeMultiplier(document.getElementById('workerMultiplierInput').value, DEFAULT_MULTIPLIER);
     const status = empType === 'daily' ? 'active' : (document.getElementById('workerStatusSelect').value || 'active');
@@ -2963,30 +3050,49 @@
     submitBtn.textContent = '저장 중...';
 
     try {
-      const { data, error } = await supabaseClient
+      const workerPatch = {
+        name,
+        employment_type: empType,
+        nationality_type: natType,
+        base_salary: baseSalary,
+        overtime_hours_divisor: hoursDivisor,
+        hourly_wage: hourlyWage,
+        overtime_multiplier: mult,
+        employment_status: status,
+        is_active: status === 'active',
+        memo,
+        updated_at: new Date().toISOString()
+      };
+      let usedDivisorFallback = false;
+      let { data, error } = await supabaseClient
         .from('overtime_workers')
-        .update({
-          name,
-          employment_type: empType,
-          nationality_type: natType,
-          base_salary: baseSalary,
-          hourly_wage: hourlyWage,
-          overtime_multiplier: mult,
-          employment_status: status,
-          is_active: status === 'active',
-          memo,
-          updated_at: new Date().toISOString()
-        })
+        .update(workerPatch)
         .eq('id', Number(editId))
         .eq('user_id', auth.user.id)
         .select();
+      if (error && isMissingHoursDivisorColumnError(error)) {
+        usedDivisorFallback = true;
+        setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 연장 기준 시간이 DB에도 저장됩니다.');
+        const { overtime_hours_divisor: _omit, ...fallbackPatch } = workerPatch;
+        const retryRes = await supabaseClient
+          .from('overtime_workers')
+          .update(fallbackPatch)
+          .eq('id', Number(editId))
+          .eq('user_id', auth.user.id)
+          .select();
+        data = retryRes.data;
+        error = retryRes.error;
+      }
       if (error) throw error;
       if (!Array.isArray(data) || !data[0]) {
         throw new Error('본인이 등록한 근로자만 수정할 수 있습니다.');
       }
 
+      const savedWorker = usedDivisorFallback
+        ? { ...data[0], overtime_hours_divisor: hoursDivisor }
+        : data[0];
       const idx = state.workers.findIndex((w) => Number(w.id) === Number(editId));
-      if (idx !== -1) state.workers[idx] = data[0];
+      if (idx !== -1) state.workers[idx] = savedWorker;
 
       if (syncTargets.length > 0) {
         try {
@@ -3430,6 +3536,7 @@
     getWorkerStatus,
     getWorkerEmploymentType,
     getWorkerNationalityType,
+    getWorkerHoursDivisor,
     getWorkerBaseSalary,
     getDefaultWageForWorker,
     calcOvertimeRate,

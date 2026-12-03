@@ -1792,12 +1792,18 @@
         </div>
       </div>
 
-      <div class="form-group">
-        <div class="label-with-action">
-          <label for="workerBaseSalaryInput" id="workerBaseSalaryLabel" class="field-label">기본급 (월, 원)</label>
-          <button type="button" id="btnApplySalaryRateToWorker" class="btn-link-sm">급여 설정 적용</button>
+      <div class="form-row-2">
+        <div class="form-group">
+          <div class="label-with-action">
+            <label for="workerBaseSalaryInput" id="workerBaseSalaryLabel" class="field-label">기본급 (월, 원)</label>
+            <button type="button" id="btnApplySalaryRateToWorker" class="btn-link-sm">급여 설정 적용</button>
+          </div>
+          <input type="number" id="workerBaseSalaryInput" class="form-control" min="0" step="100" inputmode="numeric" placeholder="예: 2156880">
         </div>
-        <input type="number" id="workerBaseSalaryInput" class="form-control" min="0" step="100" inputmode="numeric" placeholder="예: 2156880">
+        <div class="form-group">
+          <label for="workerHoursDivisorInput" id="workerHoursDivisorLabel" class="field-label">연장 기준 시간 (기본 209)</label>
+          <input type="number" id="workerHoursDivisorInput" class="form-control" min="0.1" max="744" step="0.1" inputmode="decimal" value="209" required>
+        </div>
       </div>
 
       <div class="form-row-2">
