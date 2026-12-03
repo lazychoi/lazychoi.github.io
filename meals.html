@@ -180,12 +180,9 @@
         </div>
 
         <div id="attMonthSummaryBar" class="att-month-summary-bar" aria-live="polite">
-          <div class="att-summary-pills">
-            <span class="att-type-pill is-overtime">연장 <strong id="attMonthOvertimeCount">0</strong>건</span>
-            <span class="att-type-pill is-daily">일용 <strong id="attMonthDailyCount">0</strong>건</span>
-            <span class="att-type-pill is-early">조퇴 <strong id="attMonthEarlyCount">0</strong>건</span>
-            <span class="att-type-pill is-annual">연차 <strong id="attMonthAnnualCount">0</strong>건</span>
-            <span class="att-type-pill is-absent">결근 <strong id="attMonthAbsentCount">0</strong>건</span>
+          <div class="att-summary-left">
+            <div id="attMonthSummaryPills" class="att-summary-pills"></div>
+            <button type="button" id="attBtnOpenTypeSettings" class="btn btn-secondary btn-xs" aria-label="근태 구분 설정">⚙️ 설정</button>
           </div>
           <span class="att-calendar-hint">날짜를 클릭하면 아래에 상세 내역이 표시됩니다</span>
         </div>
@@ -313,14 +310,15 @@
           <div id="attReportAllTableWrap" tabindex="0" role="region" aria-labelledby="attReportAllHeading" class="table-wrapper" hidden>
             <table class="meals-table att-all-table">
               <caption class="visually-hidden">전체 근로자 근태관리대장</caption>
-              <thead>
+              <thead id="attReportAllHead">
                 <tr>
                   <th scope="col">No.</th>
                   <th scope="col">근로자</th>
-                  <th scope="col" class="num-col">일용</th>
+                  <th scope="col" class="num-col">근무</th>
                   <th scope="col" class="num-col">조퇴</th>
                   <th scope="col" class="num-col">연차</th>
                   <th scope="col" class="num-col">결근</th>
+                  <th scope="col" class="num-col">연장X</th>
                   <th scope="col" class="num-col">합계</th>
                   <th scope="col">상세 내역</th>
                 </tr>
@@ -351,7 +349,7 @@
           </div>
 
           <div id="attWorkerEmptyPrompt" class="empty-inline">
-            근로자를 선택하면 해당 근로자의 일용·조퇴·연차·결근 현황과 날짜별 상세 내역이 표시됩니다.
+            근로자를 선택하면 해당 근로자의 근태 구분별 현황과 날짜별 상세 내역이 표시됩니다.
           </div>
 
           <div id="attWorkerReportContent" hidden>
@@ -650,7 +648,6 @@
               <caption class="visually-hidden">월별 근로자별 지급액, 공제액, 차인지급액 요약표</caption>
               <thead>
                 <tr>
-                  <th scope="col">사원코드</th>
                   <th scope="col">근로자</th>
                   <th scope="col" class="num-col">기본급</th>
                   <th scope="col" class="num-col">연장근로수당</th>
@@ -658,7 +655,6 @@
                   <th scope="col" class="num-col">지급액계</th>
                   <th scope="col" class="num-col">공제액계</th>
                   <th scope="col" class="num-col">차인지급액</th>
-                  <th scope="col">상태</th>
                   <th scope="col" class="action-col no-print">관리</th>
                 </tr>
               </thead>
@@ -1882,9 +1878,15 @@
     </div>
     <form id="workerForm" class="dialog-form">
       <input type="hidden" id="workerEditId">
-      <div class="form-group">
-        <label for="workerNameInput" class="field-label">성명 (필수)</label>
-        <input type="text" id="workerNameInput" class="form-control" placeholder="예: 홍길동" required maxlength="40">
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="workerNameInput" class="field-label">성명 (필수)</label>
+          <input type="text" id="workerNameInput" class="form-control" placeholder="예: 홍길동" required maxlength="40">
+        </div>
+        <div class="form-group">
+          <label for="workerHireDateInput" class="field-label">입사일 (선택)</label>
+          <input type="date" id="workerHireDateInput" class="form-control">
+        </div>
       </div>
 
       <div class="form-row-2">
@@ -2339,12 +2341,7 @@
 
       <div class="form-group">
         <span class="field-label">근태 구분 (필수)</span>
-        <div class="att-type-group" role="radiogroup" aria-label="근태 구분 선택">
-          <button type="button" class="att-type-btn is-daily" data-att-type="daily_work" aria-pressed="false">일용</button>
-          <button type="button" class="att-type-btn is-early active" data-att-type="early_leave" aria-pressed="true">조퇴</button>
-          <button type="button" class="att-type-btn is-annual" data-att-type="annual_leave" aria-pressed="false">연차</button>
-          <button type="button" class="att-type-btn is-absent" data-att-type="absent" aria-pressed="false">결근</button>
-        </div>
+        <div id="attTypeBtnGroup" class="att-type-group" role="radiogroup" aria-label="근태 구분 선택"></div>
       </div>
 
       <div id="attSingleWorkerGroup" class="form-group">
@@ -2357,14 +2354,10 @@
       <div id="attDailyBatchGroup" class="form-group" hidden>
         <div class="ot-daily-select-bar" style="padding-top: 0; border-top: none;">
           <div class="ot-daily-select-left">
-            <span class="field-label">근무 근로자 선택</span>
+            <span class="field-label">일용직 근무 근로자 선택</span>
             <span id="attDailySelectedHint" class="count-pill">0명 선택</span>
           </div>
           <div class="toolbar-actions">
-            <label class="checkbox-row" style="font-size: 12.5px;">
-              <input type="checkbox" id="attDailyIncludeRegular">
-              <span>정규직 포함</span>
-            </label>
             <button type="button" id="attBtnToggleAllDaily" class="btn btn-ghost btn-sm">전체 선택</button>
           </div>
         </div>
@@ -2418,6 +2411,28 @@
       <div class="dialog-actions">
         <button type="button" class="btn btn-secondary" data-close-dialog="attendanceDialog">취소</button>
         <button type="submit" id="attOtBtnSubmit" class="btn btn-primary" disabled>연장근로 저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 11-2. 근태 구분 설정 모달 -->
+  <dialog id="attTypesDialog" class="meals-dialog" closedby="any" aria-labelledby="attTypesDialogTitle">
+    <div class="dialog-header">
+      <h2 id="attTypesDialogTitle">⚙️ 근태 구분 설정</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="attTypesDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="attTypesForm" class="dialog-form">
+      <p class="field-hint">
+        <strong>근무</strong> 구분은 일용직 근로자 전용이며 급여명세서 출근일수 계산에 사용됩니다.
+      </p>
+      <div class="sal-dynamic-header">
+        <span class="field-label">근태 구분 목록 (드래그로 순서 변경 · 이름·색상 수정 / 추가·삭제)</span>
+        <button type="button" id="btnAttAddType" class="btn btn-secondary btn-xs">+ 근태 구분 추가</button>
+      </div>
+      <div id="attTypesList" class="att-types-edit-list"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="attTypesDialog">취소</button>
+        <button type="submit" id="btnSaveAttTypes" class="btn btn-primary">저장</button>
       </div>
     </form>
   </dialog>

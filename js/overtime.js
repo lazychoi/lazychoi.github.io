@@ -26,6 +26,14 @@
     domestic: { label: '내국인' },
     foreign: { label: '외국인' }
   };
+  const DEFAULT_ATTENDANCE_TYPES = [
+    { key: 'daily_work', label: '근무', color: 'emerald', dailyOnly: true, lockedKey: true },
+    { key: 'early_leave', label: '조퇴', color: 'amber', dailyOnly: false },
+    { key: 'annual_leave', label: '연차', color: 'blue', dailyOnly: false },
+    { key: 'absent', label: '결근', color: 'red', dailyOnly: false },
+    { key: 'no_overtime', label: '연장X', color: 'slate', dailyOnly: false }
+  ];
+  const ATTENDANCE_COLOR_KEYS = ['emerald', 'amber', 'blue', 'red', 'slate', 'teal', 'pink', 'indigo'];
   const DEFAULT_SALARY_SETTINGS = {
     regular_domestic: {
       base_salary: 2156880,
@@ -72,7 +80,8 @@
       issuer_name: '한성인더스 도광호',
       footer_note: '※ 귀하의노고에감사드립니다',
       default_pay_day: 10
-    }
+    },
+    attendance_types: DEFAULT_ATTENDANCE_TYPES.map((item) => ({ ...item }))
   };
 
   const ctx = () => window.WorkAppContext;
@@ -268,6 +277,40 @@
     };
   }
 
+  function normalizeAttendanceTypes(rawList) {
+    if (!Array.isArray(rawList) || rawList.length === 0) {
+      return DEFAULT_ATTENDANCE_TYPES.map((item) => ({ ...item }));
+    }
+    const seenKeys = new Set();
+    const result = [];
+    rawList.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      const key = String(item.key || '').trim() || `custom_${idx}`;
+      if (!key || seenKeys.has(key)) return;
+      seenKeys.add(key);
+      const isDailyWork = key === 'daily_work';
+      const defaultMeta = DEFAULT_ATTENDANCE_TYPES.find((d) => d.key === key);
+      const rawLabel = String(item.label ?? '').trim();
+      const label = rawLabel || defaultMeta?.label || `구분 ${idx + 1}`;
+      const rawColor = String(item.color || '');
+      const color = ATTENDANCE_COLOR_KEYS.includes(rawColor)
+        ? rawColor
+        : (defaultMeta?.color || 'teal');
+      result.push({
+        key,
+        label,
+        color,
+        dailyOnly: isDailyWork ? true : Boolean(item.dailyOnly),
+        lockedKey: isDailyWork || Boolean(item.lockedKey)
+      });
+    });
+
+    if (!seenKeys.has('daily_work')) {
+      result.unshift({ ...DEFAULT_ATTENDANCE_TYPES[0] });
+    }
+    return result;
+  }
+
   function normalizeSalarySettings(raw, { keepEmptyNames = false } = {}) {
     const next = cloneDefaultSalarySettings();
     if (!raw || typeof raw !== 'object') return next;
@@ -342,6 +385,7 @@
     });
 
     next.payslip_meta = normalizePayslipMeta(raw.payslip_meta);
+    next.attendance_types = normalizeAttendanceTypes(raw.attendance_types);
     return next;
   }
 
@@ -2289,6 +2333,7 @@
     syncSalaryDraftFromForm();
     const nextSettings = normalizeSalarySettings(state.salaryModalDraft, { keepEmptyNames: false });
     nextSettings.payslip_meta = normalizePayslipMeta(state.salarySettings?.payslip_meta);
+    nextSettings.attendance_types = normalizeAttendanceTypes(state.salarySettings?.attendance_types);
     const applyExisting = Boolean(document.getElementById('salApplyToExistingWorkers')?.checked);
     const activeProfile = state.salaryModalProfile;
 
@@ -2411,6 +2456,23 @@
     return (code === '42703' || code === 'PGRST204') && msg.includes('overtime_hours_divisor');
   }
 
+  function isMissingOptionalWorkerColumnError(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (code === '42703' || code === 'PGRST204') &&
+      (msg.includes('overtime_hours_divisor') || msg.includes('hire_date'));
+  }
+
+  function stripOptionalWorkerColumns(rowObj, err) {
+    const msg = String(err?.message || '').toLowerCase();
+    const copy = { ...rowObj };
+    const matchedDivisor = msg.includes('overtime_hours_divisor');
+    const matchedHireDate = msg.includes('hire_date');
+    if (matchedDivisor || !matchedHireDate) delete copy.overtime_hours_divisor;
+    if (matchedHireDate || !matchedDivisor) delete copy.hire_date;
+    return copy;
+  }
+
   function handleWorkerDbError(err, fallbackPrefix) {
     console.error('[Overtime] Worker DB error:', err);
     const msg = String(err?.message || '');
@@ -2422,7 +2484,8 @@
       msg.toLowerCase().includes('employment_type') ||
       msg.toLowerCase().includes('nationality_type') ||
       msg.toLowerCase().includes('base_salary') ||
-      msg.toLowerCase().includes('overtime_hours_divisor')
+      msg.toLowerCase().includes('overtime_hours_divisor') ||
+      msg.toLowerCase().includes('hire_date')
     ) {
       setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하여 근로자 컬럼을 추가해 주세요.');
       alert(`${fallbackPrefix}: DB에 최신 근로자 컬럼이 없습니다.\nSupabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해 주세요.`);
@@ -2652,6 +2715,7 @@
     const memo = rowData.memo || '';
     const empType = rowData.employment_type === 'daily' ? 'daily' : 'regular';
     const natType = rowData.nationality_type === 'foreign' ? 'foreign' : 'domestic';
+    const hireDate = rowData.hire_date || '';
 
     return `
       <div class="batch-add-row">
@@ -2664,6 +2728,7 @@
           <option value="domestic" ${natType === 'domestic' ? 'selected' : ''}>내국인</option>
           <option value="foreign" ${natType === 'foreign' ? 'selected' : ''}>외국인</option>
         </select>
+        <input type="date" class="form-control" data-batch-hire-date value="${escapeHtml(hireDate)}" title="입사일 (선택)" aria-label="입사일">
         <input type="text" class="form-control" data-batch-memo placeholder="메모 (선택)" value="${escapeHtml(memo)}" maxlength="120" aria-label="메모">
         <button type="button" class="btn btn-danger btn-sm batch-add-row-remove" data-batch-remove aria-label="행 삭제">✕</button>
       </div>
@@ -2682,6 +2747,8 @@
         const row = btn.closest('.batch-add-row');
         if (container.querySelectorAll('.batch-add-row').length <= 1) {
           row.querySelector('[data-batch-name]').value = '';
+          const hireEl = row.querySelector('[data-batch-hire-date]');
+          if (hireEl) hireEl.value = '';
           row.querySelector('[data-batch-memo]').value = '';
           return;
         }
@@ -2759,6 +2826,7 @@
               name: nameVal,
               employment_type: row.querySelector('[data-batch-emp-type]')?.value || 'regular',
               nationality_type: row.querySelector('[data-batch-nat-type]')?.value || 'domestic',
+              hire_date: row.querySelector('[data-batch-hire-date]')?.value || '',
               memo: row.querySelector('[data-batch-memo]')?.value.trim() || ''
             });
           }
@@ -2788,9 +2856,10 @@
       if (!name) return;
       const empType = row.querySelector('[data-batch-emp-type]')?.value === 'daily' ? 'daily' : 'regular';
       const natType = row.querySelector('[data-batch-nat-type]')?.value === 'foreign' ? 'foreign' : 'domestic';
+      const hireDate = row.querySelector('[data-batch-hire-date]')?.value || '';
       const memo = row.querySelector('[data-batch-memo]')?.value.trim() || '';
 
-      candidates.push({ name, empType, natType, memo });
+      candidates.push({ name, empType, natType, hireDate, memo });
     });
 
     if (candidates.length === 0) {
@@ -2824,7 +2893,7 @@
     }
 
     let nextOrder = state.workers.reduce((max, w) => Math.max(max, Number(w.sort_order) || 0), 0);
-    const payload = candidates.map((c) => {
+    let payload = candidates.map((c) => {
       nextOrder += 1;
       const profileKey = getWorkerProfileKey(c.empType, c.natType);
       return {
@@ -2833,6 +2902,7 @@
         department: '',
         employment_type: c.empType,
         nationality_type: c.natType,
+        hire_date: c.hireDate || null,
         base_salary: getDefaultBaseSalaryForWorker(c.empType, c.natType),
         overtime_hours_divisor: getProfileHoursDivisor(profileKey),
         hourly_wage: getDefaultWageForWorker(c.empType, c.natType),
@@ -2853,12 +2923,15 @@
         .from('overtime_workers')
         .insert(payload)
         .select();
-      if (error && isMissingHoursDivisorColumnError(error)) {
-        setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 연장 기준 시간이 DB에도 저장됩니다.');
-        const fallbackPayload = payload.map(({ overtime_hours_divisor: _omit, ...rest }) => rest);
+      let retryCount = 0;
+      while (error && isMissingOptionalWorkerColumnError(error) && retryCount < 2) {
+        retryCount += 1;
+        setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 입사일·연장 기준 시간이 DB에도 저장됩니다.');
+        const errSnapshot = error;
+        payload = payload.map((row) => stripOptionalWorkerColumns(row, errSnapshot));
         const retryRes = await supabaseClient
           .from('overtime_workers')
-          .insert(fallbackPayload)
+          .insert(payload)
           .select();
         data = retryRes.data;
         error = retryRes.error;
@@ -3112,6 +3185,7 @@
     const titleEl = document.getElementById('workerDialogTitle');
     const idInput = document.getElementById('workerEditId');
     const nameInput = document.getElementById('workerNameInput');
+    const hireDateInput = document.getElementById('workerHireDateInput');
     const empSelect = document.getElementById('workerEmploymentTypeSelect');
     const natSelect = document.getElementById('workerNationalityTypeSelect');
     const baseSalaryInput = document.getElementById('workerBaseSalaryInput');
@@ -3141,6 +3215,7 @@
     titleEl.textContent = '✏️ 근로자 정보 수정';
     idInput.value = String(worker.id);
     nameInput.value = worker.name || '';
+    if (hireDateInput) hireDateInput.value = worker.hire_date || '';
     if (empSelect) empSelect.value = empType;
     if (natSelect) natSelect.value = natType;
     if (baseSalaryInput) setCurrencyInputValue(baseSalaryInput, getWorkerBaseSalary(worker));
@@ -3204,6 +3279,7 @@
     if (!editId) return;
 
     const name = document.getElementById('workerNameInput').value.trim();
+    const hireDate = document.getElementById('workerHireDateInput')?.value || '';
     const empType = document.getElementById('workerEmploymentTypeSelect')?.value === 'daily' ? 'daily' : 'regular';
     const natType = document.getElementById('workerNationalityTypeSelect')?.value === 'foreign' ? 'foreign' : 'domestic';
     const profileKey = getWorkerProfileKey(empType, natType);
@@ -3242,10 +3318,11 @@
     submitBtn.textContent = '저장 중...';
 
     try {
-      const workerPatch = {
+      let workerPatch = {
         name,
         employment_type: empType,
         nationality_type: natType,
+        hire_date: hireDate || null,
         base_salary: baseSalary,
         overtime_hours_divisor: hoursDivisor,
         hourly_wage: hourlyWage,
@@ -3255,20 +3332,22 @@
         memo,
         updated_at: new Date().toISOString()
       };
-      let usedDivisorFallback = false;
+      let usedOptionalFallback = false;
       let { data, error } = await supabaseClient
         .from('overtime_workers')
         .update(workerPatch)
         .eq('id', Number(editId))
         .eq('user_id', auth.user.id)
         .select();
-      if (error && isMissingHoursDivisorColumnError(error)) {
-        usedDivisorFallback = true;
-        setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 연장 기준 시간이 DB에도 저장됩니다.');
-        const { overtime_hours_divisor: _omit, ...fallbackPatch } = workerPatch;
+      let retryCount = 0;
+      while (error && isMissingOptionalWorkerColumnError(error) && retryCount < 2) {
+        retryCount += 1;
+        usedOptionalFallback = true;
+        setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 입사일·연장 기준 시간이 DB에도 저장됩니다.');
+        workerPatch = stripOptionalWorkerColumns(workerPatch, error);
         const retryRes = await supabaseClient
           .from('overtime_workers')
-          .update(fallbackPatch)
+          .update(workerPatch)
           .eq('id', Number(editId))
           .eq('user_id', auth.user.id)
           .select();
@@ -3280,8 +3359,8 @@
         throw new Error('본인이 등록한 근로자만 수정할 수 있습니다.');
       }
 
-      const savedWorker = usedDivisorFallback
-        ? { ...data[0], overtime_hours_divisor: hoursDivisor }
+      const savedWorker = usedOptionalFallback
+        ? { ...data[0], overtime_hours_divisor: hoursDivisor, hire_date: hireDate || null }
         : data[0];
       const idx = state.workers.findIndex((w) => Number(w.id) === Number(editId));
       if (idx !== -1) state.workers[idx] = savedWorker;
@@ -3755,6 +3834,44 @@
     return nextSettings.payslip_meta;
   }
 
+  async function saveAttendanceTypes(nextTypes) {
+    const supabaseClient = getSupabase();
+    const auth = getAuth();
+    if (!auth.hasAccess || !auth.user?.id) {
+      throw new Error('로그인이 필요합니다.');
+    }
+
+    const nextSettings = normalizeSalarySettings(state.salarySettings);
+    nextSettings.attendance_types = normalizeAttendanceTypes(nextTypes);
+    state.salarySettings = nextSettings;
+    saveLocalSalarySettings(auth.user.id, nextSettings);
+
+    if (supabaseClient) {
+      const { error } = await supabaseClient
+        .from('worker_salary_settings')
+        .upsert(
+          {
+            user_id: auth.user.id,
+            settings: nextSettings,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'user_id' }
+        );
+      if (error) {
+        const msg = String(error.message || '').toLowerCase();
+        const code = String(error.code || '');
+        if (msg.includes('does not exist') || msg.includes('404') || code === '42P01' || code === 'PGRST205') {
+          setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 근태 구분 설정이 DB에도 동기화됩니다.');
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    window.AttendanceApp?.onAttendanceTypesChanged?.();
+    return nextSettings.attendance_types;
+  }
+
   function updateWorkerMetaLocal(workerId, patch = {}) {
     const targetId = Number(workerId);
     if (!targetId) return;
@@ -3773,6 +3890,8 @@
     getEntries: () => state.entries,
     getSalarySettings: () => state.salarySettings,
     savePayslipMeta,
+    getAttendanceTypes: () => state.salarySettings.attendance_types,
+    saveAttendanceTypes,
     updateWorkerMetaLocal,
     triggerOvertimePrint,
     getActiveWorkers,

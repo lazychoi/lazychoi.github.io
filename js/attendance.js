@@ -9,13 +9,23 @@
   'use strict';
 
   const CACHE_KEY_PREFIX = 'attendance_app_cache_v1_';
-  const ATTENDANCE_TYPES = {
-    daily_work: { label: '일용', short: '일용', cls: 'is-daily' },
-    early_leave: { label: '조퇴', short: '조퇴', cls: 'is-early' },
-    annual_leave: { label: '연차', short: '연차', cls: 'is-annual' },
-    absent: { label: '결근', short: '결근', cls: 'is-absent' }
-  };
-  const ATTENDANCE_TYPE_ORDER = ['daily_work', 'early_leave', 'annual_leave', 'absent'];
+  const DEFAULT_ATTENDANCE_TYPES = [
+    { key: 'daily_work', label: '근무', color: 'emerald', dailyOnly: true, lockedKey: true },
+    { key: 'early_leave', label: '조퇴', color: 'amber', dailyOnly: false },
+    { key: 'annual_leave', label: '연차', color: 'blue', dailyOnly: false },
+    { key: 'absent', label: '결근', color: 'red', dailyOnly: false },
+    { key: 'no_overtime', label: '연장X', color: 'slate', dailyOnly: false }
+  ];
+  const ATTENDANCE_COLOR_OPTIONS = [
+    { value: 'emerald', label: '초록' },
+    { value: 'amber', label: '주황' },
+    { value: 'blue', label: '파랑' },
+    { value: 'red', label: '빨강' },
+    { value: 'slate', label: '회색' },
+    { value: 'teal', label: '청록' },
+    { value: 'pink', label: '분홍' },
+    { value: 'indigo', label: '남색' }
+  ];
 
   const ctx = () => window.WorkAppContext;
   const otApp = () => window.OvertimeApp;
@@ -102,8 +112,70 @@
     ctx()?.setDbWarning?.(msg);
   }
 
-  function getTypeMeta(type) {
-    return ATTENDANCE_TYPES[type] || ATTENDANCE_TYPES.early_leave;
+  function getAttendanceTypes() {
+    const configured = otApp()?.getAttendanceTypes?.();
+    if (Array.isArray(configured) && configured.length > 0) {
+      return configured;
+    }
+    return DEFAULT_ATTENDANCE_TYPES;
+  }
+
+  function getTypeIndex(typeKey) {
+    const idx = getAttendanceTypes().findIndex((t) => t.key === typeKey);
+    return idx === -1 ? 999 : idx;
+  }
+
+  function getTypeMeta(typeKey) {
+    const list = getAttendanceTypes();
+    const found = list.find((t) => t.key === typeKey);
+    if (found) {
+      return {
+        key: found.key,
+        label: found.label,
+        short: found.label,
+        color: found.color || 'slate',
+        cls: `is-color-${found.color || 'slate'}`,
+        dailyOnly: found.key === 'daily_work' || Boolean(found.dailyOnly)
+      };
+    }
+    const fallbackDef = DEFAULT_ATTENDANCE_TYPES.find((t) => t.key === typeKey);
+    if (fallbackDef) {
+      return {
+        ...fallbackDef,
+        short: fallbackDef.label,
+        cls: `is-color-${fallbackDef.color}`
+      };
+    }
+    return {
+      key: String(typeKey || ''),
+      label: String(typeKey || '기타'),
+      short: String(typeKey || '기타'),
+      color: 'slate',
+      cls: 'is-color-slate',
+      dailyOnly: typeKey === 'daily_work'
+    };
+  }
+
+  function isDailyOnlyType(typeKey) {
+    return typeKey === 'daily_work' || Boolean(getTypeMeta(typeKey).dailyOnly);
+  }
+
+  function getDefaultNonDailyTypeKey() {
+    const list = getAttendanceTypes();
+    const firstNonDaily = list.find((t) => t.key !== 'daily_work' && !t.dailyOnly);
+    return firstNonDaily ? firstNonDaily.key : (list[0]?.key || 'early_leave');
+  }
+
+  function getReportAttendanceTypes(entriesList = []) {
+    const configured = getAttendanceTypes().map((t) => getTypeMeta(t.key));
+    const seen = new Set(configured.map((t) => t.key));
+    entriesList.forEach((e) => {
+      if (e.attendance_type && !seen.has(e.attendance_type)) {
+        seen.add(e.attendance_type);
+        configured.push(getTypeMeta(e.attendance_type));
+      }
+    });
+    return configured;
   }
 
   function getWorkerStatus(worker) {
@@ -205,8 +277,8 @@
     modalType: 'early_leave',
     editingEntryId: null,
     selectedDailyAttWorkerIds: new Set(),
-    showRegularInDailyAtt: false,
-    selectedModalOtWorkerIds: new Set()
+    selectedModalOtWorkerIds: new Set(),
+    typeSettingsDraft: []
   };
 
   // ── 로컬 캐시 ──
@@ -379,8 +451,8 @@
         const orderA = a.worker_id ? (workerOrder.get(Number(a.worker_id)) ?? 9999) : 9999;
         const orderB = b.worker_id ? (workerOrder.get(Number(b.worker_id)) ?? 9999) : 9999;
         if (orderA !== orderB) return orderA - orderB;
-        const typeA = ATTENDANCE_TYPE_ORDER.indexOf(a.attendance_type);
-        const typeB = ATTENDANCE_TYPE_ORDER.indexOf(b.attendance_type);
+        const typeA = getTypeIndex(a.attendance_type);
+        const typeB = getTypeIndex(b.attendance_type);
         if (typeA !== typeB) return typeA - typeB;
         return Number(a.id) - Number(b.id);
       });
@@ -404,11 +476,7 @@
     const monthInput = document.getElementById('attMonthInput');
     const monthDisplay = document.getElementById('attMonthDisplay');
     const grid = document.getElementById('attCalendarGrid');
-    const overtimeCountEl = document.getElementById('attMonthOvertimeCount');
-    const dailyCountEl = document.getElementById('attMonthDailyCount');
-    const earlyCountEl = document.getElementById('attMonthEarlyCount');
-    const annualCountEl = document.getElementById('attMonthAnnualCount');
-    const absentCountEl = document.getElementById('attMonthAbsentCount');
+    const summaryPillsEl = document.getElementById('attMonthSummaryPills');
 
     if (monthInput) monthInput.value = state.currentMonth;
     if (monthDisplay) monthDisplay.textContent = formatKoreanMonth(state.currentMonth);
@@ -421,19 +489,17 @@
 
     const entriesByDate = getEntriesByDateForMonth(state.currentMonth);
     const overtimeByDate = getOvertimeByDateForMonth(state.currentMonth);
+    const attTypes = getAttendanceTypes();
 
     let overtimeTotal = 0;
-    let dailyTotal = 0;
-    let earlyTotal = 0;
-    let annualTotal = 0;
-    let absentTotal = 0;
+    const totalsByType = {};
+    attTypes.forEach((t) => { totalsByType[t.key] = 0; });
 
     entriesByDate.forEach((list) => {
       list.forEach((e) => {
-        if (e.attendance_type === 'daily_work') dailyTotal += 1;
-        else if (e.attendance_type === 'early_leave') earlyTotal += 1;
-        else if (e.attendance_type === 'annual_leave') annualTotal += 1;
-        else if (e.attendance_type === 'absent') absentTotal += 1;
+        const key = e.attendance_type;
+        if (!key) return;
+        totalsByType[key] = (totalsByType[key] || 0) + 1;
       });
     });
 
@@ -441,11 +507,17 @@
       overtimeTotal += list.length;
     });
 
-    if (overtimeCountEl) overtimeCountEl.textContent = String(overtimeTotal);
-    if (dailyCountEl) dailyCountEl.textContent = String(dailyTotal);
-    if (earlyCountEl) earlyCountEl.textContent = String(earlyTotal);
-    if (annualCountEl) annualCountEl.textContent = String(annualTotal);
-    if (absentCountEl) absentCountEl.textContent = String(absentTotal);
+    if (summaryPillsEl) {
+      const pills = [
+        `<span class="att-type-pill is-overtime">연장 <strong>${overtimeTotal}</strong>건</span>`
+      ];
+      attTypes.forEach((t) => {
+        const meta = getTypeMeta(t.key);
+        const cnt = totalsByType[t.key] || 0;
+        pills.push(`<span class="att-type-pill ${meta.cls}">${escapeHtml(meta.label)} <strong>${cnt}</strong>건</span>`);
+      });
+      summaryPillsEl.innerHTML = pills.join('');
+    }
 
     const cells = [];
 
@@ -459,20 +531,14 @@
       const dayAtt = entriesByDate.get(dateStr) || [];
       const dayOt = overtimeByDate.get(dateStr) || [];
 
-      const counts = {
-        overtime: dayOt.length,
-        daily_work: 0,
-        early_leave: 0,
-        annual_leave: 0,
-        absent: 0
-      };
+      const countsByType = {};
       dayAtt.forEach((e) => {
-        if (Object.prototype.hasOwnProperty.call(counts, e.attendance_type)) {
-          counts[e.attendance_type] += 1;
-        }
+        if (!e.attendance_type) return;
+        countsByType[e.attendance_type] = (countsByType[e.attendance_type] || 0) + 1;
       });
 
-      const totalCount = counts.overtime + dayAtt.length;
+      const otCount = dayOt.length;
+      const totalCount = otCount + dayAtt.length;
       const isSelected = state.selectedDate === dateStr;
 
       const cls = ['att-cal-day'];
@@ -483,33 +549,37 @@
       if (isSelected) cls.push('is-selected');
 
       const summaryBadges = [];
-      if (counts.overtime > 0) {
+      if (otCount > 0) {
         const otTenths = dayOt.reduce((sum, item) => sum + toTenths(item.overtime_hours), 0);
         summaryBadges.push(`
-          <span class="att-cal-summary-pill is-overtime" title="연장근로 ${counts.overtime}건 (${formatHours(otTenths)})">
+          <span class="att-cal-summary-pill is-overtime" title="연장근로 ${otCount}건 (${formatHours(otTenths)})">
             <span class="att-cal-sum-label">연장</span>
-            <strong class="att-cal-sum-count">${counts.overtime}</strong>
+            <strong class="att-cal-sum-count">${otCount}</strong>
           </span>
         `);
       }
-      ATTENDANCE_TYPE_ORDER.forEach((typeKey) => {
-        if (counts[typeKey] > 0) {
-          const meta = getTypeMeta(typeKey);
-          summaryBadges.push(`
-            <span class="att-cal-summary-pill ${meta.cls}" title="${meta.label} ${counts[typeKey]}건">
-              <span class="att-cal-sum-label">${escapeHtml(meta.short)}</span>
-              <strong class="att-cal-sum-count">${counts[typeKey]}</strong>
-            </span>
-          `);
-        }
+
+      const dayTypeKeys = attTypes.map((t) => t.key);
+      Object.keys(countsByType).forEach((k) => {
+        if (!dayTypeKeys.includes(k)) dayTypeKeys.push(k);
       });
 
       const ariaSummaryParts = [];
-      if (counts.overtime > 0) ariaSummaryParts.push(`연장 ${counts.overtime}건`);
-      if (counts.daily_work > 0) ariaSummaryParts.push(`일용 ${counts.daily_work}건`);
-      if (counts.early_leave > 0) ariaSummaryParts.push(`조퇴 ${counts.early_leave}건`);
-      if (counts.annual_leave > 0) ariaSummaryParts.push(`연차 ${counts.annual_leave}건`);
-      if (counts.absent > 0) ariaSummaryParts.push(`결근 ${counts.absent}건`);
+      if (otCount > 0) ariaSummaryParts.push(`연장 ${otCount}건`);
+
+      dayTypeKeys.forEach((typeKey) => {
+        const cnt = countsByType[typeKey] || 0;
+        if (cnt > 0) {
+          const meta = getTypeMeta(typeKey);
+          summaryBadges.push(`
+            <span class="att-cal-summary-pill ${meta.cls}" title="${escapeHtml(meta.label)} ${cnt}건">
+              <span class="att-cal-sum-label">${escapeHtml(meta.short)}</span>
+              <strong class="att-cal-sum-count">${cnt}</strong>
+            </span>
+          `);
+          ariaSummaryParts.push(`${meta.label} ${cnt}건`);
+        }
+      });
 
       const ariaLabel = ariaSummaryParts.length > 0
         ? `${formatKoreanFullDate(dateStr)} ${ariaSummaryParts.join(', ')}`
@@ -605,8 +675,8 @@
     return state.entries
       .filter((e) => e.attendance_date === dateStr)
       .sort((a, b) => {
-        const typeA = ATTENDANCE_TYPE_ORDER.indexOf(a.attendance_type);
-        const typeB = ATTENDANCE_TYPE_ORDER.indexOf(b.attendance_type);
+        const typeA = getTypeIndex(a.attendance_type);
+        const typeB = getTypeIndex(b.attendance_type);
         if (typeA !== typeB) return typeA - typeB;
         const ordA = a.worker_id ? (workerOrder.get(Number(a.worker_id)) ?? 9999) : 9999;
         const ordB = b.worker_id ? (workerOrder.get(Number(b.worker_id)) ?? 9999) : 9999;
@@ -643,20 +713,20 @@
 
     if (summaryEl) {
       const summaryParts = [];
-      const typeCounts = { daily_work: 0, early_leave: 0, annual_leave: 0, absent: 0 };
+      const typeCounts = {};
       dayAtt.forEach((e) => {
-        if (Object.prototype.hasOwnProperty.call(typeCounts, e.attendance_type)) {
-          typeCounts[e.attendance_type] += 1;
-        }
+        if (!e.attendance_type) return;
+        typeCounts[e.attendance_type] = (typeCounts[e.attendance_type] || 0) + 1;
       });
       if (dayOt.length > 0) {
         const otTenths = dayOt.reduce((s, e) => s + toTenths(e.overtime_hours), 0);
         const otPay = dayOt.reduce((s, e) => s + getOtAllowance(e), 0);
         summaryParts.push(`연장 ${dayOt.length}명 (${formatHours(otTenths)} · ${formatWon(otPay)})`);
       }
-      ATTENDANCE_TYPE_ORDER.forEach((typeKey) => {
-        if (typeCounts[typeKey] > 0) {
-          summaryParts.push(`${getTypeMeta(typeKey).label} ${typeCounts[typeKey]}명`);
+      getReportAttendanceTypes(dayAtt).forEach((meta) => {
+        const cnt = typeCounts[meta.key] || 0;
+        if (cnt > 0) {
+          summaryParts.push(`${meta.label} ${cnt}명`);
         }
       });
       summaryEl.textContent = summaryParts.length > 0
@@ -806,14 +876,60 @@
     }
   }
 
-  function syncModalTypeButtons() {
-    document.querySelectorAll('#attendanceForm [data-att-type]').forEach((btn) => {
-      const active = btn.dataset.attType === state.modalType;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
+  function getSelectedSingleModalWorker() {
+    const key = document.getElementById('attWorkerSelect')?.value || '';
+    if (key.startsWith('id:')) {
+      const id = Number(key.slice(3));
+      return state.workers.find((w) => Number(w.id) === id) || null;
+    }
+    if (state.editingEntryId) {
+      const entry = state.entries.find((e) => Number(e.id) === Number(state.editingEntryId));
+      if (entry?.worker_id) {
+        return state.workers.find((w) => Number(w.id) === Number(entry.worker_id)) || null;
+      }
+    }
+    return null;
+  }
 
-    const isDailyBatch = !state.editingEntryId && state.modalType === 'daily_work';
+  function renderModalTypeButtons(disableDailyOnly = false) {
+    const group = document.getElementById('attTypeBtnGroup');
+    if (!group) return;
+
+    const list = getAttendanceTypes().map((t) => getTypeMeta(t.key));
+    if (state.modalType && !list.some((t) => t.key === state.modalType)) {
+      list.push(getTypeMeta(state.modalType));
+    }
+
+    group.innerHTML = list
+      .map((meta) => {
+        const isActive = meta.key === state.modalType;
+        const isDisabled = disableDailyOnly && meta.dailyOnly;
+        const titleAttr = isDisabled ? ' title="일용직 근로자만 등록할 수 있습니다"' : '';
+        return `
+          <button
+            type="button"
+            class="att-type-btn ${meta.cls}${isActive ? ' active' : ''}"
+            data-att-type="${escapeHtml(meta.key)}"
+            aria-pressed="${String(isActive)}"
+            ${isDisabled ? 'disabled' : ''}${titleAttr}
+          >${escapeHtml(meta.label)}</button>
+        `;
+      })
+      .join('');
+  }
+
+  function syncModalTypeButtons() {
+    const selectedWorker = getSelectedSingleModalWorker();
+    const hasSelectedWorker = Boolean(state.editingEntryId) || Boolean(document.getElementById('attWorkerSelect')?.value);
+    const disableDailyOnly = hasSelectedWorker && (!selectedWorker || getWorkerEmploymentType(selectedWorker) !== 'daily');
+
+    if (disableDailyOnly && isDailyOnlyType(state.modalType)) {
+      state.modalType = getDefaultNonDailyTypeKey();
+    }
+
+    renderModalTypeButtons(disableDailyOnly);
+
+    const isDailyBatch = !state.editingEntryId && isDailyOnlyType(state.modalType);
     const singleGroup = document.getElementById('attSingleWorkerGroup');
     const batchGroup = document.getElementById('attDailyBatchGroup');
 
@@ -828,9 +944,8 @@
   function getDailyAttCandidates(dateStr) {
     const dayEntryByKey = new Map(getDayEntries(dateStr).map((e) => [getEntryWorkerKey(e), e]));
     return getActiveWorkers().filter((w) => {
-      if (dayEntryByKey.has(getWorkerKey(w))) return false;
-      if (state.showRegularInDailyAtt) return true;
-      return getWorkerEmploymentType(w) === 'daily';
+      if (getWorkerEmploymentType(w) !== 'daily') return false;
+      return !dayEntryByKey.has(getWorkerKey(w));
     });
   }
 
@@ -859,9 +974,9 @@
 
     if (candidates.length === 0) {
       const hasAnyDaily = getActiveWorkers().some((w) => getWorkerEmploymentType(w) === 'daily');
-      const emptyMsg = !hasAnyDaily && !state.showRegularInDailyAtt
-        ? '등록된 재직 일용직 근로자가 없습니다. 상단의 <strong>정규직 포함</strong>을 체크하거나 근로자 관리에서 일용직 근로자를 추가해 주세요.'
-        : '선택 가능한 미등록 근로자가 없습니다.';
+      const emptyMsg = !hasAnyDaily
+        ? '등록된 재직 일용직 근로자가 없습니다. 근로자 관리에서 일용직 근로자를 추가해 주세요.'
+        : '선택 가능한 미등록 일용직 근로자가 없습니다.';
       listEl.innerHTML = `<div class="empty-inline" style="grid-column: 1 / -1;">${emptyMsg}</div>`;
       syncDailyAttSelectionUI([]);
       return;
@@ -871,17 +986,13 @@
       .map((w) => {
         const id = Number(w.id);
         const isChecked = state.selectedDailyAttWorkerIds.has(id);
-        const empType = getWorkerEmploymentType(w);
-        const badgeHtml = empType === 'daily'
-          ? '<span class="ot-worker-dept">일용직</span>'
-          : '<span class="ot-worker-dept">정규직</span>';
         return `
           <div class="ot-worker-check-card ${isChecked ? 'is-checked' : ''}">
             <label class="ot-worker-check-label">
               <input type="checkbox" class="entry-select-checkbox" data-att-daily-worker="${id}" ${isChecked ? 'checked' : ''}>
               <span class="ot-worker-check-meta">
                 <span class="ot-worker-check-name">${escapeHtml(w.name)}</span>
-                ${badgeHtml}
+                <span class="ot-worker-dept">일용직</span>
               </span>
             </label>
           </div>
@@ -1118,7 +1229,7 @@
       applyEntryToModalForm(targetEntry);
     } else {
       populateModalWorkerSelect(dateStr, '');
-      applyEntryToModalForm(null, 'early_leave');
+      applyEntryToModalForm(null, getDefaultNonDailyTypeKey());
     }
 
     const otMemoInput = document.getElementById('attOtMemoInput');
@@ -1134,8 +1245,8 @@
     const code = String(err?.code || '');
     const msg = String(err?.message || '');
     if (code === '23514' || msg.toLowerCase().includes('attendance_type')) {
-      setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 일용 근태 저장이 활성화됩니다.');
-      return 'DB 제약조건이 아직 "일용" 구분을 허용하지 않습니다.\nSupabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해 주세요.';
+      setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 근무·연장X·사용자 정의 근태 구분 저장이 활성화됩니다.');
+      return 'DB 제약조건이 확장된 근태 구분을 아직 허용하지 않습니다.\nSupabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행해 주세요.';
     }
     return msg;
   }
@@ -1153,16 +1264,17 @@
 
     const dateStr = document.getElementById('attFormDate')?.value || state.modalDate;
     const memo = (document.getElementById('attMemoInput')?.value || '').trim();
-    const isDailyBatch = !state.editingEntryId && state.modalType === 'daily_work';
+    const isDailyBatch = !state.editingEntryId && isDailyOnlyType(state.modalType);
+    const activeTypeLabel = getTypeMeta(state.modalType).label;
 
     const submitBtn = document.getElementById('attBtnSubmit');
 
-    // 1) 일용 다중 체크 일괄 등록
+    // 1) 일용직 전용 구분(근무) 다중 체크 일괄 등록
     if (isDailyBatch) {
       const candidates = getDailyAttCandidates(dateStr);
       const selectedWorkers = candidates.filter((w) => state.selectedDailyAttWorkerIds.has(Number(w.id)));
       if (selectedWorkers.length === 0) {
-        alert('근무한 근로자를 1명 이상 선택해 주세요.');
+        alert('근무한 일용직 근로자를 1명 이상 선택해 주세요.');
         return;
       }
 
@@ -1178,7 +1290,7 @@
           attendance_date: dateStr,
           worker_id: Number(w.id),
           worker_name: w.name,
-          attendance_type: 'daily_work',
+          attendance_type: state.modalType,
           memo,
           updated_at: nowIso
         }));
@@ -1197,13 +1309,13 @@
         state.selectedDailyAttWorkerIds.clear();
         saveLocalCache(auth.user.id);
         renderAll();
-        showToast(`${selectedWorkers.length}명 일용 근태를 저장했습니다.`);
+        showToast(`${selectedWorkers.length}명 ${activeTypeLabel} 근태를 저장했습니다.`);
 
         const dialog = document.getElementById('attendanceDialog');
         if (dialog && dialog.open) dialog.close();
       } catch (err) {
         console.error('[Attendance] Batch daily_work save failed:', err);
-        alert('일용 근태 저장 실패: ' + getAttendanceSaveErrorMsg(err));
+        alert(`${activeTypeLabel} 근태 저장 실패: ` + getAttendanceSaveErrorMsg(err));
       } finally {
         if (submitBtn) {
           submitBtn.disabled = false;
@@ -1213,7 +1325,7 @@
       return;
     }
 
-    // 2) 단건 등록/수정 (조퇴·연차·결근 또는 기존 기록 수정)
+    // 2) 단건 등록/수정 (조퇴·연차·결근·연장X·사용자 정의 또는 기존 기록 수정)
     const workerKey = document.getElementById('attWorkerSelect')?.value || '';
     if (!workerKey) {
       alert('근로자를 선택해 주세요.');
@@ -1222,16 +1334,22 @@
 
     let workerId = null;
     let workerName = '';
+    let selectedWorkerObj = null;
     if (workerKey.startsWith('id:')) {
       workerId = Number(workerKey.slice(3));
-      const found = state.workers.find((w) => Number(w.id) === workerId);
-      workerName = found ? found.name : '';
+      selectedWorkerObj = state.workers.find((w) => Number(w.id) === workerId) || null;
+      workerName = selectedWorkerObj ? selectedWorkerObj.name : '';
     } else if (workerKey.startsWith('name:')) {
       workerName = workerKey.slice(5);
     }
 
     if (!workerName) {
       alert('선택한 근로자 정보를 찾을 수 없습니다.');
+      return;
+    }
+
+    if (isDailyOnlyType(state.modalType) && (!selectedWorkerObj || getWorkerEmploymentType(selectedWorkerObj) !== 'daily')) {
+      alert(`'${activeTypeLabel}' 구분은 일용직 근로자에게만 등록할 수 있습니다.`);
       return;
     }
 
@@ -1397,10 +1515,10 @@
   function setupAttendanceModal() {
     const form = document.getElementById('attendanceForm');
     const otForm = document.getElementById('attOvertimeForm');
+    const typeGroup = document.getElementById('attTypeBtnGroup');
     const workerSelect = document.getElementById('attWorkerSelect');
     const btnDelete = document.getElementById('attBtnDeleteEntry');
     const btnGoAddWorker = document.getElementById('attBtnGoAddWorker');
-    const includeRegularCb = document.getElementById('attDailyIncludeRegular');
     const btnToggleAllDaily = document.getElementById('attBtnToggleAllDaily');
     const otHoursInput = document.getElementById('attOtHoursInput');
     const otBtnMinus = document.getElementById('attOtBtnHoursMinus');
@@ -1415,17 +1533,12 @@
       });
     });
 
-    document.querySelectorAll('#attendanceForm [data-att-type]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+    if (typeGroup) {
+      typeGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-att-type]');
+        if (!btn || btn.disabled) return;
         state.modalType = btn.dataset.attType;
         syncModalTypeButtons();
-      });
-    });
-
-    if (includeRegularCb) {
-      includeRegularCb.addEventListener('change', () => {
-        state.showRegularInDailyAtt = includeRegularCb.checked;
-        renderModalDailyAttendanceWorkers(state.modalDate);
       });
     }
 
@@ -1512,6 +1625,278 @@
     if (otForm) otForm.addEventListener('submit', handleModalOvertimeSubmit);
   }
 
+  // ── 근태 구분 설정 모달 ──
+  function syncAttTypesDraftFromDom() {
+    const listEl = document.getElementById('attTypesList');
+    if (!listEl) return;
+    const rows = Array.from(listEl.querySelectorAll('.att-type-edit-row'));
+    state.typeSettingsDraft = rows.map((row, idx) => {
+      const key = row.dataset.attTypeKey || `custom_${Date.now()}_${idx}`;
+      const isDailyWork = key === 'daily_work' || row.dataset.attDailyOnly === 'true';
+      const label = String(row.querySelector('[data-att-type-label]')?.value ?? '');
+      const color = row.querySelector('[data-att-type-color]')?.value || 'teal';
+      return {
+        key,
+        label,
+        color,
+        dailyOnly: isDailyWork,
+        lockedKey: key === 'daily_work'
+      };
+    });
+  }
+
+  function renderAttTypesEditor() {
+    const listEl = document.getElementById('attTypesList');
+    if (!listEl) return;
+
+    listEl.innerHTML = state.typeSettingsDraft
+      .map((item, idx) => {
+        const isLocked = item.key === 'daily_work' || item.lockedKey;
+        const colorOptions = ATTENDANCE_COLOR_OPTIONS
+          .map((opt) => `<option value="${opt.value}" ${opt.value === item.color ? 'selected' : ''}>${opt.label}</option>`)
+          .join('');
+        const rightAction = isLocked
+          ? '<span class="att-type-lock-badge">일용직 전용</span>'
+          : `<button type="button" class="btn btn-danger btn-xs" data-att-type-remove="${idx}">삭제</button>`;
+
+        return `
+          <div class="att-type-edit-row" draggable="false" data-att-type-key="${escapeHtml(item.key)}" data-att-daily-only="${item.dailyOnly ? 'true' : 'false'}">
+            <button type="button" class="att-type-drag-handle" data-att-drag-handle aria-label="드래그하여 순서 변경" title="드래그하여 순서 변경"><svg class="att-type-drag-icon" width="18" height="14" viewBox="0 0 18 14" fill="none" aria-hidden="true"><path d="M1.5 2H16.5M1.5 7H16.5M1.5 12H16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+            <input
+              type="text"
+              class="form-control"
+              data-att-type-label
+              value="${escapeHtml(item.label)}"
+              placeholder="근태 구분명 (예: 연장X, 조퇴)"
+              maxlength="16"
+              aria-label="근태 구분명"
+              required
+            >
+            <select class="form-control" data-att-type-color aria-label="색상">
+              ${colorOptions}
+            </select>
+            ${rightAction}
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function openAttTypesModal() {
+    if (!getAuth().hasAccess) return;
+    state.typeSettingsDraft = getAttendanceTypes().map((t) => ({ ...t }));
+    renderAttTypesEditor();
+    const dialog = document.getElementById('attTypesDialog');
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  async function handleAttTypesSubmit(e) {
+    e.preventDefault();
+    if (!getAuth().hasAccess) return;
+    syncAttTypesDraftFromDom();
+
+    const cleaned = [];
+    const seenLabels = new Set();
+    for (let i = 0; i < state.typeSettingsDraft.length; i += 1) {
+      const item = state.typeSettingsDraft[i];
+      const label = String(item.label || '').trim();
+      if (!label) {
+        alert('근태 구분 이름을 모두 입력해 주세요.');
+        return;
+      }
+      if (seenLabels.has(label)) {
+        alert(`중복된 근태 구분 이름입니다: '${label}'`);
+        return;
+      }
+      seenLabels.add(label);
+      cleaned.push({
+        key: item.key,
+        label,
+        color: item.color,
+        dailyOnly: item.key === 'daily_work' ? true : Boolean(item.dailyOnly),
+        lockedKey: item.key === 'daily_work'
+      });
+    }
+
+    if (cleaned.length === 0) {
+      alert('근태 구분은 최소 1개 이상 유지해야 합니다.');
+      return;
+    }
+
+    const saveFn = otApp()?.saveAttendanceTypes;
+    if (!saveFn) {
+      alert('저장 기능이 아직 준비되지 않았습니다.');
+      return;
+    }
+
+    const btnSave = document.getElementById('btnSaveAttTypes');
+    if (btnSave) {
+      btnSave.disabled = true;
+      btnSave.textContent = '저장 중...';
+    }
+
+    try {
+      await saveFn(cleaned);
+      if (!cleaned.some((t) => t.key === state.modalType)) {
+        state.modalType = getDefaultNonDailyTypeKey();
+      }
+      document.getElementById('attTypesDialog')?.close();
+      renderAll();
+      showToast('근태 구분 설정을 저장했습니다.');
+    } catch (err) {
+      console.error('[Attendance] Save attendance types failed:', err);
+      alert('근태 구분 저장 실패: ' + err.message);
+    } finally {
+      if (btnSave) {
+        btnSave.disabled = false;
+        btnSave.textContent = '저장';
+      }
+    }
+  }
+
+  function setupAttTypesModal() {
+    const btnOpen = document.getElementById('attBtnOpenTypeSettings');
+    const btnAdd = document.getElementById('btnAttAddType');
+    const listEl = document.getElementById('attTypesList');
+    const form = document.getElementById('attTypesForm');
+
+    if (btnOpen) btnOpen.addEventListener('click', openAttTypesModal);
+    if (btnAdd) {
+      btnAdd.addEventListener('click', () => {
+        syncAttTypesDraftFromDom();
+        state.typeSettingsDraft.push({
+          key: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          label: '',
+          color: 'teal',
+          dailyOnly: false,
+          lockedKey: false
+        });
+        renderAttTypesEditor();
+        const inputs = document.querySelectorAll('#attTypesList [data-att-type-label]');
+        inputs[inputs.length - 1]?.focus();
+      });
+    }
+
+    if (listEl) {
+      let draggedRow = null;
+      let touchDraggedRow = null;
+
+      const moveRowByPointerY = (activeRow, clientY) => {
+        if (!activeRow) return;
+        const siblings = Array.from(listEl.querySelectorAll('.att-type-edit-row')).filter((r) => r !== activeRow);
+        const nextSibling = siblings.find((sib) => {
+          const rect = sib.getBoundingClientRect();
+          return clientY <= rect.top + rect.height / 2;
+        }) || null;
+        if (nextSibling !== activeRow.nextSibling) {
+          listEl.insertBefore(activeRow, nextSibling);
+        }
+      };
+
+      const finishReorder = () => {
+        if (draggedRow) {
+          draggedRow.classList.remove('is-dragging');
+          draggedRow.draggable = false;
+          draggedRow = null;
+        }
+        if (touchDraggedRow) {
+          touchDraggedRow.classList.remove('is-dragging');
+          touchDraggedRow = null;
+        }
+        syncAttTypesDraftFromDom();
+        renderAttTypesEditor();
+      };
+
+      listEl.addEventListener('mousedown', (e) => {
+        if (!e.target.closest('[data-att-drag-handle]')) return;
+        const row = e.target.closest('.att-type-edit-row');
+        if (row) row.draggable = true;
+      });
+
+      document.addEventListener('mouseup', () => {
+        if (draggedRow) return;
+        listEl.querySelectorAll('.att-type-edit-row[draggable="true"]').forEach((r) => {
+          r.draggable = false;
+        });
+      });
+
+      listEl.addEventListener('dragstart', (e) => {
+        const row = e.target.closest('.att-type-edit-row');
+        if (!row || !row.draggable) {
+          e.preventDefault();
+          return;
+        }
+        draggedRow = row;
+        row.classList.add('is-dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', row.dataset.attTypeKey || '');
+        }
+      });
+
+      listEl.addEventListener('dragover', (e) => {
+        if (!draggedRow) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        moveRowByPointerY(draggedRow, e.clientY);
+      });
+
+      listEl.addEventListener('drop', (e) => {
+        if (!draggedRow) return;
+        e.preventDefault();
+      });
+
+      listEl.addEventListener('dragend', () => {
+        if (!draggedRow) return;
+        finishReorder();
+      });
+
+      listEl.addEventListener('touchstart', (e) => {
+        if (!e.target.closest('[data-att-drag-handle]')) return;
+        const row = e.target.closest('.att-type-edit-row');
+        if (!row || e.touches.length === 0) return;
+        touchDraggedRow = row;
+        row.classList.add('is-dragging');
+      }, { passive: true });
+
+      listEl.addEventListener('touchmove', (e) => {
+        if (!touchDraggedRow || e.touches.length === 0) return;
+        e.preventDefault();
+        moveRowByPointerY(touchDraggedRow, e.touches[0].clientY);
+      }, { passive: false });
+
+      listEl.addEventListener('touchend', () => {
+        if (!touchDraggedRow) return;
+        finishReorder();
+      });
+
+      listEl.addEventListener('touchcancel', () => {
+        if (!touchDraggedRow) return;
+        finishReorder();
+      });
+
+      listEl.addEventListener('click', (e) => {
+        const removeBtn = e.target.closest('[data-att-type-remove]');
+        if (!removeBtn) return;
+        const removeIdx = Number(removeBtn.dataset.attTypeRemove);
+        syncAttTypesDraftFromDom();
+        const target = state.typeSettingsDraft[removeIdx];
+        if (!target || target.key === 'daily_work') return;
+        const usedCount = state.entries.filter((item) => item.attendance_type === target.key).length;
+        if (usedCount > 0) {
+          const ok = confirm(
+            `'${target.label || target.key}' 구분으로 등록된 기존 기록이 ${usedCount}건 있습니다.\n삭제해도 기존 기록은 유지되지만 선택 목록에서는 사라집니다. 삭제하시겠습니까?`
+          );
+          if (!ok) return;
+        }
+        state.typeSettingsDraft.splice(removeIdx, 1);
+        renderAttTypesEditor();
+      });
+    }
+
+    if (form) form.addEventListener('submit', handleAttTypesSubmit);
+  }
+
   // ══════════════════════════════════════════════════════
   // 대장 출력 탭: 근태관리대장(전체근로자) / 근로자별 근태현황
   // ══════════════════════════════════════════════════════
@@ -1565,10 +1950,7 @@
         name: w.name,
         status: getWorkerStatus(w),
         employmentType: getWorkerEmploymentType(w),
-        dailyCount: 0,
-        earlyCount: 0,
-        annualCount: 0,
-        absentCount: 0,
+        countsByType: {},
         totalCount: 0,
         entries: []
       });
@@ -1585,20 +1967,16 @@
           name: linked ? linked.name : (e.worker_name || '이름 없음'),
           status: linked ? getWorkerStatus(linked) : 'retired',
           employmentType: linked ? getWorkerEmploymentType(linked) : 'regular',
-          dailyCount: 0,
-          earlyCount: 0,
-          annualCount: 0,
-          absentCount: 0,
+          countsByType: {},
           totalCount: 0,
           entries: []
         });
       }
 
       const row = map.get(key);
-      if (e.attendance_type === 'daily_work') row.dailyCount += 1;
-      else if (e.attendance_type === 'early_leave') row.earlyCount += 1;
-      else if (e.attendance_type === 'annual_leave') row.annualCount += 1;
-      else if (e.attendance_type === 'absent') row.absentCount += 1;
+      if (e.attendance_type) {
+        row.countsByType[e.attendance_type] = (row.countsByType[e.attendance_type] || 0) + 1;
+      }
       row.totalCount += 1;
       row.entries.push(e);
     });
@@ -1729,10 +2107,12 @@
     const range = getReportRange();
     const periodEntries = getPeriodEntries(range);
     const rows = buildAllWorkersSummary(periodEntries);
+    const attTypes = getReportAttendanceTypes(periodEntries);
 
     const periodPill = document.getElementById('attReportAllPeriodPill');
     const emptyEl = document.getElementById('attReportAllEmpty');
     const wrapEl = document.getElementById('attReportAllTableWrap');
+    const thead = document.getElementById('attReportAllHead');
     const tbody = document.getElementById('attReportAllBody');
     const tfoot = document.getElementById('attReportAllFoot');
     const btnPrint = document.getElementById('attBtnPrintAll');
@@ -1746,20 +2126,26 @@
     if (emptyEl) emptyEl.hidden = hasRows;
     if (wrapEl) wrapEl.hidden = !hasRows;
 
+    if (thead) {
+      thead.innerHTML = `
+        <tr>
+          <th scope="col">No.</th>
+          <th scope="col">근로자</th>
+          ${attTypes.map((t) => `<th scope="col" class="num-col">${escapeHtml(t.label)}</th>`).join('')}
+          <th scope="col" class="num-col">합계</th>
+          <th scope="col">상세 내역</th>
+        </tr>
+      `;
+    }
+
     if (!hasRows || !tbody || !tfoot) return;
 
-    let sumDaily = 0;
-    let sumEarly = 0;
-    let sumAnnual = 0;
-    let sumAbsent = 0;
+    const sumByType = {};
+    attTypes.forEach((t) => { sumByType[t.key] = 0; });
     let sumTotal = 0;
 
     tbody.innerHTML = rows
       .map((row, idx) => {
-        sumDaily += row.dailyCount;
-        sumEarly += row.earlyCount;
-        sumAnnual += row.annualCount;
-        sumAbsent += row.absentCount;
         sumTotal += row.totalCount;
 
         const detailBadges = row.entries.length > 0
@@ -1781,16 +2167,21 @@
             ? ' <span class="att-worker-status-note">(퇴직)</span>'
             : '';
 
+        const countCells = attTypes
+          .map((t) => {
+            const cnt = row.countsByType[t.key] || 0;
+            sumByType[t.key] = (sumByType[t.key] || 0) + cnt;
+            return `<td class="num-col" data-label="${escapeHtml(t.label)}">${cnt > 0 ? `${cnt}회` : '-'}</td>`;
+          })
+          .join('');
+
         return `
           <tr>
             <td>${idx + 1}</td>
             <th scope="row">${escapeHtml(row.name)}${empTag}${statusTag}</th>
-            <td class="num-col">${row.dailyCount > 0 ? `${row.dailyCount}회` : '-'}</td>
-            <td class="num-col">${row.earlyCount > 0 ? `${row.earlyCount}회` : '-'}</td>
-            <td class="num-col">${row.annualCount > 0 ? `${row.annualCount}회` : '-'}</td>
-            <td class="num-col">${row.absentCount > 0 ? `${row.absentCount}회` : '-'}</td>
-            <td class="num-col total-cell">${row.totalCount}회</td>
-            <td class="att-detail-cell" data-empty="${row.entries.length === 0 ? 'true' : 'false'}">${detailBadges}</td>
+            ${countCells}
+            <td class="num-col total-cell" data-label="합계">${row.totalCount}회</td>
+            <td class="att-detail-cell" data-label="상세 내역" data-empty="${row.entries.length === 0 ? 'true' : 'false'}">${detailBadges}</td>
           </tr>
         `;
       })
@@ -1799,10 +2190,7 @@
     tfoot.innerHTML = `
       <tr>
         <th scope="row" colspan="2">합계 (${rows.length}명)</th>
-        <td class="num-col">${sumDaily}회</td>
-        <td class="num-col">${sumEarly}회</td>
-        <td class="num-col">${sumAnnual}회</td>
-        <td class="num-col">${sumAbsent}회</td>
+        ${attTypes.map((t) => `<td class="num-col">${sumByType[t.key] || 0}회</td>`).join('')}
         <td class="num-col total-cell">${sumTotal}회</td>
         <td class="empty-mobile-cell"></td>
       </tr>
@@ -1859,39 +2247,28 @@
       .filter((e) => getEntryWorkerKey(e) === selectedKey)
       .sort((a, b) => a.attendance_date.localeCompare(b.attendance_date) || (Number(a.id) - Number(b.id)));
 
-    let dailyCount = 0;
-    let earlyCount = 0;
-    let annualCount = 0;
-    let absentCount = 0;
+    const attTypes = getReportAttendanceTypes(workerEntries);
+    const countsByType = {};
     workerEntries.forEach((e) => {
-      if (e.attendance_type === 'daily_work') dailyCount += 1;
-      else if (e.attendance_type === 'early_leave') earlyCount += 1;
-      else if (e.attendance_type === 'annual_leave') annualCount += 1;
-      else if (e.attendance_type === 'absent') absentCount += 1;
+      if (!e.attendance_type) return;
+      countsByType[e.attendance_type] = (countsByType[e.attendance_type] || 0) + 1;
     });
 
     if (summaryBox) {
+      const typeCards = attTypes
+        .map((t) => `
+          <div class="ot-single-worker-kpi ${t.cls}">
+            <span class="kpi-label">${escapeHtml(t.label)}</span>
+            <strong>${countsByType[t.key] || 0}회</strong>
+          </div>
+        `)
+        .join('');
       summaryBox.innerHTML = `
         <div class="ot-single-worker-kpi">
           <span class="kpi-label">근로자</span>
           <strong>${escapeHtml(workerName)}</strong>
         </div>
-        <div class="ot-single-worker-kpi att-kpi-daily">
-          <span class="kpi-label">일용</span>
-          <strong>${dailyCount}회</strong>
-        </div>
-        <div class="ot-single-worker-kpi att-kpi-early">
-          <span class="kpi-label">조퇴</span>
-          <strong>${earlyCount}회</strong>
-        </div>
-        <div class="ot-single-worker-kpi att-kpi-annual">
-          <span class="kpi-label">연차</span>
-          <strong>${annualCount}회</strong>
-        </div>
-        <div class="ot-single-worker-kpi att-kpi-absent">
-          <span class="kpi-label">결근</span>
-          <strong>${absentCount}회</strong>
-        </div>
+        ${typeCards}
       `;
     }
 
@@ -1923,7 +2300,7 @@
     tfoot.innerHTML = `
       <tr>
         <th scope="row">합계 (${workerEntries.length}건)</th>
-        <td colspan="3">일용 ${dailyCount}회 · 조퇴 ${earlyCount}회 · 연차 ${annualCount}회 · 결근 ${absentCount}회</td>
+        <td colspan="3">${attTypes.map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}회`).join(' · ')}</td>
       </tr>
     `;
 
@@ -1970,29 +2347,28 @@
       return;
     }
 
+    const attTypes = getReportAttendanceTypes(periodEntries);
     const todayStr = getLocalDateString();
     const accountId = ctx()?.formatAccountIdentifier?.(getAuth().user?.email || '') || '';
-    let sumDaily = 0;
-    let sumEarly = 0;
-    let sumAnnual = 0;
-    let sumAbsent = 0;
+    const sumByType = {};
+    attTypes.forEach((t) => { sumByType[t.key] = 0; });
     let sumTotal = 0;
 
     const rowsHtml = rows
       .map((row, idx) => {
-        sumDaily += row.dailyCount;
-        sumEarly += row.earlyCount;
-        sumAnnual += row.annualCount;
-        sumAbsent += row.absentCount;
         sumTotal += row.totalCount;
+        const countCells = attTypes
+          .map((t) => {
+            const cnt = row.countsByType[t.key] || 0;
+            sumByType[t.key] = (sumByType[t.key] || 0) + cnt;
+            return `<td class="num-col">${cnt > 0 ? `${cnt}회` : '-'}</td>`;
+          })
+          .join('');
         return `
           <tr>
             <td class="center-col">${idx + 1}</td>
             <td>${escapeHtml(row.name)}</td>
-            <td class="num-col">${row.dailyCount > 0 ? `${row.dailyCount}회` : '-'}</td>
-            <td class="num-col">${row.earlyCount > 0 ? `${row.earlyCount}회` : '-'}</td>
-            <td class="num-col">${row.annualCount > 0 ? `${row.annualCount}회` : '-'}</td>
-            <td class="num-col">${row.absentCount > 0 ? `${row.absentCount}회` : '-'}</td>
+            ${countCells}
             <td class="num-col"><strong>${row.totalCount}회</strong></td>
             <td>${escapeHtml(row.detailText || '-')}</td>
           </tr>
@@ -2017,10 +2393,7 @@
             <tr>
               <th>No.</th>
               <th>성명</th>
-              <th>일용</th>
-              <th>조퇴</th>
-              <th>연차</th>
-              <th>결근</th>
+              ${attTypes.map((t) => `<th>${escapeHtml(t.label)}</th>`).join('')}
               <th>합계</th>
               <th>상세 내역</th>
             </tr>
@@ -2029,16 +2402,13 @@
           <tfoot>
             <tr>
               <th colspan="2">합계 (${rows.length}명)</th>
-              <td class="num-col">${sumDaily}회</td>
-              <td class="num-col">${sumEarly}회</td>
-              <td class="num-col">${sumAnnual}회</td>
-              <td class="num-col">${sumAbsent}회</td>
+              ${attTypes.map((t) => `<td class="num-col">${sumByType[t.key] || 0}회</td>`).join('')}
               <td class="num-col">${sumTotal}회</td>
               <td></td>
             </tr>
           </tfoot>
         </table>
-        <p class="ot-print-note">※ 구분 기준: 일용 / 조퇴 / 연차 / 결근</p>
+        <p class="ot-print-note">※ 구분 기준: ${attTypes.map((t) => escapeHtml(t.label)).join(' / ')}</p>
       </div>
     `;
 
@@ -2062,15 +2432,11 @@
       .filter((e) => getEntryWorkerKey(e) === selectedKey)
       .sort((a, b) => a.attendance_date.localeCompare(b.attendance_date) || (Number(a.id) - Number(b.id)));
 
-    let dailyCount = 0;
-    let earlyCount = 0;
-    let annualCount = 0;
-    let absentCount = 0;
+    const attTypes = getReportAttendanceTypes(workerEntries);
+    const countsByType = {};
     workerEntries.forEach((e) => {
-      if (e.attendance_type === 'daily_work') dailyCount += 1;
-      else if (e.attendance_type === 'early_leave') earlyCount += 1;
-      else if (e.attendance_type === 'annual_leave') annualCount += 1;
-      else if (e.attendance_type === 'absent') absentCount += 1;
+      if (!e.attendance_type) return;
+      countsByType[e.attendance_type] = (countsByType[e.attendance_type] || 0) + 1;
     });
 
     const todayStr = getLocalDateString();
@@ -2095,6 +2461,10 @@
           </tr>
         `;
 
+    const summarySummaryStr = attTypes
+      .map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}회`)
+      .join(' · ');
+
     const html = `
       <div class="ot-print-doc">
         <div class="ot-print-head">
@@ -2108,8 +2478,7 @@
         <div class="ot-print-worker-info">
           <div><strong>성명:</strong> ${escapeHtml(workerName)}</div>
           <div><strong>총 근태 건수:</strong> ${workerEntries.length}건</div>
-          <div><strong>일용 / 조퇴:</strong> 일용 ${dailyCount}회 · 조퇴 ${earlyCount}회</div>
-          <div><strong>연차 / 결근:</strong> 연차 ${annualCount}회 · 결근 ${absentCount}회</div>
+          <div style="grid-column: 1 / -1;"><strong>구분별 집계:</strong> ${summarySummaryStr}</div>
         </div>
 
         <table class="ot-print-table">
@@ -2125,7 +2494,7 @@
           <tfoot>
             <tr>
               <th colspan="2">합계 (${workerEntries.length}건)</th>
-              <td class="center-col">일용 ${dailyCount} · 조퇴 ${earlyCount} · 연차 ${annualCount} · 결근 ${absentCount}</td>
+              <td class="center-col">${attTypes.map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}`).join(' · ')}</td>
               <td></td>
             </tr>
           </tfoot>
@@ -2163,30 +2532,27 @@
       return;
     }
 
-    let sumDaily = 0;
-    let sumEarly = 0;
-    let sumAnnual = 0;
-    let sumAbsent = 0;
+    const attTypes = getReportAttendanceTypes(periodEntries);
+    const sumByType = {};
+    attTypes.forEach((t) => { sumByType[t.key] = 0; });
     let sumTotal = 0;
 
     const lines = [
       ['[근태관리대장 (전체근로자)]', range.label].map(csvCell).join(','),
-      ['No.', '근로자', '일용', '조퇴', '연차', '결근', '합계', '상세 내역'].map(csvCell).join(',')
+      ['No.', '근로자', ...attTypes.map((t) => t.label), '합계', '상세 내역'].map(csvCell).join(',')
     ];
 
     rows.forEach((row, idx) => {
-      sumDaily += row.dailyCount;
-      sumEarly += row.earlyCount;
-      sumAnnual += row.annualCount;
-      sumAbsent += row.absentCount;
       sumTotal += row.totalCount;
+      const typeVals = attTypes.map((t) => {
+        const cnt = row.countsByType[t.key] || 0;
+        sumByType[t.key] = (sumByType[t.key] || 0) + cnt;
+        return cnt;
+      });
       lines.push([
         idx + 1,
         row.name,
-        row.dailyCount,
-        row.earlyCount,
-        row.annualCount,
-        row.absentCount,
+        ...typeVals,
         row.totalCount,
         row.detailText || ''
       ].map(csvCell).join(','));
@@ -2195,10 +2561,7 @@
     lines.push([
       '',
       `합계 (${rows.length}명)`,
-      sumDaily,
-      sumEarly,
-      sumAnnual,
-      sumAbsent,
+      ...attTypes.map((t) => sumByType[t.key] || 0),
       sumTotal,
       ''
     ].map(csvCell).join(','));
@@ -2224,20 +2587,21 @@
       .filter((e) => getEntryWorkerKey(e) === selectedKey)
       .sort((a, b) => a.attendance_date.localeCompare(b.attendance_date) || (Number(a.id) - Number(b.id)));
 
-    let dailyCount = 0;
-    let earlyCount = 0;
-    let annualCount = 0;
-    let absentCount = 0;
+    const attTypes = getReportAttendanceTypes(workerEntries);
+    const countsByType = {};
     workerEntries.forEach((e) => {
-      if (e.attendance_type === 'daily_work') dailyCount += 1;
-      else if (e.attendance_type === 'early_leave') earlyCount += 1;
-      else if (e.attendance_type === 'annual_leave') annualCount += 1;
-      else if (e.attendance_type === 'absent') absentCount += 1;
+      if (!e.attendance_type) return;
+      countsByType[e.attendance_type] = (countsByType[e.attendance_type] || 0) + 1;
+    });
+
+    const headerSummaryRow = ['근로자', workerName];
+    attTypes.forEach((t) => {
+      headerSummaryRow.push(t.label, `${countsByType[t.key] || 0}회`);
     });
 
     const lines = [
       ['[근로자별 근태현황]', range.label].map(csvCell).join(','),
-      ['근로자', workerName, '일용', `${dailyCount}회`, '조퇴', `${earlyCount}회`, '연차', `${annualCount}회`, '결근', `${absentCount}회`].map(csvCell).join(','),
+      headerSummaryRow.map(csvCell).join(','),
       '',
       ['날짜', '요일', '구분', '메모'].map(csvCell).join(',')
     ];
@@ -2254,7 +2618,7 @@
     lines.push([
       `합계 (${workerEntries.length}건)`,
       '',
-      `일용 ${dailyCount} / 조퇴 ${earlyCount} / 연차 ${annualCount} / 결근 ${absentCount}`,
+      attTypes.map((t) => `${t.label} ${countsByType[t.key] || 0}`).join(' / '),
       ''
     ].map(csvCell).join(','));
 
@@ -2440,12 +2804,14 @@
     onTabActivated,
     onWorkersChanged,
     onOvertimeDataChanged,
+    onAttendanceTypesChanged: () => renderAll(),
     getEntries: () => state.entries
   };
 
   window.addEventListener('DOMContentLoaded', () => {
     setupCalendarEvents();
     setupAttendanceModal();
+    setupAttTypesModal();
     setupReportEvents();
 
     syncOvertimeDataFromApp();

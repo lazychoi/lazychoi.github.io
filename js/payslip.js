@@ -655,38 +655,18 @@
           sumNet += slip.netPay;
 
           const isSelected = Number(state.selectedWorkerId) === slip.workerId;
-          const empBadge = slip.empType === 'daily'
-            ? '<span class="ot-emp-badge is-daily">일용직</span>'
-            : '<span class="ot-emp-badge is-regular">정규직</span>';
-          const natBadge = `<span class="ot-nat-tag">${slip.natType === 'foreign' ? '외국인' : '내국인'}</span>`;
-          const statusHtml = slip.isSaved
-            ? '<span class="ot-status-badge is-active">저장됨</span>'
-            : '<span class="ot-status-badge is-retired">자동계산</span>';
-          const dailySub = slip.empType === 'daily'
-            ? `<span class="ot-rate-sub">${slip.dailyDays}일 출근 (${slip.periodStart.slice(5)}~${slip.periodEnd.slice(5)})</span>`
-            : '';
 
           return `
             <tr class="payslip-summary-row${isSelected ? ' is-selected' : ''}" data-payslip-row="${slip.workerId}">
-              <td>${slip.employeeCode ? escapeHtml(slip.employeeCode) : '-'}</td>
-              <th scope="row">
-                <div class="ot-worker-name-cell">
-                  <span>${escapeHtml(slip.workerName)}</span>
-                  <span class="ot-worker-type-tags">${empBadge}${natBadge}</span>
-                </div>
-                ${dailySub}
-              </th>
+              <th scope="row">${escapeHtml(slip.workerName)}</th>
               <td class="num-col">${formatWon(slip.basePay)}</td>
               <td class="num-col">${formatWon(slip.overtimePay)}</td>
               <td class="num-col">${formatWon(slip.otherPay)}</td>
               <td class="num-col total-cell">${formatWon(slip.totalEarnings)}</td>
               <td class="num-col">${formatWon(slip.totalDeductions)}</td>
               <td class="num-col total-cell">${formatWon(slip.netPay)}</td>
-              <td>${statusHtml}</td>
               <td class="action-col no-print">
                 <button type="button" class="btn btn-secondary btn-xs" data-payslip-edit="${slip.workerId}">수정</button>
-                <button type="button" class="btn btn-ghost btn-xs" data-payslip-preview="${slip.workerId}">보기</button>
-                <button type="button" class="btn btn-primary btn-xs" data-payslip-print="${slip.workerId}">인쇄</button>
               </td>
             </tr>
           `;
@@ -703,29 +683,19 @@
       tbody.querySelectorAll('[data-payslip-edit]').forEach((btn) => {
         btn.addEventListener('click', () => openEditModal(Number(btn.dataset.payslipEdit)));
       });
-      tbody.querySelectorAll('[data-payslip-preview]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          state.selectedWorkerId = Number(btn.dataset.payslipPreview);
-          renderSummaryTable();
-          document.getElementById('payslipPreviewCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        });
-      });
-      tbody.querySelectorAll('[data-payslip-print]').forEach((btn) => {
-        btn.addEventListener('click', () => printWorkersPayslips([Number(btn.dataset.payslipPrint)]));
-      });
     }
 
     if (tfoot) {
       tfoot.innerHTML = `
         <tr>
-          <th scope="row" colspan="2">합계 (${slips.length}명)</th>
+          <th scope="row">합계 (${slips.length}명)</th>
           <td class="num-col">${formatWon(sumBase)}</td>
           <td class="num-col">${formatWon(sumOt)}</td>
           <td class="num-col">${formatWon(sumOther)}</td>
           <td class="num-col total-cell">${formatWon(sumEarn)}</td>
           <td class="num-col">${formatWon(sumDed)}</td>
           <td class="num-col total-cell">${formatWon(sumNet)}</td>
-          <td colspan="2"></td>
+          <td class="no-print"></td>
         </tr>
       `;
     }
