@@ -567,20 +567,23 @@
             <button type="button" id="payslipBtnThisMonth" class="btn btn-ghost btn-sm">이번달</button>
           </div>
 
-          <div id="payslipDailyPeriodBar" class="payslip-daily-period-bar">
-            <span class="field-label">일용직 정산 기간 (출근일수 × 일당 + 연장근로수당)</span>
-            <div class="payslip-daily-period-inputs">
-              <div class="form-group">
-                <label for="payslipDailyStartDate" class="field-label">시작일</label>
-                <input type="date" id="payslipDailyStartDate" class="form-control">
+          <details id="payslipDailyPeriodBar" class="payslip-meta-details payslip-daily-period-details">
+            <summary>📅 일용직 정산 기간 설정</summary>
+            <div class="payslip-meta-body">
+              <p class="field-hint payslip-daily-period-hint">출근일수 × 일당 + 연장근로수당 기준</p>
+              <div class="payslip-daily-period-inputs">
+                <div class="form-group">
+                  <label for="payslipDailyStartDate" class="field-label">시작일</label>
+                  <input type="date" id="payslipDailyStartDate" class="form-control">
+                </div>
+                <div class="form-group">
+                  <label for="payslipDailyEndDate" class="field-label">종료일</label>
+                  <input type="date" id="payslipDailyEndDate" class="form-control">
+                </div>
+                <button type="button" id="payslipBtnResetDailyPeriod" class="btn btn-ghost btn-sm">해당 월 전체</button>
               </div>
-              <div class="form-group">
-                <label for="payslipDailyEndDate" class="field-label">종료일</label>
-                <input type="date" id="payslipDailyEndDate" class="form-control">
-              </div>
-              <button type="button" id="payslipBtnResetDailyPeriod" class="btn btn-ghost btn-sm">해당 월 전체</button>
             </div>
-          </div>
+          </details>
 
           <details class="payslip-meta-details">
             <summary>⚙️ 명세서 공통 발행 정보 설정</summary>
@@ -606,7 +609,7 @@
           </details>
 
           <div class="payslip-top-actions">
-            <button type="button" id="payslipBtnCopyPrevMonth" class="btn btn-secondary btn-sm">📋 전월 공제·항목 불러오기</button>
+            <button type="button" id="payslipBtnCopyPrevMonth" class="btn btn-secondary btn-sm" title="전월 공제·항목 불러오기">📋 전월 불러오기</button>
             <button type="button" id="payslipBtnPrintAll" class="btn btn-primary btn-sm">🖨️ 전체 근로자 일괄 인쇄</button>
           </div>
         </div>

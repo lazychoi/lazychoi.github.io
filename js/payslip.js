@@ -695,7 +695,7 @@
           <td class="num-col total-cell">${formatWon(sumEarn)}</td>
           <td class="num-col">${formatWon(sumDed)}</td>
           <td class="num-col total-cell">${formatWon(sumNet)}</td>
-          <td class="no-print"></td>
+          <td class="no-print" data-empty="true"></td>
         </tr>
       `;
     }

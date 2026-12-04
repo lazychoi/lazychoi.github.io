@@ -2,15 +2,8 @@
    payslip.css — 급여명세서 관리 UI, 양식 미리보기 및 A4 인쇄 스타일
    ══════════════════════════════════════════════════════ */
 
-.payslip-daily-period-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  margin-top: 10px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface-subtle);
+.payslip-daily-period-hint {
+  margin: 0;
 }
 
 .payslip-daily-period-inputs {
@@ -21,7 +14,7 @@
 }
 
 .payslip-daily-period-inputs .form-group {
-  flex: 1 1 150px;
+  flex: 1 1 130px;
   min-inline-size: 0;
   margin: 0;
 }
@@ -62,10 +55,67 @@
 
 .payslip-top-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
   margin-top: 10px;
+}
+
+.payslip-top-actions .btn {
+  min-inline-size: 0;
+}
+
+@media (max-width: 480px) {
+  .payslip-top-actions {
+    gap: 6px;
+  }
+
+  .payslip-top-actions .btn {
+    flex: 1 1 auto;
+    padding: 6px 8px;
+    font-size: 12.5px;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 350px) {
+  .payslip-top-actions .btn {
+    padding: 6px 6px;
+    font-size: 11.5px;
+  }
+}
+
+@container (width < 600px) {
+  .payslip-summary-table {
+    --label-2: "기본급";
+    --label-3: "연장근로수당";
+    --label-4: "기타지급";
+    --label-5: "지급액계";
+    --label-6: "공제액계";
+    --label-7: "차인지급액";
+    --label-8: "관리";
+  }
+
+  .payslip-summary-table td:nth-child(2)::before { content: var(--label-2); }
+  .payslip-summary-table td:nth-child(3)::before { content: var(--label-3); }
+  .payslip-summary-table td:nth-child(4)::before { content: var(--label-4); }
+  .payslip-summary-table td:nth-child(5)::before { content: var(--label-5); }
+  .payslip-summary-table td:nth-child(6)::before { content: var(--label-6); }
+  .payslip-summary-table td:nth-child(7)::before { content: var(--label-7); }
+  .payslip-summary-table td:nth-child(8)::before { content: var(--label-8); }
+
+  .payslip-summary-table td[data-empty="true"] {
+    display: none;
+  }
+
+  .payslip-summary-table tfoot td:nth-child(7) {
+    border-bottom: none;
+  }
+
+  .payslip-summary-table tbody tr.payslip-summary-row.is-selected {
+    border-color: var(--accent);
+  }
 }
 
 .payslip-summary-table tbody tr.payslip-summary-row {
