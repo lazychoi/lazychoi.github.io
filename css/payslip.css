@@ -86,31 +86,137 @@
   }
 }
 
+.payslip-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.payslip-kpi-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sal-summary-item.is-paid-kpi {
+  background: #ecfdf5;
+  border-color: rgba(5, 150, 105, 0.3);
+}
+
+.sal-summary-item.is-paid-kpi strong {
+  color: #047857;
+}
+
+.payslip-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.payslip-filter-row .ot-worker-type-filter {
+  margin-bottom: 0;
+}
+
+.payslip-worker-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.payslip-col-status,
+.payslip-col-date {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.payslip-pay-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-inline-size: 84px;
+  min-block-size: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.payslip-pay-toggle.is-paid {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid rgba(5, 150, 105, 0.35);
+}
+
+.payslip-pay-toggle.is-paid:hover {
+  background: #d1fae5;
+}
+
+.payslip-pay-toggle.is-unpaid {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+}
+
+.payslip-pay-toggle.is-unpaid:hover {
+  background: #fef3c7;
+}
+
+.payslip-date-input {
+  width: 136px;
+  max-width: 100%;
+  min-block-size: 32px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.payslip-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.payslip-tfoot-sub {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 @container (width < 600px) {
   .payslip-summary-table {
-    --label-2: "기본급";
-    --label-3: "연장근로수당";
-    --label-4: "기타지급";
-    --label-5: "지급액계";
-    --label-6: "공제액계";
-    --label-7: "차인지급액";
-    --label-8: "관리";
+    --label-2: "차인지급액";
+    --label-3: "입금 여부";
+    --label-4: "입금 날짜";
+    --label-5: "관리";
   }
 
   .payslip-summary-table td:nth-child(2)::before { content: var(--label-2); }
   .payslip-summary-table td:nth-child(3)::before { content: var(--label-3); }
   .payslip-summary-table td:nth-child(4)::before { content: var(--label-4); }
   .payslip-summary-table td:nth-child(5)::before { content: var(--label-5); }
-  .payslip-summary-table td:nth-child(6)::before { content: var(--label-6); }
-  .payslip-summary-table td:nth-child(7)::before { content: var(--label-7); }
-  .payslip-summary-table td:nth-child(8)::before { content: var(--label-8); }
 
   .payslip-summary-table td[data-empty="true"] {
     display: none;
   }
 
-  .payslip-summary-table tfoot td:nth-child(7) {
+  .payslip-summary-table tfoot td:nth-child(4) {
     border-bottom: none;
+  }
+
+  .payslip-date-input {
+    width: 148px;
   }
 
   .payslip-summary-table tbody tr.payslip-summary-row.is-selected {
@@ -164,7 +270,73 @@
   flex-wrap: wrap;
 }
 
+.payslip-edit-payment-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.payslip-edit-payment-box .form-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.payslip-edit-payment-box .field-label {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.payslip-edit-payment-box .form-control {
+  width: 150px;
+}
+
+.payslip-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.payslip-detail-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.payslip-detail-meta-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.payslip-detail-meta-pay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (min-width: 640px) {
+  .payslip-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .payslip-meta-grid {
     grid-template-columns: 1.4fr 1fr;
   }

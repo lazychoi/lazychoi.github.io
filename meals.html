@@ -620,28 +620,37 @@
             <h2 id="payslipSummaryHeading" class="card-title">
               근로자별 급여 명세 현황 <span id="payslipPeriodPill" class="count-pill"></span>
             </h2>
+            <div class="toolbar-actions no-print">
+              <button type="button" id="payslipBtnBulkPay" class="btn btn-secondary btn-sm" hidden>✓ 미입금 일괄 입금</button>
+            </div>
           </div>
 
-          <div class="segment-group ot-worker-type-filter no-print" role="radiogroup" aria-label="근로자 고용 형태 필터">
-            <button type="button" class="segment-btn active" data-payslip-type-filter="all" aria-pressed="true">전체</button>
-            <button type="button" class="segment-btn" data-payslip-type-filter="regular" aria-pressed="false">정규직</button>
-            <button type="button" class="segment-btn" data-payslip-type-filter="daily" aria-pressed="false">일용직</button>
+          <div id="payslipKpiStrip" class="payslip-kpi-grid" aria-live="polite" hidden></div>
+
+          <div class="payslip-filter-row no-print">
+            <div class="segment-group ot-worker-type-filter" role="radiogroup" aria-label="근로자 고용 형태 필터">
+              <button type="button" class="segment-btn active" data-payslip-type-filter="all" aria-pressed="true">전체</button>
+              <button type="button" class="segment-btn" data-payslip-type-filter="regular" aria-pressed="false">정규직</button>
+              <button type="button" class="segment-btn" data-payslip-type-filter="daily" aria-pressed="false">일용직</button>
+            </div>
+            <div class="segment-group" role="radiogroup" aria-label="입금 상태 필터">
+              <button type="button" class="segment-btn active" data-payslip-pay-filter="all" aria-pressed="true">전체</button>
+              <button type="button" class="segment-btn" data-payslip-pay-filter="unpaid" aria-pressed="false">미입금</button>
+              <button type="button" class="segment-btn" data-payslip-pay-filter="paid" aria-pressed="false">입금완료</button>
+            </div>
           </div>
 
           <div id="payslipEmpty" class="empty-inline" hidden>표시할 근로자가 없습니다.</div>
 
           <div id="payslipTableWrap" tabindex="0" role="region" aria-labelledby="payslipSummaryHeading" class="table-wrapper" hidden>
             <table class="meals-table payslip-summary-table">
-              <caption class="visually-hidden">월별 근로자별 지급액, 공제액, 차인지급액 요약표</caption>
+              <caption class="visually-hidden">월별 근로자별 차인지급액, 입금 여부, 입금 날짜 요약표</caption>
               <thead>
                 <tr>
                   <th scope="col">근로자</th>
-                  <th scope="col" class="num-col">기본급</th>
-                  <th scope="col" class="num-col">연장근로수당</th>
-                  <th scope="col" class="num-col">기타지급</th>
-                  <th scope="col" class="num-col">지급액계</th>
-                  <th scope="col" class="num-col">공제액계</th>
                   <th scope="col" class="num-col">차인지급액</th>
+                  <th scope="col" class="payslip-col-status">입금 여부</th>
+                  <th scope="col" class="payslip-col-date">입금 날짜</th>
                   <th scope="col" class="action-col no-print">관리</th>
                 </tr>
               </thead>
@@ -649,18 +658,6 @@
               <tfoot id="payslipSummaryFoot"></tfoot>
             </table>
           </div>
-        </section>
-
-        <!-- 선택 근로자 급여명세서 미리보기 -->
-        <section id="payslipPreviewCard" class="meals-card" aria-labelledby="payslipPreviewHeading" hidden>
-          <div class="card-header-row wrap-header">
-            <h2 id="payslipPreviewHeading" class="card-title">급여명세서 미리보기</h2>
-            <div class="toolbar-actions no-print">
-              <button type="button" id="payslipBtnEditSelected" class="btn btn-secondary btn-sm">✏️ 항목 수정</button>
-              <button type="button" id="payslipBtnPrintSelected" class="btn btn-primary btn-sm">🖨️ 이 근로자 인쇄</button>
-            </div>
-          </div>
-          <div id="payslipPreviewMount" class="payslip-preview-wrap"></div>
         </section>
       </div>
     </section>
@@ -1728,6 +1725,17 @@
         </div>
       </div>
 
+      <div class="payslip-edit-payment-box">
+        <label class="checkbox-row">
+          <input type="checkbox" id="payslipEditIsPaid">
+          <span>입금 완료</span>
+        </label>
+        <div class="form-group">
+          <label for="payslipEditPaidDate" class="field-label">입금 날짜</label>
+          <input type="date" id="payslipEditPaidDate" class="form-control">
+        </div>
+      </div>
+
       <div class="sal-section-block">
         <div class="sal-dynamic-header">
           <h3 class="sal-section-title">지급 내역</h3>
@@ -1754,6 +1762,43 @@
         <button type="button" class="btn btn-secondary" data-close-dialog="payslipEditDialog">취소</button>
         <button type="submit" id="payslipBtnSave" class="btn btn-primary">저장</button>
         <button type="button" id="payslipBtnSaveAndPrint" class="btn btn-primary">저장 후 인쇄</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 8-3. 근로자별 급여 상세 내역 모달 -->
+  <dialog id="payslipDetailDialog" class="meals-dialog meals-dialog-wide" closedby="any" aria-labelledby="payslipDetailDialogTitle">
+    <div class="dialog-header">
+      <h2 id="payslipDetailDialogTitle">📄 급여 상세 내역</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="payslipDetailDialog" aria-label="닫기">✕</button>
+    </div>
+    <div class="payslip-detail-body">
+      <div id="payslipDetailMetaBar" class="payslip-detail-meta-bar"></div>
+      <div id="payslipDetailTotals" class="sal-summary-grid" aria-live="polite"></div>
+      <div id="payslipDetailDocument" class="payslip-preview-wrap"></div>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="payslipDetailBtnEdit" class="btn btn-secondary">✏️ 항목 수정</button>
+      <button type="button" id="payslipDetailBtnPrint" class="btn btn-primary">🖨️ 이 근로자 인쇄</button>
+      <button type="button" class="btn btn-secondary" data-close-dialog="payslipDetailDialog">닫기</button>
+    </div>
+  </dialog>
+
+  <!-- 8-4. 미입금 일괄 입금 처리 모달 -->
+  <dialog id="payslipBulkPayDialog" class="meals-dialog" closedby="any" aria-labelledby="payslipBulkPayDialogTitle">
+    <div class="dialog-header">
+      <h2 id="payslipBulkPayDialogTitle">✓ 미입금 일괄 입금 처리</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="payslipBulkPayDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="payslipBulkPayForm" class="dialog-form">
+      <div id="payslipBulkPaySummary" class="bulk-summary-banner"></div>
+      <div class="form-group">
+        <label for="payslipBulkPayDate" class="field-label">입금 날짜</label>
+        <input type="date" id="payslipBulkPayDate" class="form-control" required>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="payslipBulkPayDialog">취소</button>
+        <button type="submit" id="payslipBtnConfirmBulkPay" class="btn btn-primary">일괄 입금 처리</button>
       </div>
     </form>
   </dialog>
