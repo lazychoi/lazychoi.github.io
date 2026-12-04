@@ -22,6 +22,7 @@
 
 .payslip-daily-period-inputs .form-group {
   flex: 1 1 150px;
+  min-inline-size: 0;
   margin: 0;
 }
 

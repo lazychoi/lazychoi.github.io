@@ -477,6 +477,16 @@ button {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+input[type="date"].form-control,
+input[type="month"].form-control,
+.date-input {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
 .form-control:focus,
 .date-input:focus,
 .qty-input:focus {
@@ -699,7 +709,7 @@ button {
 .segment-group {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 4px;
   border-radius: 12px;
@@ -708,6 +718,7 @@ button {
 }
 
 .segment-btn {
+  min-inline-size: 0;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
@@ -717,6 +728,13 @@ button {
   padding: 8px 8px;
   white-space: nowrap;
   transition: all 0.15s ease;
+}
+
+@media (max-width: 480px) {
+  .segment-btn {
+    font-size: 13px;
+    padding: 8px 4px;
+  }
 }
 
 .segment-btn.active {
@@ -983,8 +1001,23 @@ button {
 
 .date-range-inputs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.date-range-inputs > .form-group {
+  min-inline-size: 0;
+}
+
+.date-range-inputs input[type="date"].form-control {
+  padding-inline: 8px;
+  font-size: 15px;
+}
+
+@media (max-width: 340px) {
+  .date-range-inputs {
+    grid-template-columns: 1fr;
+  }
 }
 
 .summary-kpi-card {

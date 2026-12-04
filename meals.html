@@ -225,10 +225,10 @@
         <div class="meals-card ot-report-selector-card no-print">
           <div class="att-report-btn-group" role="group" aria-label="근태 현황 보기 선택">
             <button type="button" id="attBtnViewAll" class="ot-report-btn active" data-att-report="all" aria-pressed="true">
-              근태관리대장(전체근로자)
+              전체 근로자
             </button>
             <button type="button" id="attBtnViewWorker" class="ot-report-btn" data-att-report="worker" aria-pressed="false">
-              근로자별 근태현황
+              개별 근로자
             </button>
           </div>
 
@@ -1077,8 +1077,8 @@
     <section id="panelSalesTx" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabSalesTx" tabindex="0" hidden>
       <div class="meals-card sales-action-card no-print">
         <div class="sales-top-actions">
-          <button type="button" id="salesBtnNewSale" class="btn btn-primary btn-sm">+ 매출 기록</button>
-          <button type="button" id="salesBtnNewPurchase" class="btn btn-secondary btn-sm sales-btn-purchase">+ 매입 기록</button>
+          <button type="button" id="salesBtnNewSale" class="btn btn-primary btn-sm">+ 매출 입력</button>
+          <button type="button" id="salesBtnNewPurchase" class="btn btn-secondary btn-sm sales-btn-purchase">+ 매입 입력</button>
           <button type="button" id="salesBtnManagePartners" class="btn btn-secondary btn-sm">🏢 거래처 관리</button>
         </div>
       </div>
@@ -1925,7 +1925,7 @@
       <div id="attDailyBatchGroup" class="form-group" hidden>
         <div class="ot-daily-select-bar" style="padding-top: 0; border-top: none;">
           <div class="ot-daily-select-left">
-            <span class="field-label">일용직 근무 근로자 선택</span>
+            <span id="attBatchWorkerLabel" class="field-label">근로자 선택</span>
             <span id="attDailySelectedHint" class="count-pill">0명 선택</span>
           </div>
           <div class="toolbar-actions">
@@ -2117,7 +2117,7 @@
   <!-- 14. 간편 매입·매출 입력/수정 모달 -->
   <dialog id="salesTxDialog" class="meals-dialog meals-dialog-wide" closedby="any" aria-labelledby="salesTxDialogTitle">
     <div class="dialog-header">
-      <h2 id="salesTxDialogTitle">🧾 매출 기록하기</h2>
+      <h2 id="salesTxDialogTitle">🧾 매출 입력</h2>
       <button type="button" class="dialog-close-btn" data-close-dialog="salesTxDialog" aria-label="닫기">✕</button>
     </div>
     <form id="salesTxForm" class="dialog-form">
@@ -2168,9 +2168,9 @@
       <div class="form-group">
         <span class="field-label">부가세 계산</span>
         <div class="segment-group" role="radiogroup" aria-label="부가세 계산 방식">
-          <button type="button" class="segment-btn active" data-tx-vat-mode="included" aria-pressed="true">부가세 포함 (10%)</button>
-          <button type="button" class="segment-btn" data-tx-vat-mode="excluded" aria-pressed="false">부가세 별도 (+10%)</button>
-          <button type="button" class="segment-btn" data-tx-vat-mode="exempt" aria-pressed="false">부가세 없음 (면세)</button>
+          <button type="button" class="segment-btn active" data-tx-vat-mode="included" aria-pressed="true">포함(10%)</button>
+          <button type="button" class="segment-btn" data-tx-vat-mode="excluded" aria-pressed="false">별도(+10%)</button>
+          <button type="button" class="segment-btn" data-tx-vat-mode="exempt" aria-pressed="false">면세</button>
         </div>
         <div id="salesTxCalcPreview" class="sales-calc-preview" aria-live="polite">공급가 0원 + 부가세 0원 = 합계 0원</div>
       </div>

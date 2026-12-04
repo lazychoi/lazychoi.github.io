@@ -16,12 +16,22 @@ body.sales-single-view .meals-toast {
 
 .sales-top-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
-.sales-top-actions > #salesBtnManagePartners {
-  grid-column: 1 / -1;
+.sales-top-actions .btn {
+  min-inline-size: 0;
+  padding: 6px 6px;
+  font-size: 12.5px;
+  gap: 4px;
+}
+
+@media (max-width: 360px) {
+  .sales-top-actions .btn {
+    padding: 6px 4px;
+    font-size: 11.5px;
+  }
 }
 
 .sales-btn-purchase {
@@ -40,6 +50,13 @@ body.sales-single-view .meals-toast {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    gap: 8px;
+  }
+
+  .sales-top-actions .btn {
+    padding: 6px 11px;
+    font-size: 13px;
+    gap: 6px;
   }
 
   .sales-top-actions > #salesBtnManagePartners {

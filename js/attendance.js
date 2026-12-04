@@ -930,9 +930,14 @@
       .join('');
   }
 
+  function isBatchAttendanceMode(typeKey = state.modalType) {
+    return !state.editingEntryId && (isDailyOnlyType(typeKey) || isRegularOnlyType(typeKey));
+  }
+
   function syncModalTypeButtons() {
     const selectedWorker = getSelectedSingleModalWorker();
     const selectEl = document.getElementById('attWorkerSelect');
+    const noWorkersHint = document.getElementById('attNoWorkersHint');
     const hasSelectedWorker = Boolean(state.editingEntryId) || Boolean(selectEl?.value);
     const isDailyWorker = selectedWorker ? getWorkerEmploymentType(selectedWorker) === 'daily' : false;
     const disableDailyOnly = hasSelectedWorker && !isDailyWorker;
@@ -946,26 +951,37 @@
 
     renderModalTypeButtons({ disableDailyOnly, disableRegularOnly });
 
-    const isDailyBatch = !state.editingEntryId && isDailyOnlyType(state.modalType);
+    if (noWorkersHint) {
+      noWorkersHint.hidden = getActiveWorkers().length > 0;
+    }
+
+    const isBatchMode = isBatchAttendanceMode(state.modalType);
     const singleGroup = document.getElementById('attSingleWorkerGroup');
     const batchGroup = document.getElementById('attDailyBatchGroup');
 
-    if (singleGroup) singleGroup.hidden = isDailyBatch;
-    if (batchGroup) batchGroup.hidden = !isDailyBatch;
+    if (singleGroup) singleGroup.hidden = isBatchMode;
+    if (batchGroup) batchGroup.hidden = !isBatchMode;
 
-    if (isDailyBatch) {
-      renderModalDailyAttendanceWorkers(state.modalDate);
+    if (isBatchMode) {
+      renderModalBatchAttendanceWorkers(state.modalDate);
     } else {
       populateModalWorkerSelect(state.modalDate, selectEl?.value || '');
     }
   }
 
-  function getDailyAttCandidates(dateStr) {
+  function getBatchAttCandidates(dateStr, typeKey = state.modalType) {
     const dayEntryByKey = new Map(getDayEntries(dateStr).map((e) => [getEntryWorkerKey(e), e]));
-    return getActiveWorkers().filter((w) => {
-      if (getWorkerEmploymentType(w) !== 'daily') return false;
-      return !dayEntryByKey.has(getWorkerKey(w));
-    });
+    if (isDailyOnlyType(typeKey)) {
+      return getActiveWorkers().filter((w) => (
+        getWorkerEmploymentType(w) === 'daily' && !dayEntryByKey.has(getWorkerKey(w))
+      ));
+    }
+    if (isRegularOnlyType(typeKey)) {
+      return getActiveWorkers().filter((w) => (
+        getWorkerEmploymentType(w) === 'regular' && !dayEntryByKey.has(getWorkerKey(w))
+      ));
+    }
+    return [];
   }
 
   function syncDailyAttSelectionUI(candidates) {
@@ -981,26 +997,38 @@
     }
   }
 
-  function renderModalDailyAttendanceWorkers(dateStr) {
+  function renderModalBatchAttendanceWorkers(dateStr) {
     const listEl = document.getElementById('attDailyWorkersList');
     if (!listEl) return;
 
-    const candidates = getDailyAttCandidates(dateStr);
+    const isDaily = isDailyOnlyType(state.modalType);
+    const labelEl = document.getElementById('attBatchWorkerLabel');
+    if (labelEl) {
+      labelEl.textContent = isDaily ? '일용직 근무 근로자 선택' : '정규직 근로자 선택';
+    }
+
+    const candidates = getBatchAttCandidates(dateStr, state.modalType);
     const candidateIds = new Set(candidates.map((w) => Number(w.id)));
     for (const id of Array.from(state.selectedDailyAttWorkerIds)) {
       if (!candidateIds.has(id)) state.selectedDailyAttWorkerIds.delete(id);
     }
 
     if (candidates.length === 0) {
-      const hasAnyDaily = getActiveWorkers().some((w) => getWorkerEmploymentType(w) === 'daily');
-      const emptyMsg = !hasAnyDaily
-        ? '등록된 재직 일용직 근로자가 없습니다. 근로자 관리에서 일용직 근로자를 추가해 주세요.'
-        : '선택 가능한 미등록 일용직 근로자가 없습니다.';
+      const targetEmpType = isDaily ? 'daily' : 'regular';
+      const hasAnyTarget = getActiveWorkers().some((w) => getWorkerEmploymentType(w) === targetEmpType);
+      const emptyMsg = isDaily
+        ? (!hasAnyTarget
+            ? '등록된 재직 일용직 근로자가 없습니다. 근로자 관리에서 일용직 근로자를 추가해 주세요.'
+            : '선택 가능한 미등록 일용직 근로자가 없습니다.')
+        : (!hasAnyTarget
+            ? '등록된 재직 정규직 근로자가 없습니다. 근로자 관리에서 정규직 근로자를 추가해 주세요.'
+            : '선택 가능한 미등록 정규직 근로자가 없습니다.');
       listEl.innerHTML = `<div class="empty-inline" style="grid-column: 1 / -1;">${emptyMsg}</div>`;
       syncDailyAttSelectionUI([]);
       return;
     }
 
+    const empBadgeLabel = isDaily ? '일용직' : '정규직';
     listEl.innerHTML = candidates
       .map((w) => {
         const id = Number(w.id);
@@ -1011,7 +1039,7 @@
               <input type="checkbox" class="entry-select-checkbox" data-att-daily-worker="${id}" ${isChecked ? 'checked' : ''}>
               <span class="ot-worker-check-meta">
                 <span class="ot-worker-check-name">${escapeHtml(w.name)}</span>
-                <span class="ot-worker-dept">일용직</span>
+                <span class="ot-worker-dept">${empBadgeLabel}</span>
               </span>
             </label>
           </div>
@@ -1296,17 +1324,20 @@
 
     const dateStr = document.getElementById('attFormDate')?.value || state.modalDate;
     const memo = (document.getElementById('attMemoInput')?.value || '').trim();
-    const isDailyBatch = !state.editingEntryId && isDailyOnlyType(state.modalType);
+    const isBatchMode = isBatchAttendanceMode(state.modalType);
     const activeTypeLabel = getTypeMeta(state.modalType).label;
 
     const submitBtn = document.getElementById('attBtnSubmit');
 
-    // 1) 일용직 전용 구분(근무) 다중 체크 일괄 등록
-    if (isDailyBatch) {
-      const candidates = getDailyAttCandidates(dateStr);
+    // 1) 일용직(근무) 및 정규직 전용(조퇴·연차·결근·연장X) 다중 체크 일괄 등록
+    if (isBatchMode) {
+      const candidates = getBatchAttCandidates(dateStr, state.modalType);
       const selectedWorkers = candidates.filter((w) => state.selectedDailyAttWorkerIds.has(Number(w.id)));
       if (selectedWorkers.length === 0) {
-        alert('근무한 일용직 근로자를 1명 이상 선택해 주세요.');
+        const emptySelectionMsg = isDailyOnlyType(state.modalType)
+          ? '근무한 일용직 근로자를 1명 이상 선택해 주세요.'
+          : `${activeTypeLabel} 근태를 등록할 정규직 근로자를 1명 이상 선택해 주세요.`;
+        alert(emptySelectionMsg);
         return;
       }
 
@@ -1581,13 +1612,13 @@
 
     if (btnToggleAllDaily) {
       btnToggleAllDaily.addEventListener('click', () => {
-        const candidates = getDailyAttCandidates(state.modalDate);
+        const candidates = getBatchAttCandidates(state.modalDate, state.modalType);
         const allSelected = candidates.length > 0 && candidates.every((w) => state.selectedDailyAttWorkerIds.has(Number(w.id)));
         state.selectedDailyAttWorkerIds.clear();
         if (!allSelected) {
           candidates.forEach((w) => state.selectedDailyAttWorkerIds.add(Number(w.id)));
         }
-        renderModalDailyAttendanceWorkers(state.modalDate);
+        renderModalBatchAttendanceWorkers(state.modalDate);
       });
     }
 
@@ -2218,7 +2249,7 @@
             <th scope="row">${escapeHtml(row.name)}${empTag}${statusTag}</th>
             ${countCells}
             <td class="num-col total-cell" data-label="합계">${row.totalCount}회</td>
-            <td class="att-detail-cell" data-label="상세 내역" data-empty="${row.entries.length === 0 ? 'true' : 'false'}">${detailBadges}</td>
+            <td class="att-detail-cell" data-label="상세 내역" data-empty="${row.entries.length === 0 ? 'true' : 'false'}"><div class="att-detail-chips">${detailBadges}</div></td>
           </tr>
         `;
       })
@@ -2227,9 +2258,9 @@
     tfoot.innerHTML = `
       <tr>
         <th scope="row" colspan="2">합계 (${rows.length}명)</th>
-        ${attTypes.map((t) => `<td class="num-col">${sumByType[t.key] || 0}회</td>`).join('')}
-        <td class="num-col total-cell">${sumTotal}회</td>
-        <td class="empty-mobile-cell"></td>
+        ${attTypes.map((t) => `<td class="num-col" data-label="${escapeHtml(t.label)}">${sumByType[t.key] || 0}회</td>`).join('')}
+        <td class="num-col total-cell" data-label="합계">${sumTotal}회</td>
+        <td class="empty-mobile-cell" data-empty="true"></td>
       </tr>
     `;
   }

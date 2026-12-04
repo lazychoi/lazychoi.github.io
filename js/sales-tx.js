@@ -347,7 +347,7 @@
     const editId = Number(document.getElementById('salesTxEditId')?.value) || 0;
     const titleEl = document.getElementById('salesTxDialogTitle');
     if (!editId && titleEl) {
-      titleEl.textContent = formTxType === 'sale' ? '🧾 매출 기록하기' : '🧾 매입 기록하기';
+      titleEl.textContent = formTxType === 'sale' ? '🧾 매출 입력' : '🧾 매입 입력';
     }
   }
 

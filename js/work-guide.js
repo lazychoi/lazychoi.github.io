@@ -517,8 +517,8 @@
           </div>
           <ol class="guide-steps-ol">
             <li>
-              <strong>매출·매입 기록하기:</strong>
-              상단의 <strong>+ 매출 기록</strong> 또는 <strong>+ 매입 기록</strong> 버튼을 눌러
+              <strong>매출·매입 입력하기:</strong>
+              상단의 <strong>+ 매출 입력</strong> 또는 <strong>+ 매입 입력</strong> 버튼을 눌러
               날짜, 거래처, 내용, 금액만 입력하면 끝납니다. 부가세(포함/별도/면세)는 버튼 하나로 자동 계산되며,
               수량·단가나 영수증 종류가 필요할 때만 <code>상세 정보 더 입력하기</code>를 펼쳐 입력하면 됩니다.
             </li>
