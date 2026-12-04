@@ -24,7 +24,6 @@
   <link rel="stylesheet" href="css/sales.css">
   <link rel="stylesheet" href="css/work-guide.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="js/auth-role.js"></script>
   <script defer src="js/meals.js"></script>
   <script defer src="js/overtime.js"></script>
@@ -32,9 +31,6 @@
   <script defer src="js/payslip.js"></script>
   <script defer src="js/sales-core.js"></script>
   <script defer src="js/sales-tx.js"></script>
-  <script defer src="js/sales-inventory.js"></script>
-  <script defer src="js/sales-cash.js"></script>
-  <script defer src="js/sales-vat.js"></script>
   <script defer src="js/work-guide.js"></script>
 </head>
 
@@ -120,18 +116,6 @@
       <button type="button" role="tab" id="tabSalesTx" class="meals-tab" data-tab="sales-tx" aria-selected="false">
         <span class="tab-icon" aria-hidden="true">🧾</span>
         <span class="tab-label">매입·매출</span>
-      </button>
-      <button type="button" role="tab" id="tabSalesInventory" class="meals-tab" data-tab="sales-inventory" aria-selected="false">
-        <span class="tab-icon" aria-hidden="true">📦</span>
-        <span class="tab-label">재고·품목</span>
-      </button>
-      <button type="button" role="tab" id="tabSalesCash" class="meals-tab" data-tab="sales-cash" aria-selected="false">
-        <span class="tab-icon" aria-hidden="true">💰</span>
-        <span class="tab-label">입출금</span>
-      </button>
-      <button type="button" role="tab" id="tabSalesVat" class="meals-tab" data-tab="sales-vat" aria-selected="false">
-        <span class="tab-icon" aria-hidden="true">📊</span>
-        <span class="tab-label">부가세·결산</span>
       </button>
       <button type="button" role="tab" id="tabSalesAccounts" class="meals-tab" data-tab="accounts" aria-selected="false" hidden>
         <span class="tab-icon" aria-hidden="true">👥</span>
@@ -1088,15 +1072,14 @@
     </section>
 
     <!-- ============================================================
-         매입매출 탭 1: 매입·매출 전표 관리 (거래처 · 홈택스 엑셀 연동)
+         매입매출 관리: 간편 매입·매출장 (초보자 친화 단일 화면)
          ============================================================ -->
     <section id="panelSalesTx" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabSalesTx" tabindex="0" hidden>
       <div class="meals-card sales-action-card no-print">
         <div class="sales-top-actions">
-          <button type="button" id="salesBtnNewTx" class="btn btn-primary btn-sm">+ 매입·매출 입력</button>
+          <button type="button" id="salesBtnNewSale" class="btn btn-primary btn-sm">+ 매출 기록</button>
+          <button type="button" id="salesBtnNewPurchase" class="btn btn-secondary btn-sm sales-btn-purchase">+ 매입 기록</button>
           <button type="button" id="salesBtnManagePartners" class="btn btn-secondary btn-sm">🏢 거래처 관리</button>
-          <button type="button" id="salesBtnHometaxImport" class="btn btn-secondary btn-sm">📥 홈택스 가져오기</button>
-          <button type="button" id="salesBtnHometaxExport" class="btn btn-secondary btn-sm">📤 홈택스 일괄발급</button>
         </div>
       </div>
 
@@ -1129,15 +1112,14 @@
           </div>
         </div>
 
-        <div class="sales-filter-grid">
-          <div class="form-group">
-            <label for="salesTxTypeFilter" class="field-label">구분</label>
-            <select id="salesTxTypeFilter" class="form-control">
-              <option value="all">전체 (매출+매입)</option>
-              <option value="sale">매출만</option>
-              <option value="purchase">매입만</option>
-            </select>
-          </div>
+        <div class="segment-group sales-quick-filter-group" role="radiogroup" aria-label="내역 빠른 필터">
+          <button type="button" class="segment-btn active" data-sales-quick-filter="all" aria-pressed="true">전체</button>
+          <button type="button" class="segment-btn" data-sales-quick-filter="sale" aria-pressed="false">매출만</button>
+          <button type="button" class="segment-btn" data-sales-quick-filter="purchase" aria-pressed="false">매입만</button>
+          <button type="button" class="segment-btn" data-sales-quick-filter="unpaid" aria-pressed="false">미정산만</button>
+        </div>
+
+        <div class="sales-filter-row">
           <div class="form-group">
             <label for="salesTxPartnerFilter" class="field-label">거래처</label>
             <select id="salesTxPartnerFilter" class="form-control">
@@ -1145,16 +1127,8 @@
             </select>
           </div>
           <div class="form-group">
-            <label for="salesTxPaymentFilter" class="field-label">결제상태</label>
-            <select id="salesTxPaymentFilter" class="form-control">
-              <option value="all">전체 상태</option>
-              <option value="unpaid_only">미수·미지급만</option>
-              <option value="paid">완납만</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="salesTxSearchInput" class="field-label">품목/메모 검색</label>
-            <input type="search" id="salesTxSearchInput" class="form-control" placeholder="거래처, 품목명, 비고">
+            <label for="salesTxSearchInput" class="field-label">검색</label>
+            <input type="search" id="salesTxSearchInput" class="form-control" placeholder="거래처, 내용, 메모 검색">
           </div>
         </div>
       </div>
@@ -1162,28 +1136,28 @@
       <!-- KPI 요약 4종 -->
       <div class="sales-kpi-grid" aria-live="polite">
         <div class="sales-kpi-card is-sale">
-          <span class="kpi-label">총 매출액 (VAT포함)</span>
+          <span class="kpi-label">매출 합계</span>
           <strong id="salesKpiSaleTotal" class="kpi-value">0원</strong>
-          <small id="salesKpiSaleSub" class="sales-kpi-sub">공급가 0원 · 0건</small>
+          <small id="salesKpiSaleSub" class="sales-kpi-sub">0건 · 부가세 제외 0원</small>
         </div>
         <div class="sales-kpi-card is-purchase">
-          <span class="kpi-label">총 매입액 (VAT포함)</span>
+          <span class="kpi-label">매입 합계</span>
           <strong id="salesKpiPurchaseTotal" class="kpi-value">0원</strong>
-          <small id="salesKpiPurchaseSub" class="sales-kpi-sub">공급가 0원 · 0건</small>
+          <small id="salesKpiPurchaseSub" class="sales-kpi-sub">0건 · 부가세 제외 0원</small>
         </div>
-        <div class="sales-kpi-card">
-          <span class="kpi-label">매출 − 매입 차액 (공급가)</span>
+        <div id="salesKpiNetCard" class="sales-kpi-card">
+          <span class="kpi-label">순차액 (매출 − 매입)</span>
           <strong id="salesKpiNetMargin" class="kpi-value">0원</strong>
-          <small id="salesKpiMarginSub" class="sales-kpi-sub">부가세 포함 차액 0원</small>
+          <small id="salesKpiMarginSub" class="sales-kpi-sub">부가세 제외 차액 0원</small>
         </div>
-        <div class="sales-kpi-card is-warn">
-          <span class="kpi-label">미수금 / 미지급금</span>
-          <strong id="salesKpiReceivablePayable" class="kpi-value">0 / 0원</strong>
-          <small class="sales-kpi-sub">기간 내 미결제 잔액</small>
-        </div>
+        <button type="button" id="salesKpiUnpaidCard" class="sales-kpi-card sales-kpi-card-btn is-warn" title="클릭하면 미정산 내역만 모아봅니다">
+          <span class="kpi-label">받을 돈 / 줄 돈</span>
+          <strong id="salesKpiReceivablePayable" class="kpi-value">0원 / 0원</strong>
+          <small class="sales-kpi-sub">클릭하면 미정산만 모아보기</small>
+        </button>
       </div>
 
-      <!-- 매입·매출 전표 목록 테이블 -->
+      <!-- 매입·매출 내역 목록 테이블 -->
       <section id="salesTxTableCard" class="meals-card" aria-labelledby="salesTxListHeading">
         <div class="card-header-row wrap-header">
           <h2 id="salesTxListHeading" class="card-title">
@@ -1191,24 +1165,23 @@
           </h2>
           <div class="toolbar-actions no-print">
             <button type="button" id="salesBtnPrintTxList" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
-            <button type="button" id="salesBtnCsvTxList" class="btn btn-secondary btn-sm">⬇️ CSV</button>
+            <button type="button" id="salesBtnCsvTxList" class="btn btn-secondary btn-sm">⬇️ 엑셀(CSV)</button>
           </div>
         </div>
 
-        <div id="salesTxEmpty" class="empty-inline" hidden>선택한 조건에 등록된 매입·매출 내역이 없습니다.</div>
+        <div id="salesTxEmpty" class="empty-inline" hidden>선택한 조건에 등록된 매입·매출 내역이 없습니다. 위 버튼에서 바로 기록해 보세요.</div>
 
         <div id="salesTxTableWrap" tabindex="0" role="region" aria-labelledby="salesTxListHeading" class="table-wrapper" hidden>
           <table class="meals-table sales-tx-table">
-            <caption class="visually-hidden">선택한 기간의 매입 및 매출 전표 내역</caption>
+            <caption class="visually-hidden">선택한 기간의 매입 및 매출 내역</caption>
             <thead>
               <tr>
                 <th scope="col">날짜</th>
                 <th scope="col">구분</th>
                 <th scope="col">거래처</th>
-                <th scope="col">품목 · 수량</th>
-                <th scope="col" class="num-col">공급가 / VAT</th>
-                <th scope="col" class="num-col">합계</th>
-                <th scope="col">증빙 · 결제</th>
+                <th scope="col">내용</th>
+                <th scope="col" class="num-col">금액</th>
+                <th scope="col">정산</th>
                 <th scope="col" class="action-col no-print">관리</th>
               </tr>
             </thead>
@@ -1219,408 +1192,6 @@
       </section>
     </section>
 
-    <!-- ============================================================
-         매입매출 탭 2: 재고·품목 관리 (원자재 · 부자재 · 완제품 · 수불부)
-         ============================================================ -->
-    <section id="panelSalesInventory" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabSalesInventory" tabindex="0" hidden>
-      <div class="meals-card sales-action-card no-print">
-        <div class="sales-top-actions">
-          <button type="button" id="salesBtnNewItem" class="btn btn-primary btn-sm">+ 품목 등록</button>
-          <button type="button" id="salesBtnNewStockMove" class="btn btn-secondary btn-sm">📦 입출고·생산 등록</button>
-        </div>
-      </div>
-
-      <div class="sales-kpi-grid" aria-live="polite">
-        <div class="sales-kpi-card">
-          <span class="kpi-label">등록 품목 수</span>
-          <strong id="salesInvKpiCount" class="kpi-value">0종</strong>
-          <small class="sales-kpi-sub">원자재·부자재·완제품</small>
-        </div>
-        <div class="sales-kpi-card is-danger">
-          <span class="kpi-label">안전재고 부족</span>
-          <strong id="salesInvKpiLowCount" class="kpi-value">0종</strong>
-          <small class="sales-kpi-sub">즉시 발주·생산 점검 필요</small>
-        </div>
-        <div class="sales-kpi-card">
-          <span class="kpi-label">완제품 / 원·부자재</span>
-          <strong id="salesInvKpiBreakdown" class="kpi-value">0 / 0종</strong>
-          <small class="sales-kpi-sub">제조 구성 현황</small>
-        </div>
-        <div class="sales-kpi-card is-sale">
-          <span class="kpi-label">총 재고 평가액 (매입가)</span>
-          <strong id="salesInvKpiValue" class="kpi-value">0원</strong>
-          <small class="sales-kpi-sub">현재고 × 기준 매입단가</small>
-        </div>
-      </div>
-
-      <div class="meals-card no-print">
-        <div class="sales-inv-filter-row">
-          <div class="form-group">
-            <label for="salesInvCategoryFilter" class="field-label">품목 분류</label>
-            <select id="salesInvCategoryFilter" class="form-control">
-              <option value="all">전체 분류</option>
-              <option value="raw">원자재</option>
-              <option value="sub">부자재</option>
-              <option value="finished">완제품</option>
-              <option value="goods">상품</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="salesInvSearchInput" class="field-label">품목 검색</label>
-            <input type="search" id="salesInvSearchInput" class="form-control" placeholder="품목명, 규격, 품목코드">
-          </div>
-          <label class="checkbox-row sales-low-check">
-            <input type="checkbox" id="salesInvLowOnlyCheck">
-            <span>안전재고 부족만 보기</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- 품목별 현재고 현황 -->
-      <section id="salesInvItemsCard" class="meals-card" aria-labelledby="salesInvItemsHeading">
-        <div class="card-header-row wrap-header">
-          <h2 id="salesInvItemsHeading" class="card-title">
-            재고 현황 <span id="salesInvCountPill" class="count-pill">0종</span>
-          </h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="salesBtnPrintInv" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
-            <button type="button" id="salesBtnCsvInv" class="btn btn-secondary btn-sm">⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div id="salesInvEmpty" class="empty-inline" hidden>등록된 품목이 없습니다. 상단의 <strong>+ 품목 등록</strong> 버튼을 눌러 원자재·완제품을 추가하세요.</div>
-
-        <div id="salesInvTableWrap" tabindex="0" role="region" aria-labelledby="salesInvItemsHeading" class="table-wrapper" hidden>
-          <table class="meals-table sales-inv-table">
-            <caption class="visually-hidden">품목별 현재고 및 안전재고 현황</caption>
-            <thead>
-              <tr>
-                <th scope="col">품목명 · 분류</th>
-                <th scope="col">규격 · 단위</th>
-                <th scope="col" class="num-col">현재고 / 안전재고</th>
-                <th scope="col" class="num-col">매입 / 매출단가</th>
-                <th scope="col" class="num-col">재고 평가액</th>
-                <th scope="col" class="action-col no-print">관리</th>
-              </tr>
-            </thead>
-            <tbody id="salesInvTableBody"></tbody>
-            <tfoot id="salesInvTableFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-
-      <!-- 재고 수불 이력 -->
-      <section id="salesInvMovesCard" class="meals-card" aria-labelledby="salesInvMovesHeading">
-        <div class="card-header-row wrap-header">
-          <h2 id="salesInvMovesHeading" class="card-title">
-            입출고·생산 수불 이력 <span id="salesMovesCountPill" class="count-pill">0건</span>
-          </h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="salesBtnPrintMoves" class="btn btn-primary btn-sm">🖨️ 수불부 인쇄</button>
-            <button type="button" id="salesBtnCsvMoves" class="btn btn-secondary btn-sm">⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div class="date-range-inputs no-print" style="margin-bottom: 10px;">
-          <div class="form-group">
-            <label for="salesMovesStartDate" class="field-label">조회 시작일</label>
-            <input type="date" id="salesMovesStartDate" class="form-control">
-          </div>
-          <div class="form-group">
-            <label for="salesMovesEndDate" class="field-label">조회 종료일</label>
-            <input type="date" id="salesMovesEndDate" class="form-control">
-          </div>
-        </div>
-
-        <div id="salesMovesEmpty" class="empty-inline" hidden>선택한 기간에 재고 변동 이력이 없습니다.</div>
-
-        <div id="salesMovesTableWrap" tabindex="0" role="region" aria-labelledby="salesInvMovesHeading" class="table-wrapper" hidden>
-          <table class="meals-table sales-moves-table">
-            <caption class="visually-hidden">기간별 재고 입출고 및 생산 수불 이력</caption>
-            <thead>
-              <tr>
-                <th scope="col">일자</th>
-                <th scope="col">구분</th>
-                <th scope="col">품목</th>
-                <th scope="col" class="num-col">변동수량</th>
-                <th scope="col" class="num-col">변동 후 재고</th>
-                <th scope="col">메모</th>
-                <th scope="col" class="action-col no-print">관리</th>
-              </tr>
-            </thead>
-            <tbody id="salesMovesTableBody"></tbody>
-          </table>
-        </div>
-      </section>
-    </section>
-
-    <!-- ============================================================
-         매입매출 탭 3: 입출금 · 계좌 잔액 · 외상(미수/미지급) 정산
-         ============================================================ -->
-    <section id="panelSalesCash" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabSalesCash" tabindex="0" hidden>
-      <div class="meals-card sales-action-card no-print">
-        <div class="sales-top-actions">
-          <button type="button" id="salesBtnNewCash" class="btn btn-primary btn-sm">+ 입출금 기록</button>
-          <button type="button" id="salesBtnManageAccounts" class="btn btn-secondary btn-sm">🏦 계좌 관리</button>
-          <button type="button" id="salesBtnBankImport" class="btn btn-secondary btn-sm">📥 은행 엑셀 업로드</button>
-        </div>
-      </div>
-
-      <!-- 계좌별 현재 잔액 -->
-      <div id="salesAccountBalanceGrid" class="sales-account-grid" aria-live="polite"></div>
-
-      <!-- 입출금 기간 필터 & KPI -->
-      <div class="meals-card summary-filter-card no-print">
-        <div class="date-range-inputs">
-          <div class="form-group">
-            <label for="salesCashStartDate" class="field-label">시작일</label>
-            <input type="date" id="salesCashStartDate" class="form-control">
-          </div>
-          <div class="form-group">
-            <label for="salesCashEndDate" class="field-label">종료일</label>
-            <input type="date" id="salesCashEndDate" class="form-control">
-          </div>
-        </div>
-        <div class="sales-filter-grid">
-          <div class="form-group">
-            <label for="salesCashFlowFilter" class="field-label">구분</label>
-            <select id="salesCashFlowFilter" class="form-control">
-              <option value="all">전체 (입금+출금)</option>
-              <option value="in">입금만</option>
-              <option value="out">출금만</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="salesCashAccountFilter" class="field-label">계좌</label>
-            <select id="salesCashAccountFilter" class="form-control">
-              <option value="all">전체 계좌</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div class="sales-kpi-grid" aria-live="polite">
-        <div class="sales-kpi-card is-sale">
-          <span class="kpi-label">기간 입금 합계</span>
-          <strong id="salesCashKpiIn" class="kpi-value">0원</strong>
-        </div>
-        <div class="sales-kpi-card is-danger">
-          <span class="kpi-label">기간 출금 합계</span>
-          <strong id="salesCashKpiOut" class="kpi-value">0원</strong>
-        </div>
-        <div class="sales-kpi-card">
-          <span class="kpi-label">기간 순현금흐름</span>
-          <strong id="salesCashKpiNet" class="kpi-value">0원</strong>
-        </div>
-        <div class="sales-kpi-card is-purchase">
-          <span class="kpi-label">전체 계좌 총 잔액</span>
-          <strong id="salesCashKpiTotalBalance" class="kpi-value">0원</strong>
-        </div>
-      </div>
-
-      <!-- 미수금 / 미지급금 원클릭 정산 -->
-      <section id="salesUnpaidCard" class="meals-card no-print" aria-labelledby="salesUnpaidHeading">
-        <div class="card-header-row wrap-header">
-          <h2 id="salesUnpaidHeading" class="card-title">
-            미수금 · 미지급금 정산 <span id="salesUnpaidCountPill" class="count-pill">0건</span>
-          </h2>
-          <div class="segment-group sales-unpaid-segment" role="radiogroup" aria-label="미결제 내역 필터">
-            <button type="button" class="segment-btn active" data-sales-unpaid-filter="all" aria-pressed="true">전체</button>
-            <button type="button" class="segment-btn" data-sales-unpaid-filter="sale" aria-pressed="false">미수금</button>
-            <button type="button" class="segment-btn" data-sales-unpaid-filter="purchase" aria-pressed="false">미지급금</button>
-          </div>
-        </div>
-        <div id="salesUnpaidEmpty" class="empty-inline" hidden>미수금이나 미지급금으로 남아 있는 전표가 없습니다.</div>
-        <div id="salesUnpaidList" class="sales-unpaid-list"></div>
-      </section>
-
-      <!-- 입출금 장부 테이블 -->
-      <section id="salesCashLedgerCard" class="meals-card" aria-labelledby="salesCashLedgerHeading">
-        <div class="card-header-row wrap-header">
-          <h2 id="salesCashLedgerHeading" class="card-title">
-            입출금 장부 <span id="salesCashCountPill" class="count-pill">0건</span>
-          </h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="salesBtnPrintCash" class="btn btn-primary btn-sm">🖨️ 인쇄</button>
-            <button type="button" id="salesBtnCsvCash" class="btn btn-secondary btn-sm">⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div id="salesCashEmpty" class="empty-inline" hidden>선택한 조건의 입출금 내역이 없습니다.</div>
-
-        <div id="salesCashTableWrap" tabindex="0" role="region" aria-labelledby="salesCashLedgerHeading" class="table-wrapper" hidden>
-          <table class="meals-table sales-cash-table">
-            <caption class="visually-hidden">기간별 입출금 장부 내역</caption>
-            <thead>
-              <tr>
-                <th scope="col">일자</th>
-                <th scope="col">구분</th>
-                <th scope="col">계좌</th>
-                <th scope="col">분류</th>
-                <th scope="col">거래처</th>
-                <th scope="col" class="num-col">금액</th>
-                <th scope="col">메모</th>
-                <th scope="col" class="action-col no-print">관리</th>
-              </tr>
-            </thead>
-            <tbody id="salesCashTableBody"></tbody>
-            <tfoot id="salesCashTableFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-    </section>
-
-    <!-- ============================================================
-         매입매출 탭 4: 부가세 신고 집계 · 세금계산서 합계표 · 월별 손익
-         ============================================================ -->
-    <section id="panelSalesVat" class="meals-tabpanel" role="tabpanel" aria-labelledby="tabSalesVat" tabindex="0" hidden>
-      <div class="meals-card summary-filter-card no-print">
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="salesVatYearSelect" class="field-label">신고 연도</label>
-            <select id="salesVatYearSelect" class="form-control"></select>
-          </div>
-          <div class="form-group">
-            <span class="field-label">선택된 신고 기간</span>
-            <div id="salesVatPeriodBadge" class="summary-period-badge" style="margin-bottom: 0;">-</div>
-          </div>
-        </div>
-
-        <div class="preset-chip-row" role="group" aria-label="부가세 신고 기간 선택">
-          <button type="button" class="chip-btn active" data-vat-preset="q1">1기 예정 (1~3월)</button>
-          <button type="button" class="chip-btn" data-vat-preset="q2">1기 확정 (4~6월)</button>
-          <button type="button" class="chip-btn" data-vat-preset="h1">1기 전체 (1~6월)</button>
-          <button type="button" class="chip-btn" data-vat-preset="q3">2기 예정 (7~9월)</button>
-          <button type="button" class="chip-btn" data-vat-preset="q4">2기 확정 (10~12월)</button>
-          <button type="button" class="chip-btn" data-vat-preset="h2">2기 전체 (7~12월)</button>
-          <button type="button" class="chip-btn" data-vat-preset="year">연간</button>
-          <button type="button" class="chip-btn" data-vat-preset="custom">기간 지정</button>
-        </div>
-
-        <div id="salesVatCustomRangeWrap" class="date-range-inputs" hidden>
-          <div class="form-group">
-            <label for="salesVatStartDate" class="field-label">시작일</label>
-            <input type="date" id="salesVatStartDate" class="form-control">
-          </div>
-          <div class="form-group">
-            <label for="salesVatEndDate" class="field-label">종료일</label>
-            <input type="date" id="salesVatEndDate" class="form-control">
-          </div>
-        </div>
-      </div>
-
-      <!-- 예상 납부/환급 부가세 요약 -->
-      <div class="meals-card summary-kpi-card">
-        <div class="summary-kpi-grid">
-          <div class="summary-kpi-main">
-            <span id="salesVatNetLabel" class="kpi-label">예상 납부 부가세 (매출세액 − 공제 매입세액)</span>
-            <strong id="salesVatNetTax" class="summary-grand-total">0원</strong>
-          </div>
-          <div class="summary-kpi-subgrid">
-            <div class="summary-kpi-mini">
-              <span class="kpi-label">매출세액 (과세 매출)</span>
-              <strong id="salesVatSaleTax">0원</strong>
-            </div>
-            <div class="summary-kpi-mini">
-              <span class="kpi-label">공제 가능 매입세액</span>
-              <strong id="salesVatPurchaseTax">0원</strong>
-            </div>
-          </div>
-          <p id="salesVatExtraNote" class="sales-vat-note"></p>
-        </div>
-      </div>
-
-      <!-- 홈택스 신고서 항목별 집계 -->
-      <section id="salesVatEvidenceCard" class="meals-card" aria-labelledby="salesVatEvidenceHeading">
-        <div class="card-header-row wrap-header">
-          <h2 id="salesVatEvidenceHeading" class="card-title">부가세 신고 항목별 집계</h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="salesBtnPrintVatSummary" class="btn btn-primary btn-sm">🖨️ 요약서 인쇄</button>
-            <button type="button" id="salesBtnCsvVatSummary" class="btn btn-secondary btn-sm">⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="salesVatEvidenceHeading">
-          <table class="meals-table sales-vat-table">
-            <caption class="visually-hidden">증빙 및 과세유형별 부가세 신고 항목 집계표</caption>
-            <thead>
-              <tr>
-                <th scope="col">구분</th>
-                <th scope="col">신고 항목 (증빙 유형)</th>
-                <th scope="col" class="num-col">건수</th>
-                <th scope="col" class="num-col">공급가액</th>
-                <th scope="col" class="num-col">세액</th>
-                <th scope="col" class="num-col">합계금액</th>
-              </tr>
-            </thead>
-            <tbody id="salesVatEvidenceBody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- 매출처별 / 매입처별 세금계산서 합계표 -->
-      <section id="salesVatInvoiceCard" class="meals-card" aria-labelledby="salesVatInvoiceHeading">
-        <div class="card-header-row wrap-header">
-          <h2 id="salesVatInvoiceHeading" class="card-title">세금계산서 합계표 (거래처별)</h2>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="salesBtnPrintVatInvoices" class="btn btn-primary btn-sm">🖨️ 합계표 인쇄</button>
-            <button type="button" id="salesBtnCsvVatInvoices" class="btn btn-secondary btn-sm">⬇️ CSV</button>
-          </div>
-        </div>
-
-        <div class="segment-group no-print" style="margin-bottom: 12px;" role="radiogroup" aria-label="세금계산서 합계표 구분">
-          <button type="button" class="segment-btn active" data-vat-invoice-type="sale" aria-pressed="true">매출처별 합계표</button>
-          <button type="button" class="segment-btn" data-vat-invoice-type="purchase" aria-pressed="false">매입처별 합계표</button>
-        </div>
-
-        <div id="salesVatInvoiceEmpty" class="empty-inline" hidden>선택한 기간에 세금계산서 거래 내역이 없습니다.</div>
-
-        <div id="salesVatInvoiceTableWrap" tabindex="0" role="region" aria-labelledby="salesVatInvoiceHeading" class="table-wrapper" hidden>
-          <table class="meals-table sales-invoice-table">
-            <caption class="visually-hidden">거래처별 세금계산서 합계표</caption>
-            <thead>
-              <tr>
-                <th scope="col">No.</th>
-                <th scope="col">사업자등록번호</th>
-                <th scope="col">거래처명</th>
-                <th scope="col" class="num-col">매수</th>
-                <th scope="col" class="num-col">공급가액</th>
-                <th scope="col" class="num-col">세액</th>
-                <th scope="col" class="num-col">합계</th>
-              </tr>
-            </thead>
-            <tbody id="salesVatInvoiceBody"></tbody>
-            <tfoot id="salesVatInvoiceFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-
-      <!-- 월별 간이 손익표 -->
-      <section id="salesVatPnlCard" class="meals-card" aria-labelledby="salesVatPnlHeading">
-        <div class="card-header-row wrap-header">
-          <h2 id="salesVatPnlHeading" class="card-title">월별 간이 손익 현황</h2>
-        </div>
-
-        <div id="salesVatPnlEmpty" class="empty-inline" hidden>선택한 기간의 거래·경비 내역이 없습니다.</div>
-
-        <div id="salesVatPnlTableWrap" tabindex="0" role="region" aria-labelledby="salesVatPnlHeading" class="table-wrapper" hidden>
-          <table class="meals-table sales-pnl-table">
-            <caption class="visually-hidden">월별 매출, 매입, 경비 및 추정 영업이익</caption>
-            <thead>
-              <tr>
-                <th scope="col">연월</th>
-                <th scope="col" class="num-col">매출(공급가)</th>
-                <th scope="col" class="num-col">매입(공급가)</th>
-                <th scope="col" class="num-col">기타 경비 출금</th>
-                <th scope="col" class="num-col">추정 손익</th>
-              </tr>
-            </thead>
-            <tbody id="salesVatPnlBody"></tbody>
-            <tfoot id="salesVatPnlFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-    </section>
   </main>
 
   <!-- 연장근로 전용 인쇄 시트 (관리자용 일람표 / 근로자별 일람표) -->
@@ -2460,7 +2031,7 @@
     </div>
   </dialog>
 
-  <!-- 13. 거래처 추가/수정 모달 (정상 / 휴업 / 폐업 포함) -->
+  <!-- 13. 거래처 추가/수정 모달 (필수 항목 + 상세 정보 접기) -->
   <dialog id="salesPartnerFormDialog" class="meals-dialog" closedby="any" aria-labelledby="salesPartnerFormTitle">
     <div class="dialog-header">
       <h2 id="salesPartnerFormTitle">🏢 거래처 등록</h2>
@@ -2477,58 +2048,63 @@
           <label for="salesPartnerTypeSelect" class="field-label">거래 구분</label>
           <select id="salesPartnerTypeSelect" class="form-control">
             <option value="both">매출·매입 겸용</option>
-            <option value="customer">매출처 (고객)</option>
-            <option value="supplier">매입처 (공급사)</option>
+            <option value="customer">매출처 (돈 받을 곳)</option>
+            <option value="supplier">매입처 (돈 줄 곳)</option>
           </select>
         </div>
       </div>
 
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesPartnerStatusSelect" class="field-label">영업 상태</label>
-          <select id="salesPartnerStatusSelect" class="form-control">
-            <option value="active">정상 (영업중)</option>
-            <option value="suspended">휴업</option>
-            <option value="closed">폐업</option>
-          </select>
-        </div>
-        <div class="form-group" id="salesPartnerClosedDateWrap" hidden>
-          <label for="salesPartnerClosedDateInput" class="field-label">휴업·폐업 일자</label>
-          <input type="date" id="salesPartnerClosedDateInput" class="form-control">
-        </div>
-      </div>
+      <details id="salesPartnerExtraDetails" class="sales-details">
+        <summary>상세 정보 입력 (사업자번호·연락처·휴/폐업 상태)</summary>
+        <div class="sales-details-body">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="salesPartnerStatusSelect" class="field-label">영업 상태</label>
+              <select id="salesPartnerStatusSelect" class="form-control">
+                <option value="active">정상 (영업중)</option>
+                <option value="suspended">휴업</option>
+                <option value="closed">폐업</option>
+              </select>
+            </div>
+            <div class="form-group" id="salesPartnerClosedDateWrap" hidden>
+              <label for="salesPartnerClosedDateInput" class="field-label">휴업·폐업 일자</label>
+              <input type="date" id="salesPartnerClosedDateInput" class="form-control">
+            </div>
+          </div>
 
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesPartnerBizNoInput" class="field-label">사업자등록번호</label>
-          <input type="text" id="salesPartnerBizNoInput" class="form-control" placeholder="000-00-00000" maxlength="20">
-        </div>
-        <div class="form-group">
-          <label for="salesPartnerCeoInput" class="field-label">대표자명</label>
-          <input type="text" id="salesPartnerCeoInput" class="form-control" maxlength="40">
-        </div>
-      </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="salesPartnerBizNoInput" class="field-label">사업자등록번호</label>
+              <input type="text" id="salesPartnerBizNoInput" class="form-control" placeholder="000-00-00000" maxlength="20">
+            </div>
+            <div class="form-group">
+              <label for="salesPartnerCeoInput" class="field-label">대표자명</label>
+              <input type="text" id="salesPartnerCeoInput" class="form-control" maxlength="40">
+            </div>
+          </div>
 
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesPartnerPhoneInput" class="field-label">연락처</label>
-          <input type="text" id="salesPartnerPhoneInput" class="form-control" placeholder="010-0000-0000" maxlength="30">
-        </div>
-        <div class="form-group">
-          <label for="salesPartnerEmailInput" class="field-label">세금계산서 이메일</label>
-          <input type="email" id="salesPartnerEmailInput" class="form-control" placeholder="tax@example.com" maxlength="80">
-        </div>
-      </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="salesPartnerPhoneInput" class="field-label">연락처</label>
+              <input type="text" id="salesPartnerPhoneInput" class="form-control" placeholder="010-0000-0000" maxlength="30">
+            </div>
+            <div class="form-group">
+              <label for="salesPartnerEmailInput" class="field-label">이메일 (선택)</label>
+              <input type="email" id="salesPartnerEmailInput" class="form-control" placeholder="example@company.com" maxlength="80">
+            </div>
+          </div>
 
-      <div class="form-group">
-        <label for="salesPartnerAddressInput" class="field-label">사업장 주소</label>
-        <input type="text" id="salesPartnerAddressInput" class="form-control" maxlength="160">
-      </div>
+          <div class="form-group">
+            <label for="salesPartnerAddressInput" class="field-label">사업장 주소</label>
+            <input type="text" id="salesPartnerAddressInput" class="form-control" maxlength="160">
+          </div>
 
-      <div class="form-group">
-        <label for="salesPartnerMemoInput" class="field-label">메모 (선택)</label>
-        <input type="text" id="salesPartnerMemoInput" class="form-control" maxlength="120">
-      </div>
+          <div class="form-group">
+            <label for="salesPartnerMemoInput" class="field-label">메모 (선택)</label>
+            <input type="text" id="salesPartnerMemoInput" class="form-control" maxlength="120">
+          </div>
+        </div>
+      </details>
 
       <div class="dialog-actions">
         <button type="button" id="salesBtnDeletePartner" class="btn btn-danger" style="margin-right: auto;" hidden>삭제</button>
@@ -2538,583 +2114,145 @@
     </form>
   </dialog>
 
-  <!-- 14. 매입·매출 전표 입력/수정 모달 -->
+  <!-- 14. 간편 매입·매출 입력/수정 모달 -->
   <dialog id="salesTxDialog" class="meals-dialog meals-dialog-wide" closedby="any" aria-labelledby="salesTxDialogTitle">
     <div class="dialog-header">
-      <h2 id="salesTxDialogTitle">🧾 매입·매출 입력</h2>
+      <h2 id="salesTxDialogTitle">🧾 매출 기록하기</h2>
       <button type="button" class="dialog-close-btn" data-close-dialog="salesTxDialog" aria-label="닫기">✕</button>
     </div>
     <form id="salesTxForm" class="dialog-form">
       <input type="hidden" id="salesTxEditId">
+
       <div class="form-row-2">
         <div class="form-group">
-          <span class="field-label">거래 구분</span>
+          <span class="field-label">구분</span>
           <div class="segment-group" role="radiogroup" aria-label="매출 매입 구분">
-            <button type="button" class="segment-btn active" data-tx-form-type="sale" aria-pressed="true">매출 (+)</button>
-            <button type="button" class="segment-btn" data-tx-form-type="purchase" aria-pressed="false">매입 (−)</button>
+            <button type="button" class="segment-btn active" data-tx-form-type="sale" aria-pressed="true">매출 (판 것)</button>
+            <button type="button" class="segment-btn" data-tx-form-type="purchase" aria-pressed="false">매입 (산 것)</button>
           </div>
         </div>
         <div class="form-group">
-          <label for="salesTxDateInput" class="field-label">거래일자 (필수)</label>
+          <label for="salesTxDateInput" class="field-label">거래 날짜 (필수)</label>
           <input type="date" id="salesTxDateInput" class="form-control" required>
         </div>
       </div>
 
       <div class="form-group">
         <div class="label-with-action">
-          <label for="salesTxPartnerSelect" class="field-label">거래처 선택</label>
-          <button type="button" id="salesTxBtnQuickPartner" class="btn-link-sm">+ 거래처 추가</button>
+          <label for="salesTxPartnerSelect" class="field-label">거래처 (필수)</label>
+          <button type="button" id="salesTxBtnQuickPartner" class="btn-link-sm">+ 새 거래처</button>
         </div>
         <select id="salesTxPartnerSelect" class="form-control">
-          <option value="">직접 입력 (아래 상호명 기입)</option>
+          <option value="">직접 입력 (아래에 거래처 이름 적기)</option>
         </select>
       </div>
 
-      <div id="salesTxPartnerManualWrap" class="form-row-2">
-        <div class="form-group">
-          <label for="salesTxPartnerNameInput" class="field-label">거래처명 (필수)</label>
-          <input type="text" id="salesTxPartnerNameInput" class="form-control" placeholder="거래처명 입력" required maxlength="80">
-        </div>
-        <div class="form-group">
-          <label for="salesTxPartnerBizNoInput" class="field-label">사업자번호 (선택)</label>
-          <input type="text" id="salesTxPartnerBizNoInput" class="form-control" placeholder="000-00-00000" maxlength="20">
-        </div>
+      <div id="salesTxPartnerManualWrap" class="form-group">
+        <label for="salesTxPartnerNameInput" class="field-label">거래처 이름 (필수)</label>
+        <input type="text" id="salesTxPartnerNameInput" class="form-control" placeholder="예: 홍길동상사" required maxlength="80">
       </div>
 
       <div id="salesTxPartnerWarn" class="meals-alert meals-alert-warning" hidden></div>
 
-      <div class="form-row-2">
-        <div class="form-group">
-          <div class="label-with-action">
-            <label for="salesTxItemSelect" class="field-label">품목 선택 (재고 품목)</label>
-            <button type="button" id="salesTxBtnQuickItem" class="btn-link-sm">+ 품목 추가</button>
-          </div>
-          <select id="salesTxItemSelect" class="form-control">
-            <option value="">직접 입력 (재고 미연동)</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="salesTxItemNameInput" class="field-label">품목명 (필수)</label>
-          <input type="text" id="salesTxItemNameInput" class="form-control" placeholder="예: 알루미늄 브라켓" required maxlength="80">
-        </div>
+      <div class="form-group">
+        <label for="salesTxItemNameInput" class="field-label">내용 / 품목명 (필수)</label>
+        <input type="text" id="salesTxItemNameInput" class="form-control" list="salesItemSuggestions" placeholder="예: 제품 납품, 원자재 구매, 배송비" required maxlength="80">
+        <datalist id="salesItemSuggestions"></datalist>
       </div>
 
-      <div class="sales-tx-calc-row">
-        <div class="form-group">
-          <label for="salesTxSpecInput" class="field-label">규격</label>
-          <input type="text" id="salesTxSpecInput" class="form-control" placeholder="규격" maxlength="40">
-        </div>
-        <div class="form-group">
-          <label for="salesTxUnitInput" class="field-label">단위</label>
-          <input type="text" id="salesTxUnitInput" class="form-control" value="EA" maxlength="16">
-        </div>
-        <div class="form-group">
-          <label for="salesTxQtyInput" class="field-label">수량</label>
-          <input type="number" id="salesTxQtyInput" class="form-control" min="0.01" step="0.01" value="1" inputmode="decimal" required>
-        </div>
-        <div class="form-group">
-          <label for="salesTxUnitPriceInput" class="field-label">단가 (원)</label>
-          <input type="number" id="salesTxUnitPriceInput" class="form-control" min="0" step="1" value="0" inputmode="numeric" required>
-        </div>
+      <div class="form-group">
+        <label for="salesTxAmountInput" class="field-label">금액 (원, 필수)</label>
+        <input type="number" id="salesTxAmountInput" class="form-control sales-amount-input" min="0" step="1" value="" placeholder="실제 거래 금액 입력 (예: 110000)" inputmode="numeric" required>
       </div>
 
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesTxTaxTypeSelect" class="field-label">과세 구분</label>
-          <select id="salesTxTaxTypeSelect" class="form-control">
-            <option value="taxable">과세 (10%)</option>
-            <option value="zero_rated">영세 (0%)</option>
-            <option value="exempt">면세</option>
-          </select>
+      <div class="form-group">
+        <span class="field-label">부가세 계산</span>
+        <div class="segment-group" role="radiogroup" aria-label="부가세 계산 방식">
+          <button type="button" class="segment-btn active" data-tx-vat-mode="included" aria-pressed="true">부가세 포함 (10%)</button>
+          <button type="button" class="segment-btn" data-tx-vat-mode="excluded" aria-pressed="false">부가세 별도 (+10%)</button>
+          <button type="button" class="segment-btn" data-tx-vat-mode="exempt" aria-pressed="false">부가세 없음 (면세)</button>
         </div>
-        <div class="form-group">
-          <label for="salesTxEvidenceSelect" class="field-label">증빙 유형</label>
-          <select id="salesTxEvidenceSelect" class="form-control">
-            <option value="tax_invoice">세금계산서</option>
-            <option value="card">신용·체크카드</option>
-            <option value="cash_receipt">현금영수증</option>
-            <option value="invoice">계산서 (면세)</option>
-            <option value="other">기타 (무증빙)</option>
-          </select>
-        </div>
+        <div id="salesTxCalcPreview" class="sales-calc-preview" aria-live="polite">공급가 0원 + 부가세 0원 = 합계 0원</div>
       </div>
 
-      <label class="checkbox-row">
-        <input type="checkbox" id="salesTxVatIncludedCheck">
-        <span>입력 단가(금액)에 부가세(10%) 포함됨 — 공급가·세액 자동 역산</span>
-      </label>
-
-      <div class="sales-tx-amounts-grid">
-        <div class="form-group">
-          <label for="salesTxSupplyInput" class="field-label">공급가액 (원)</label>
-          <input type="number" id="salesTxSupplyInput" class="form-control" min="0" step="1" value="0" inputmode="numeric" required>
+      <div class="form-group">
+        <span class="field-label">정산 상태 (돈 주고받았나요?)</span>
+        <div class="segment-group" role="radiogroup" aria-label="정산 상태">
+          <button type="button" id="salesTxBtnPayPaid" class="segment-btn active" data-tx-pay-status="paid" aria-pressed="true">받음 (정산 완료)</button>
+          <button type="button" id="salesTxBtnPayUnpaid" class="segment-btn" data-tx-pay-status="unpaid" aria-pressed="false">아직 못 받음 (미수)</button>
         </div>
-        <div class="form-group">
-          <label for="salesTxVatInput" class="field-label">부가세 (원)</label>
-          <input type="number" id="salesTxVatInput" class="form-control" min="0" step="1" value="0" inputmode="numeric" required>
-        </div>
-        <div class="form-group">
-          <label for="salesTxTotalInput" class="field-label">합계금액 (원)</label>
-          <input type="number" id="salesTxTotalInput" class="form-control" min="0" step="1" value="0" readonly>
-        </div>
-      </div>
-
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesTxPaymentStatusSelect" class="field-label">결제 상태</label>
-          <select id="salesTxPaymentStatusSelect" class="form-control">
-            <option value="unpaid">미수 / 미지급 (외상)</option>
-            <option value="paid">완납 (즉시 입출금)</option>
-          </select>
-        </div>
-        <div class="form-group" id="salesTxAccountWrap" hidden>
-          <label for="salesTxAccountSelect" class="field-label">입출금 계좌</label>
-          <select id="salesTxAccountSelect" class="form-control"></select>
-        </div>
-      </div>
-
-      <div id="salesTxOptionsRow" class="sales-tx-options-row">
-        <label class="checkbox-row" id="salesTxStockOptionWrap">
-          <input type="checkbox" id="salesTxApplyStockCheck" checked>
-          <span>재고 자동 반영 (매출=출고 / 매입=입고)</span>
-        </label>
-        <label class="checkbox-row" id="salesTxCashOptionWrap" hidden>
-          <input type="checkbox" id="salesTxAutoCashCheck" checked>
-          <span>입출금 장부에도 자동 기록</span>
-        </label>
       </div>
 
       <div class="form-group">
         <label for="salesTxMemoInput" class="field-label">메모 (선택)</label>
-        <input type="text" id="salesTxMemoInput" class="form-control" maxlength="120">
+        <input type="text" id="salesTxMemoInput" class="form-control" placeholder="필요한 메모를 간단히 남겨두세요" maxlength="120">
       </div>
+
+      <details id="salesTxDetailsWrap" class="sales-details">
+        <summary>상세 정보 더 입력하기 (수량·단가·영수증·세액 직접 수정)</summary>
+        <div class="sales-details-body">
+          <div class="sales-tx-calc-row">
+            <div class="form-group">
+              <label for="salesTxQtyInput" class="field-label">수량</label>
+              <input type="number" id="salesTxQtyInput" class="form-control" min="0.01" step="0.01" value="1" inputmode="decimal">
+            </div>
+            <div class="form-group">
+              <label for="salesTxUnitPriceInput" class="field-label">단가 (원)</label>
+              <input type="number" id="salesTxUnitPriceInput" class="form-control" min="0" step="1" value="0" inputmode="numeric">
+            </div>
+            <div class="form-group">
+              <label for="salesTxSpecInput" class="field-label">규격</label>
+              <input type="text" id="salesTxSpecInput" class="form-control" placeholder="규격" maxlength="40">
+            </div>
+            <div class="form-group">
+              <label for="salesTxUnitInput" class="field-label">단위</label>
+              <input type="text" id="salesTxUnitInput" class="form-control" value="EA" maxlength="16">
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="salesTxEvidenceSelect" class="field-label">영수증 / 증빙 종류</label>
+              <select id="salesTxEvidenceSelect" class="form-control">
+                <option value="tax_invoice">세금계산서</option>
+                <option value="card">카드</option>
+                <option value="cash_receipt">현금영수증</option>
+                <option value="invoice">계산서 (면세)</option>
+                <option value="other">계좌이체·현금 (기타)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="salesTxPartnerBizNoInput" class="field-label">사업자번호 (선택)</label>
+              <input type="text" id="salesTxPartnerBizNoInput" class="form-control" placeholder="000-00-00000" maxlength="20">
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="salesTxZeroRatedCheck">
+            <span>영세율(0%) 거래로 처리</span>
+          </label>
+
+          <div class="sales-tx-amounts-grid">
+            <div class="form-group">
+              <label for="salesTxSupplyInput" class="field-label">공급가액 (원)</label>
+              <input type="number" id="salesTxSupplyInput" class="form-control" min="0" step="1" value="0" inputmode="numeric">
+            </div>
+            <div class="form-group">
+              <label for="salesTxVatInput" class="field-label">부가세 (원)</label>
+              <input type="number" id="salesTxVatInput" class="form-control" min="0" step="1" value="0" inputmode="numeric">
+            </div>
+            <div class="form-group">
+              <label for="salesTxTotalInput" class="field-label">합계금액 (원)</label>
+              <input type="number" id="salesTxTotalInput" class="form-control" min="0" step="1" value="0" readonly>
+            </div>
+          </div>
+        </div>
+      </details>
 
       <div class="dialog-actions">
         <button type="button" id="salesBtnDeleteTx" class="btn btn-danger" style="margin-right: auto;" hidden>삭제</button>
         <button type="button" class="btn btn-secondary" data-close-dialog="salesTxDialog">취소</button>
         <button type="submit" id="salesBtnSubmitTx" class="btn btn-primary">저장</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 15. 홈택스 전자세금계산서 엑셀/CSV 가져오기 모달 (레벨 1) -->
-  <dialog id="salesHometaxImportDialog" class="meals-dialog meals-dialog-wide" closedby="any" aria-labelledby="salesHometaxImportTitle">
-    <div class="dialog-header">
-      <h2 id="salesHometaxImportTitle">📥 홈택스 세금계산서 엑셀/CSV 가져오기</h2>
-      <button type="button" class="dialog-close-btn" data-close-dialog="salesHometaxImportDialog" aria-label="닫기">✕</button>
-    </div>
-    <div class="dialog-form">
-      <p class="card-subtitle">홈택스 <strong>[전자세금계산서 → 목록조회 → 엑셀내려받기]</strong> 파일(<code>.xlsx</code>, <code>.xls</code>, <code>.csv</code>)을 선택하면 매입·매출 내역으로 일괄 등록합니다.</p>
-      <div class="form-row-2">
-        <div class="form-group">
-          <span class="field-label">가져올 구분</span>
-          <div class="segment-group" role="radiogroup" aria-label="홈택스 파일 구분">
-            <button type="button" class="segment-btn active" data-hometax-type="sale" aria-pressed="true">매출 세금계산서</button>
-            <button type="button" class="segment-btn" data-hometax-type="purchase" aria-pressed="false">매입 세금계산서</button>
-          </div>
-        </div>
-        <div class="form-group">
-          <label for="salesHometaxFileInput" class="field-label">엑셀/CSV 파일 선택</label>
-          <input type="file" id="salesHometaxFileInput" class="form-control" accept=".xlsx,.xls,.csv">
-        </div>
-      </div>
-      <div class="sales-tx-options-row">
-        <label class="checkbox-row">
-          <input type="checkbox" id="salesHometaxAutoPartnerCheck" checked>
-          <span>미등록 거래처 자동 등록</span>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" id="salesHometaxSkipDupCheck" checked>
-          <span>승인번호·동일전표 중복 건너뛰기</span>
-        </label>
-      </div>
-      <div id="salesHometaxStatusBanner" class="bulk-summary-banner" hidden></div>
-      <div id="salesHometaxPreviewWrap" class="table-wrapper" style="max-block-size: 38dvh;" hidden>
-        <table class="meals-table">
-          <thead>
-            <tr>
-              <th scope="col">상태</th>
-              <th scope="col">작성일자</th>
-              <th scope="col">거래처</th>
-              <th scope="col">품목</th>
-              <th scope="col" class="num-col">공급가액</th>
-              <th scope="col" class="num-col">세액</th>
-              <th scope="col" class="num-col">합계</th>
-            </tr>
-          </thead>
-          <tbody id="salesHometaxPreviewBody"></tbody>
-        </table>
-      </div>
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-secondary" data-close-dialog="salesHometaxImportDialog">닫기</button>
-        <button type="button" id="salesBtnConfirmHometaxImport" class="btn btn-primary" disabled>가져오기 실행</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- 16. 품목 등록/수정 모달 -->
-  <dialog id="salesItemDialog" class="meals-dialog" closedby="any" aria-labelledby="salesItemDialogTitle">
-    <div class="dialog-header">
-      <h2 id="salesItemDialogTitle">📦 품목 등록</h2>
-      <button type="button" class="dialog-close-btn" data-close-dialog="salesItemDialog" aria-label="닫기">✕</button>
-    </div>
-    <form id="salesItemForm" class="dialog-form">
-      <input type="hidden" id="salesItemEditId">
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesItemCategorySelect" class="field-label">품목 분류</label>
-          <select id="salesItemCategorySelect" class="form-control">
-            <option value="raw">원자재</option>
-            <option value="sub">부자재</option>
-            <option value="finished" selected>완제품</option>
-            <option value="goods">상품</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="salesItemCodeInput" class="field-label">품목코드 (선택)</label>
-          <input type="text" id="salesItemCodeInput" class="form-control" placeholder="예: MAT-001" maxlength="30">
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label for="salesItemNameInput" class="field-label">품목명 (필수)</label>
-        <input type="text" id="salesItemNameInput" class="form-control" placeholder="예: 스텐레스 판재 2T" required maxlength="80">
-      </div>
-
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesItemSpecInput" class="field-label">규격</label>
-          <input type="text" id="salesItemSpecInput" class="form-control" placeholder="예: 1000×2000" maxlength="40">
-        </div>
-        <div class="form-group">
-          <label for="salesItemUnitInput" class="field-label">단위</label>
-          <input type="text" id="salesItemUnitInput" class="form-control" value="EA" placeholder="EA, kg, BOX" maxlength="16">
-        </div>
-      </div>
-
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesItemPurchasePriceInput" class="field-label">기준 매입단가 (원)</label>
-          <input type="number" id="salesItemPurchasePriceInput" class="form-control" min="0" step="1" value="0" inputmode="numeric">
-        </div>
-        <div class="form-group">
-          <label for="salesItemSalePriceInput" class="field-label">기준 매출단가 (원)</label>
-          <input type="number" id="salesItemSalePriceInput" class="form-control" min="0" step="1" value="0" inputmode="numeric">
-        </div>
-      </div>
-
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesItemStockInput" class="field-label">현재고</label>
-          <input type="number" id="salesItemStockInput" class="form-control" step="0.01" value="0" inputmode="decimal">
-        </div>
-        <div class="form-group">
-          <label for="salesItemSafetyInput" class="field-label">안전재고 (부족 알림 기준)</label>
-          <input type="number" id="salesItemSafetyInput" class="form-control" min="0" step="0.01" value="0" inputmode="decimal">
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label for="salesItemMemoInput" class="field-label">메모 (선택)</label>
-        <input type="text" id="salesItemMemoInput" class="form-control" maxlength="120">
-      </div>
-
-      <div class="dialog-actions">
-        <button type="button" id="salesBtnDeleteItem" class="btn btn-danger" style="margin-right: auto;" hidden>삭제</button>
-        <button type="button" class="btn btn-secondary" data-close-dialog="salesItemDialog">취소</button>
-        <button type="submit" id="salesBtnSubmitItem" class="btn btn-primary">저장</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 17. 재고 입출고 · 생산 · 실사 모달 -->
-  <dialog id="salesStockMoveDialog" class="meals-dialog" closedby="any" aria-labelledby="salesStockMoveTitle">
-    <div class="dialog-header">
-      <h2 id="salesStockMoveTitle">📦 재고 입출고 · 생산 등록</h2>
-      <button type="button" class="dialog-close-btn" data-close-dialog="salesStockMoveDialog" aria-label="닫기">✕</button>
-    </div>
-    <form id="salesStockMoveForm" class="dialog-form">
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesMoveDateInput" class="field-label">일자</label>
-          <input type="date" id="salesMoveDateInput" class="form-control" required>
-        </div>
-        <div class="form-group">
-          <label for="salesMoveTypeSelect" class="field-label">변동 유형</label>
-          <select id="salesMoveTypeSelect" class="form-control">
-            <option value="in">입고 (+)</option>
-            <option value="out">출고 (−)</option>
-            <option value="prod_in">생산 완성 (+ 완제품)</option>
-            <option value="prod_out">생산 투입 (− 원·부자재)</option>
-            <option value="adjust">재고 실사 조정 (목표 재고 입력)</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label for="salesMoveItemSelect" class="field-label">품목 선택 (필수)</label>
-        <select id="salesMoveItemSelect" class="form-control" required></select>
-      </div>
-
-      <div id="salesMoveCurrentStockBanner" class="bulk-summary-banner" hidden></div>
-
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesMoveQtyInput" id="salesMoveQtyLabel" class="field-label">수량 (필수)</label>
-          <input type="number" id="salesMoveQtyInput" class="form-control" min="0" step="0.01" value="1" inputmode="decimal" required>
-        </div>
-        <div class="form-group">
-          <label for="salesMoveCostInput" class="field-label">단가 (원, 선택)</label>
-          <input type="number" id="salesMoveCostInput" class="form-control" min="0" step="1" value="0" inputmode="numeric">
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label for="salesMoveMemoInput" class="field-label">메모 (선택)</label>
-        <input type="text" id="salesMoveMemoInput" class="form-control" placeholder="예: 12월 1차 생산 투입, 창고 실사" maxlength="120">
-      </div>
-
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-secondary" data-close-dialog="salesStockMoveDialog">취소</button>
-        <button type="submit" id="salesBtnSubmitMove" class="btn btn-primary">반영 저장</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 18. 계좌 관리 모달 -->
-  <dialog id="salesAccountsDialog" class="meals-dialog" closedby="any" aria-labelledby="salesAccountsDialogTitle">
-    <div class="dialog-header">
-      <h2 id="salesAccountsDialogTitle">🏦 통장 · 현금 · 카드 계좌 관리</h2>
-      <button type="button" class="dialog-close-btn" data-close-dialog="salesAccountsDialog" aria-label="닫기">✕</button>
-    </div>
-    <div class="dialog-form">
-      <form id="salesAccountForm" class="sales-account-inline-form">
-        <input type="hidden" id="salesAccountEditId">
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="salesAccountNameInput" class="field-label">계좌/수단명</label>
-            <input type="text" id="salesAccountNameInput" class="form-control" placeholder="예: 기업은행 주거래" required maxlength="50">
-          </div>
-          <div class="form-group">
-            <label for="salesAccountTypeSelect" class="field-label">유형</label>
-            <select id="salesAccountTypeSelect" class="form-control">
-              <option value="bank">사업자 통장</option>
-              <option value="cash">현금 시재</option>
-              <option value="card">법인/사업용 카드</option>
-              <option value="other">기타</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="salesAccountOpeningInput" class="field-label">기초 잔액 (원)</label>
-            <input type="number" id="salesAccountOpeningInput" class="form-control" step="1" value="0" inputmode="numeric">
-          </div>
-          <div class="form-group">
-            <label for="salesAccountMemoInput" class="field-label">메모</label>
-            <input type="text" id="salesAccountMemoInput" class="form-control" maxlength="80">
-          </div>
-        </div>
-        <div class="dialog-actions">
-          <button type="button" id="salesBtnCancelAccountEdit" class="btn btn-secondary btn-sm" hidden>수정 취소</button>
-          <button type="submit" id="salesBtnSubmitAccount" class="btn btn-primary btn-sm">계좌 추가</button>
-        </div>
-      </form>
-      <div class="sales-accounts-list-header">
-        <h3 class="sales-accounts-list-title">등록된 계좌 목록</h3>
-        <button type="button" id="salesAccountsBtnBankImport" class="btn btn-primary btn-sm">📥 은행 엑셀 업로드</button>
-      </div>
-      <div id="salesAccountsListWrap" class="sales-accounts-list"></div>
-    </div>
-  </dialog>
-
-  <!-- 18-2. 인터넷뱅킹 거래내역 엑셀/CSV 업로드 모달 -->
-  <dialog id="salesBankImportDialog" class="meals-dialog meals-dialog-wide" closedby="any" aria-labelledby="salesBankImportTitle">
-    <div class="dialog-header">
-      <h2 id="salesBankImportTitle">📥 인터넷뱅킹 거래내역 엑셀 업로드</h2>
-      <button type="button" class="dialog-close-btn" data-close-dialog="salesBankImportDialog" aria-label="닫기">✕</button>
-    </div>
-    <div class="dialog-form">
-      <p class="card-subtitle">은행 인터넷뱅킹에서 내려받은 거래내역 파일(<code>.xlsx</code>, <code>.xls</code>, <code>.csv</code> — 국민·기업·신한·우리·하나·농협·카카오·토스 등)을 선택하면 입출금 장부로 일괄 등록합니다.</p>
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesBankImportAccountSelect" class="field-label">등록할 대상 계좌</label>
-          <select id="salesBankImportAccountSelect" class="form-control" required></select>
-        </div>
-        <div class="form-group">
-          <label for="salesBankImportFileInput" class="field-label">은행 엑셀/CSV 파일 선택</label>
-          <input type="file" id="salesBankImportFileInput" class="form-control" accept=".xlsx,.xls,.csv">
-        </div>
-      </div>
-
-      <div class="sales-tx-options-row">
-        <label class="checkbox-row">
-          <input type="checkbox" id="salesBankSkipDupCheck" checked>
-          <span>기존 입출금 내역과 중복 건너뛰기</span>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" id="salesBankAutoPartnerCheck" checked>
-          <span>적요·내용에서 등록 거래처 자동 매칭</span>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" id="salesBankAutoCategoryCheck" checked>
-          <span>키워드 기반 항목 분류 자동 지정</span>
-        </label>
-      </div>
-
-      <details id="salesBankColMapDetails" class="batch-paste-details" hidden>
-        <summary>⚙️ 엑셀 열(컬럼) 자동 인식 결과 확인 · 수동 조정</summary>
-        <div class="sales-bank-col-grid">
-          <div class="form-group">
-            <label for="salesBankColDate" class="field-label">거래일자 열</label>
-            <select id="salesBankColDate" class="form-control"></select>
-          </div>
-          <div class="form-group">
-            <label for="salesBankColIn" class="field-label">입금액 열</label>
-            <select id="salesBankColIn" class="form-control"></select>
-          </div>
-          <div class="form-group">
-            <label for="salesBankColOut" class="field-label">출금액 열</label>
-            <select id="salesBankColOut" class="form-control"></select>
-          </div>
-          <div class="form-group">
-            <label for="salesBankColSingle" class="field-label">단일금액 열(선택)</label>
-            <select id="salesBankColSingle" class="form-control"></select>
-          </div>
-          <div class="form-group">
-            <label for="salesBankColFlow" class="field-label">입출구분 열(선택)</label>
-            <select id="salesBankColFlow" class="form-control"></select>
-          </div>
-          <div class="form-group">
-            <label for="salesBankColDesc" class="field-label">내용/적요 열</label>
-            <select id="salesBankColDesc" class="form-control"></select>
-          </div>
-          <div class="form-group">
-            <label for="salesBankColCounterparty" class="field-label">의뢰인/상대방 열(선택)</label>
-            <select id="salesBankColCounterparty" class="form-control"></select>
-          </div>
-          <div class="form-group" style="justify-content: flex-end;">
-            <button type="button" id="salesBtnReapplyBankCols" class="btn btn-secondary btn-sm">열 매핑 다시 적용</button>
-          </div>
-        </div>
-      </details>
-
-      <div id="salesBankStatusBanner" class="bulk-summary-banner" hidden></div>
-
-      <div id="salesBankPreviewWrap" class="table-wrapper" style="max-block-size: 38dvh;" hidden>
-        <table class="meals-table">
-          <thead>
-            <tr>
-              <th scope="col"><input type="checkbox" id="salesBankSelectAllCheck" class="entry-select-checkbox" aria-label="전체 선택"></th>
-              <th scope="col">상태</th>
-              <th scope="col">일자</th>
-              <th scope="col">구분</th>
-              <th scope="col">항목 분류</th>
-              <th scope="col">거래처</th>
-              <th scope="col" class="num-col">금액</th>
-              <th scope="col">적요 / 메모</th>
-            </tr>
-          </thead>
-          <tbody id="salesBankPreviewBody"></tbody>
-        </table>
-      </div>
-
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-secondary" data-close-dialog="salesBankImportDialog">닫기</button>
-        <button type="button" id="salesBtnConfirmBankImport" class="btn btn-primary" disabled>선택 내역 일괄 등록</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- 19. 입출금 기록/수정 모달 -->
-  <dialog id="salesCashDialog" class="meals-dialog" closedby="any" aria-labelledby="salesCashDialogTitle">
-    <div class="dialog-header">
-      <h2 id="salesCashDialogTitle">💰 입출금 기록</h2>
-      <button type="button" class="dialog-close-btn" data-close-dialog="salesCashDialog" aria-label="닫기">✕</button>
-    </div>
-    <form id="salesCashForm" class="dialog-form">
-      <input type="hidden" id="salesCashEditId">
-      <div class="form-row-2">
-        <div class="form-group">
-          <span class="field-label">구분</span>
-          <div class="segment-group" role="radiogroup" aria-label="입금 출금 구분">
-            <button type="button" class="segment-btn active" data-cash-form-flow="in" aria-pressed="true">입금 (+)</button>
-            <button type="button" class="segment-btn" data-cash-form-flow="out" aria-pressed="false">출금 (−)</button>
-          </div>
-        </div>
-        <div class="form-group">
-          <label for="salesCashDateInput" class="field-label">일자</label>
-          <input type="date" id="salesCashDateInput" class="form-control" required>
-        </div>
-      </div>
-
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesCashAccountSelect" class="field-label">계좌/수단</label>
-          <select id="salesCashAccountSelect" class="form-control" required></select>
-        </div>
-        <div class="form-group">
-          <label for="salesCashCategorySelect" class="field-label">항목 분류</label>
-          <select id="salesCashCategorySelect" class="form-control"></select>
-        </div>
-      </div>
-
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesCashPartnerSelect" class="field-label">거래처 (선택)</label>
-          <select id="salesCashPartnerSelect" class="form-control">
-            <option value="">선택 안 함</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="salesCashAmountInput" class="field-label">금액 (원, 필수)</label>
-          <input type="number" id="salesCashAmountInput" class="form-control" min="1" step="1" required inputmode="numeric">
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label for="salesCashMemoInput" class="field-label">메모 (선택)</label>
-        <input type="text" id="salesCashMemoInput" class="form-control" placeholder="예: 12월 공장 월세, 급여 이체" maxlength="120">
-      </div>
-
-      <div class="dialog-actions">
-        <button type="button" id="salesBtnDeleteCash" class="btn btn-danger" style="margin-right: auto;" hidden>삭제</button>
-        <button type="button" class="btn btn-secondary" data-close-dialog="salesCashDialog">취소</button>
-        <button type="submit" id="salesBtnSubmitCash" class="btn btn-primary">저장</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 20. 미수금/미지급금 수금·지급 처리 모달 -->
-  <dialog id="salesSettleDialog" class="meals-dialog" closedby="any" aria-labelledby="salesSettleDialogTitle">
-    <div class="dialog-header">
-      <h2 id="salesSettleDialogTitle">💳 수금 · 지급 정산</h2>
-      <button type="button" class="dialog-close-btn" data-close-dialog="salesSettleDialog" aria-label="닫기">✕</button>
-    </div>
-    <form id="salesSettleForm" class="dialog-form">
-      <input type="hidden" id="salesSettleTxId">
-      <div id="salesSettleSummaryBanner" class="bulk-summary-banner"></div>
-      <div class="form-row-2">
-        <div class="form-group">
-          <label for="salesSettleDateInput" class="field-label">정산 일자</label>
-          <input type="date" id="salesSettleDateInput" class="form-control" required>
-        </div>
-        <div class="form-group">
-          <label for="salesSettleAccountSelect" class="field-label">입출금 계좌</label>
-          <select id="salesSettleAccountSelect" class="form-control" required></select>
-        </div>
-      </div>
-      <div class="form-group">
-        <label for="salesSettleAmountInput" class="field-label">정산 금액 (원)</label>
-        <input type="number" id="salesSettleAmountInput" class="form-control" min="1" step="1" required inputmode="numeric">
-      </div>
-      <div class="form-group">
-        <label for="salesSettleMemoInput" class="field-label">메모 (선택)</label>
-        <input type="text" id="salesSettleMemoInput" class="form-control" maxlength="120">
-      </div>
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-secondary" data-close-dialog="salesSettleDialog">취소</button>
-        <button type="submit" id="salesBtnSubmitSettle" class="btn btn-primary">정산 완료</button>
       </div>
     </form>
   </dialog>

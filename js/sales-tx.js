@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════
-   sales-tx.js — 매입·매출 전표 관리, 거래명세서, 홈택스 엑셀/CSV 연동(레벨 1)
+   sales-tx.js — 간편 매입·매출 내역 관리, 원클릭 정산, 거래명세서/CSV
    ══════════════════════════════════════════════════════ */
 
 (function () {
@@ -9,8 +9,8 @@
   const st = () => app().state;
 
   let formTxType = 'sale';
-  let hometaxImportType = 'sale';
-  let hometaxParsedRows = [];
+  let formVatMode = 'included'; // 'included' | 'excluded' | 'exempt'
+  let formPayStatus = 'paid';   // 'paid' | 'unpaid'
 
   function getTxRange() {
     const s = st();
@@ -36,19 +36,35 @@
 
     return s.transactions.filter((tx) => {
       if (tx.tx_date < range.start || tx.tx_date > range.end) return false;
-      if (s.txTypeFilter !== 'all' && tx.tx_type !== s.txTypeFilter) return false;
+      if (s.txQuickFilter === 'sale' && tx.tx_type !== 'sale') return false;
+      if (s.txQuickFilter === 'purchase' && tx.tx_type !== 'purchase') return false;
+      if (s.txQuickFilter === 'unpaid' && tx.payment_status === 'paid') return false;
+
       if (s.txPartnerFilter !== 'all') {
         const key = tx.partner_id ? `id:${Number(tx.partner_id)}` : `name:${tx.partner_name}`;
         if (key !== s.txPartnerFilter) return false;
       }
-      if (s.txPaymentFilter === 'unpaid_only' && tx.payment_status === 'paid') return false;
-      if (s.txPaymentFilter === 'paid' && tx.payment_status !== 'paid') return false;
       if (q) {
         const hay = `${tx.partner_name} ${tx.item_name} ${tx.spec} ${tx.memo} ${tx.partner_biz_no}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
+  }
+
+  function updateItemSuggestions() {
+    const datalist = document.getElementById('salesItemSuggestions');
+    if (!datalist) return;
+    const seen = new Set();
+    const options = [];
+    for (const tx of st().transactions) {
+      const name = String(tx.item_name || '').trim();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      options.push(`<option value="${app().escapeHtml(name)}"></option>`);
+      if (seen.size >= 40) break;
+    }
+    datalist.innerHTML = options.join('');
   }
 
   function syncTxFilterControls() {
@@ -58,6 +74,18 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
+
+    document.querySelectorAll('[data-sales-quick-filter]').forEach((btn) => {
+      const active = btn.dataset.salesQuickFilter === s.txQuickFilter;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    const unpaidCard = document.getElementById('salesKpiUnpaidCard');
+    if (unpaidCard) {
+      unpaidCard.classList.toggle('is-filter-active', s.txQuickFilter === 'unpaid');
+      unpaidCard.setAttribute('aria-pressed', String(s.txQuickFilter === 'unpaid'));
+    }
 
     const monthWrap = document.getElementById('salesTxMonthWrap');
     const rangeWrap = document.getElementById('salesTxRangeWrap');
@@ -92,9 +120,18 @@
     }
   }
 
+  function getEasyPayLabel(tx) {
+    if (tx.payment_status === 'paid') return '✓ 완료';
+    if (tx.payment_status === 'partial') {
+      return tx.tx_type === 'sale' ? '일부 받음' : '일부 보냄';
+    }
+    return tx.tx_type === 'sale' ? '미수 (클릭)' : '미지급 (클릭)';
+  }
+
   function render() {
     if (!app()) return;
     syncTxFilterControls();
+    updateItemSuggestions();
 
     const rows = getFilteredTransactions();
     const s = st();
@@ -132,12 +169,18 @@
     const netTotal = saleTotal - purchaseTotal;
 
     document.getElementById('salesKpiSaleTotal').textContent = app().formatWon(saleTotal);
-    document.getElementById('salesKpiSaleSub').textContent = `공급가 ${app().formatWon(saleSupply)} · ${saleCount}건`;
+    document.getElementById('salesKpiSaleSub').textContent = `${saleCount}건 · 부가세 제외 ${app().formatWon(saleSupply)}`;
     document.getElementById('salesKpiPurchaseTotal').textContent = app().formatWon(purchaseTotal);
-    document.getElementById('salesKpiPurchaseSub').textContent = `공급가 ${app().formatWon(purchaseSupply)} · ${purchaseCount}건`;
-    document.getElementById('salesKpiNetMargin').textContent = app().formatWon(netSupply);
-    document.getElementById('salesKpiMarginSub').textContent = `부가세 포함 차액 ${app().formatWon(netTotal)}`;
+    document.getElementById('salesKpiPurchaseSub').textContent = `${purchaseCount}건 · 부가세 제외 ${app().formatWon(purchaseSupply)}`;
+    document.getElementById('salesKpiNetMargin').textContent = app().formatWon(netTotal);
+    document.getElementById('salesKpiMarginSub').textContent = `부가세 제외 차액 ${app().formatWon(netSupply)}`;
     document.getElementById('salesKpiReceivablePayable').textContent = `${app().formatWon(receivable)} / ${app().formatWon(payable)}`;
+
+    const netCard = document.getElementById('salesKpiNetCard');
+    if (netCard) {
+      netCard.classList.toggle('is-positive', netTotal > 0);
+      netCard.classList.toggle('is-negative', netTotal < 0);
+    }
 
     const countPill = document.getElementById('salesTxCountPill');
     const emptyEl = document.getElementById('salesTxEmpty');
@@ -174,8 +217,14 @@
 
         const evLabel = (app().EVIDENCE_TYPES[tx.evidence_type] || app().EVIDENCE_TYPES.other).label;
         const payMeta = app().PAYMENT_STATUS[tx.payment_status] || app().PAYMENT_STATUS.unpaid;
-        const qtyStr = `${app().formatQty(tx.quantity)}${tx.unit ? ' ' + app().escapeHtml(tx.unit) : ''}`;
+        const payLabel = getEasyPayLabel(tx);
+        const qtyNum = Number(tx.quantity) || 1;
+        const qtyStr = `${app().formatQty(qtyNum)}${tx.unit ? ' ' + app().escapeHtml(tx.unit) : ''}`;
         const specStr = tx.spec ? ` (${app().escapeHtml(tx.spec)})` : '';
+        const showQtySub = qtyNum !== 1 || Boolean(tx.spec);
+        const vatSubText = vat > 0
+          ? `공급가 ${app().formatWon(sup)} · 부가세 ${app().formatWon(vat)}`
+          : '부가세 없음';
 
         return `
           <tr>
@@ -184,16 +233,16 @@
             <td>${app().escapeHtml(tx.partner_name)}${pStatusBadge}</td>
             <td>
               <div class="sales-cell-main">${app().escapeHtml(tx.item_name)}${specStr}</div>
-              <div class="sales-cell-sub">${qtyStr} × ${app().formatWon(tx.unit_price)}</div>
+              ${showQtySub ? `<div class="sales-cell-sub">${qtyStr} × ${app().formatWon(tx.unit_price)}</div>` : ''}
+              ${tx.memo ? `<div class="sales-cell-memo">${app().escapeHtml(tx.memo)}</div>` : ''}
             </td>
             <td class="num-col">
-              <div>${app().formatWon(sup)}</div>
-              <div class="sales-cell-sub">세액 ${app().formatWon(vat)}</div>
+              <div class="total-cell">${app().formatWon(tot)}</div>
+              <div class="sales-cell-sub">${vatSubText}</div>
             </td>
-            <td class="num-col total-cell">${app().formatWon(tot)}</td>
             <td>
-              <div class="sales-cell-main">${app().escapeHtml(evLabel)}</div>
-              <span class="sales-badge ${payMeta.cls}">${payMeta.label}</span>
+              <button type="button" class="sales-pay-toggle-btn ${payMeta.cls}" data-sales-toggle-pay="${tx.id}" title="클릭해서 정산 완료/미정산 상태를 바꿉니다">${payLabel}</button>
+              <div class="sales-cell-sub">${app().escapeHtml(evLabel)}</div>
             </td>
             <td class="action-col no-print">
               <div class="table-actions">
@@ -210,12 +259,17 @@
     tfoot.innerHTML = `
       <tr>
         <th scope="row" colspan="4">표시 내역 합계 (${rows.length}건)</th>
-        <td class="num-col">${app().formatWon(sumSupply)} / 세액 ${app().formatWon(sumVat)}</td>
-        <td class="num-col total-cell">${app().formatWon(sumTotal)}</td>
+        <td class="num-col">
+          <div class="total-cell">${app().formatWon(sumTotal)}</div>
+          <div class="sales-cell-sub">공급가 ${app().formatWon(sumSupply)} · 부가세 ${app().formatWon(sumVat)}</div>
+        </td>
         <td colspan="2" class="empty-mobile-cell"></td>
       </tr>
     `;
 
+    tbody.querySelectorAll('[data-sales-toggle-pay]').forEach((btn) => {
+      btn.addEventListener('click', () => toggleTransactionPayment(Number(btn.dataset.salesTogglePay), btn));
+    });
     tbody.querySelectorAll('[data-sales-stmt]').forEach((btn) => {
       btn.addEventListener('click', () => printTransactionStatement(Number(btn.dataset.salesStmt)));
     });
@@ -228,11 +282,86 @@
   }
 
   // ══════════════════════════════════════════════════════
-  // 매입·매출 전표 입력 / 수정 모달
+  // 원클릭 정산 상태 전환
+  // ══════════════════════════════════════════════════════
+  async function toggleTransactionPayment(txId, btnEl) {
+    const supabaseClient = app().getSupabase();
+    const auth = app().getAuth();
+    if (!supabaseClient || !auth.hasAccess || !auth.user?.id) return;
+
+    const tx = st().transactions.find((t) => Number(t.id) === Number(txId));
+    if (!tx) return;
+
+    const willBePaid = tx.payment_status !== 'paid';
+    const nextStatus = willBePaid ? 'paid' : 'unpaid';
+    const nextPaidAmount = willBePaid ? (Number(tx.total_amount) || 0) : 0;
+
+    if (btnEl) btnEl.disabled = true;
+
+    try {
+      const { data, error } = await supabaseClient
+        .from('erp_transactions')
+        .update({
+          payment_status: nextStatus,
+          paid_amount: nextPaidAmount,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', txId)
+        .eq('user_id', auth.user.id)
+        .select();
+      if (error) throw error;
+
+      if (data?.[0]) {
+        st().transactions = st().transactions.map((t) => (Number(t.id) === Number(txId) ? data[0] : t));
+      }
+      app().saveLocalCache(auth.user.id);
+      app().renderAll();
+      app().showToast(willBePaid ? '정산 완료로 변경했습니다.' : '미정산 상태로 변경했습니다.');
+    } catch (err) {
+      console.error('[SalesTx] Toggle payment failed:', err);
+      alert('정산 상태 변경 실패: ' + err.message);
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  }
+
+  // ══════════════════════════════════════════════════════
+  // 간편 매입·매출 입력 / 수정 모달
   // ══════════════════════════════════════════════════════
   function syncTxTypeButtons() {
     document.querySelectorAll('[data-tx-form-type]').forEach((btn) => {
       const act = btn.dataset.txFormType === formTxType;
+      btn.classList.toggle('active', act);
+      btn.setAttribute('aria-pressed', String(act));
+    });
+
+    const paidBtn = document.getElementById('salesTxBtnPayPaid');
+    const unpaidBtn = document.getElementById('salesTxBtnPayUnpaid');
+    if (paidBtn) {
+      paidBtn.textContent = formTxType === 'sale' ? '받음 (정산 완료)' : '보냄 (정산 완료)';
+    }
+    if (unpaidBtn) {
+      unpaidBtn.textContent = formTxType === 'sale' ? '아직 못 받음 (미수)' : '아직 안 보냄 (미지급)';
+    }
+
+    const editId = Number(document.getElementById('salesTxEditId')?.value) || 0;
+    const titleEl = document.getElementById('salesTxDialogTitle');
+    if (!editId && titleEl) {
+      titleEl.textContent = formTxType === 'sale' ? '🧾 매출 기록하기' : '🧾 매입 기록하기';
+    }
+  }
+
+  function syncVatModeButtons() {
+    document.querySelectorAll('[data-tx-vat-mode]').forEach((btn) => {
+      const act = btn.dataset.txVatMode === formVatMode;
+      btn.classList.toggle('active', act);
+      btn.setAttribute('aria-pressed', String(act));
+    });
+  }
+
+  function syncPayStatusButtons() {
+    document.querySelectorAll('[data-tx-pay-status]').forEach((btn) => {
+      const act = btn.dataset.txPayStatus === formPayStatus;
       btn.classList.toggle('active', act);
       btn.setAttribute('aria-pressed', String(act));
     });
@@ -241,7 +370,7 @@
   function populateTxPartnerSelect(selectedId = '') {
     const sel = document.getElementById('salesTxPartnerSelect');
     if (!sel) return;
-    const opts = ['<option value="">직접 입력 (아래 상호명 기입)</option>'];
+    const opts = ['<option value="">직접 입력 (아래에 거래처 이름 적기)</option>'];
     st().partners.forEach((p) => {
       const statusSuffix = p.business_status === 'suspended'
         ? ' [휴업]'
@@ -254,28 +383,13 @@
     sel.value = selectedId ? String(selectedId) : '';
   }
 
-  function populateTxItemSelect(selectedId = '') {
-    const sel = document.getElementById('salesTxItemSelect');
-    if (!sel) return;
-    const opts = ['<option value="">직접 입력 (재고 미연동)</option>'];
-    st().items.forEach((item) => {
-      const cat = (app().ITEM_CATEGORIES[item.category] || app().ITEM_CATEGORIES.finished).label;
-      const specPart = item.spec ? ` · ${item.spec}` : '';
-      opts.push(`<option value="${item.id}">[${cat}] ${app().escapeHtml(item.name)}${app().escapeHtml(specPart)} (재고 ${app().formatQty(item.current_stock)}${app().escapeHtml(item.unit)})</option>`);
-    });
-    sel.innerHTML = opts.join('');
-    sel.value = selectedId ? String(selectedId) : '';
-  }
-
-  function populateTxAccountSelect(selectedId = '') {
-    const sel = document.getElementById('salesTxAccountSelect');
-    if (!sel) return;
-    const opts = st().accounts.map((acc) => `<option value="${acc.id}">${app().escapeHtml(acc.name)}</option>`);
-    if (opts.length === 0) {
-      opts.push('<option value="">기본 계좌 자동 생성</option>');
-    }
-    sel.innerHTML = opts.join('');
-    if (selectedId) sel.value = String(selectedId);
+  function syncPartnerManualVisibility() {
+    const selVal = document.getElementById('salesTxPartnerSelect')?.value || '';
+    const manualWrap = document.getElementById('salesTxPartnerManualWrap');
+    const nameInput = document.getElementById('salesTxPartnerNameInput');
+    const isManual = !selVal;
+    if (manualWrap) manualWrap.hidden = !isManual;
+    if (nameInput) nameInput.required = isManual;
   }
 
   function updateTxPartnerWarning() {
@@ -295,46 +409,80 @@
     }
     warnEl.hidden = false;
     if (partner.business_status === 'closed') {
-      warnEl.textContent = `⚠️ 폐업 상태인 거래처입니다${partner.closed_date ? ` (${partner.closed_date})` : ''}. 매입 세금계산서 수취 시 부가세 매입세액 불공제에 유의하세요.`;
+      warnEl.textContent = `⚠️ 폐업 상태인 거래처입니다${partner.closed_date ? ` (${partner.closed_date})` : ''}. 거래 전 확인이 필요합니다.`;
     } else {
-      warnEl.textContent = `⚠️ 휴업 상태인 거래처입니다${partner.closed_date ? ` (${partner.closed_date})` : ''}. 거래 전 사업자 영업 상태를 확인해 주세요.`;
+      warnEl.textContent = `⚠️ 휴업 상태인 거래처입니다${partner.closed_date ? ` (${partner.closed_date})` : ''}. 거래 전 영업 상태를 확인해 주세요.`;
     }
   }
 
-  function recalculateTxAmounts() {
-    const qty = Number(document.getElementById('salesTxQtyInput')?.value) || 0;
-    const unitPrice = Number(document.getElementById('salesTxUnitPriceInput')?.value) || 0;
-    const taxType = document.getElementById('salesTxTaxTypeSelect')?.value || 'taxable';
-    const vatIncluded = Boolean(document.getElementById('salesTxVatIncludedCheck')?.checked);
+  function updateCalcPreview() {
+    const previewEl = document.getElementById('salesTxCalcPreview');
+    if (!previewEl) return;
+    const supply = Math.max(0, Math.round(Number(document.getElementById('salesTxSupplyInput')?.value) || 0));
+    const vat = Math.max(0, Math.round(Number(document.getElementById('salesTxVatInput')?.value) || 0));
+    const total = Math.max(0, Math.round(Number(document.getElementById('salesTxTotalInput')?.value) || 0));
 
-    const { supply, vat, total } = app().calcTaxBreakdown(qty, unitPrice, taxType, vatIncluded);
+    if (document.getElementById('salesTxZeroRatedCheck')?.checked) {
+      previewEl.textContent = `공급가 ${app().formatWon(supply)} + 부가세 0원 (영세율) = 합계 ${app().formatWon(total)}`;
+    } else if (vat === 0 && formVatMode === 'exempt') {
+      previewEl.textContent = `공급가 ${app().formatWon(supply)} + 부가세 없음 (면세) = 합계 ${app().formatWon(total)}`;
+    } else {
+      previewEl.textContent = `공급가 ${app().formatWon(supply)} + 부가세 ${app().formatWon(vat)} = 합계 ${app().formatWon(total)}`;
+    }
+  }
+
+  function recalculateFromMainAmount() {
+    const rawAmt = Math.max(0, Math.round(Number(document.getElementById('salesTxAmountInput')?.value) || 0));
+    const zeroRated = Boolean(document.getElementById('salesTxZeroRatedCheck')?.checked);
+
+    let taxType = 'taxable';
+    let vatIncluded = formVatMode === 'included';
+    if (zeroRated) {
+      taxType = 'zero_rated';
+      vatIncluded = false;
+    } else if (formVatMode === 'exempt') {
+      taxType = 'exempt';
+      vatIncluded = false;
+    }
+
+    const { supply, vat, total } = app().calcTaxBreakdown(1, rawAmt, taxType, vatIncluded);
     document.getElementById('salesTxSupplyInput').value = String(supply);
     document.getElementById('salesTxVatInput').value = String(vat);
     document.getElementById('salesTxTotalInput').value = String(total);
+
+    const qtyInput = document.getElementById('salesTxQtyInput');
+    const unitPriceInput = document.getElementById('salesTxUnitPriceInput');
+    if (qtyInput && unitPriceInput && Number(qtyInput.value) === 1 && document.activeElement !== unitPriceInput) {
+      unitPriceInput.value = String(rawAmt);
+    }
+
+    updateCalcPreview();
+  }
+
+  function recalculateFromQtyPrice() {
+    const qty = Math.max(0, Number(document.getElementById('salesTxQtyInput')?.value) || 0);
+    const unitPrice = Math.max(0, Number(document.getElementById('salesTxUnitPriceInput')?.value) || 0);
+    const amountInput = document.getElementById('salesTxAmountInput');
+    if (amountInput) {
+      amountInput.value = String(Math.round(qty * unitPrice));
+    }
+    recalculateFromMainAmount();
   }
 
   function syncTxTotalFromSupplyVat() {
     const supply = Math.max(0, Math.round(Number(document.getElementById('salesTxSupplyInput')?.value) || 0));
     const vat = Math.max(0, Math.round(Number(document.getElementById('salesTxVatInput')?.value) || 0));
-    document.getElementById('salesTxTotalInput').value = String(supply + vat);
+    const total = supply + vat;
+    document.getElementById('salesTxTotalInput').value = String(total);
+    const amountInput = document.getElementById('salesTxAmountInput');
+    if (amountInput) {
+      amountInput.value = String(formVatMode === 'excluded' ? supply : total);
+    }
+    updateCalcPreview();
   }
 
-  function syncTxPaymentOptionsVisibility() {
-    const editId = Number(document.getElementById('salesTxEditId')?.value) || 0;
-    const payStatus = document.getElementById('salesTxPaymentStatusSelect')?.value || 'unpaid';
-    const accountWrap = document.getElementById('salesTxAccountWrap');
-    const cashOptWrap = document.getElementById('salesTxCashOptionWrap');
-    const stockOptWrap = document.getElementById('salesTxStockOptionWrap');
-
-    const showAutoCash = !editId && payStatus === 'paid';
-    if (accountWrap) accountWrap.hidden = !showAutoCash;
-    if (cashOptWrap) cashOptWrap.hidden = !showAutoCash;
-    if (stockOptWrap) stockOptWrap.hidden = Boolean(editId);
-  }
-
-  async function openTxModal(editTxId = null) {
+  function openTxModal(editTxId = null, defaultType = 'sale') {
     if (!app().getAuth().hasAccess) return;
-    await app().ensureDefaultAccounts();
 
     const form = document.getElementById('salesTxForm');
     if (form) form.reset();
@@ -343,14 +491,30 @@
     const titleEl = document.getElementById('salesTxDialogTitle');
     const delBtn = document.getElementById('salesBtnDeleteTx');
     const submitBtn = document.getElementById('salesBtnSubmitTx');
+    const detailsWrap = document.getElementById('salesTxDetailsWrap');
 
-    populateTxPartnerSelect(tx?.partner_id || '');
-    populateTxItemSelect(tx?.item_id || '');
-    populateTxAccountSelect();
+    const matchedPartner = tx?.partner_id
+      ? st().partners.find((p) => Number(p.id) === Number(tx.partner_id))
+      : null;
+    populateTxPartnerSelect(matchedPartner ? matchedPartner.id : '');
 
     if (tx) {
-      if (titleEl) titleEl.textContent = '✏️ 매입·매출 전표 수정';
+      if (titleEl) titleEl.textContent = '✏️ 내역 수정하기';
       formTxType = tx.tx_type || 'sale';
+      formPayStatus = tx.payment_status === 'paid' ? 'paid' : 'unpaid';
+
+      const zeroRatedEl = document.getElementById('salesTxZeroRatedCheck');
+      if (tx.tax_type === 'exempt') {
+        formVatMode = 'exempt';
+        if (zeroRatedEl) zeroRatedEl.checked = false;
+      } else if (tx.tax_type === 'zero_rated') {
+        formVatMode = 'exempt';
+        if (zeroRatedEl) zeroRatedEl.checked = true;
+      } else {
+        formVatMode = 'included';
+        if (zeroRatedEl) zeroRatedEl.checked = false;
+      }
+
       document.getElementById('salesTxEditId').value = String(tx.id);
       document.getElementById('salesTxDateInput').value = tx.tx_date || app().getLocalDateString();
       document.getElementById('salesTxPartnerNameInput').value = tx.partner_name || '';
@@ -360,36 +524,46 @@
       document.getElementById('salesTxUnitInput').value = tx.unit || 'EA';
       document.getElementById('salesTxQtyInput').value = String(tx.quantity ?? 1);
       document.getElementById('salesTxUnitPriceInput').value = String(tx.unit_price ?? 0);
-      document.getElementById('salesTxTaxTypeSelect').value = tx.tax_type || 'taxable';
       document.getElementById('salesTxEvidenceSelect').value = tx.evidence_type || 'tax_invoice';
+      document.getElementById('salesTxAmountInput').value = String(tx.total_amount ?? 0);
       document.getElementById('salesTxSupplyInput').value = String(tx.supply_amount ?? 0);
       document.getElementById('salesTxVatInput').value = String(tx.vat_amount ?? 0);
       document.getElementById('salesTxTotalInput').value = String(tx.total_amount ?? 0);
-      document.getElementById('salesTxPaymentStatusSelect').value = tx.payment_status === 'paid' ? 'paid' : 'unpaid';
       document.getElementById('salesTxMemoInput').value = tx.memo || '';
+
+      if (detailsWrap) {
+        detailsWrap.open = (Number(tx.quantity) !== 1) || Boolean(tx.spec) || (tx.tax_type === 'zero_rated');
+      }
       if (delBtn) delBtn.hidden = false;
       if (submitBtn) submitBtn.textContent = '수정 저장';
+      updateCalcPreview();
     } else {
-      if (titleEl) titleEl.textContent = '🧾 매입·매출 입력';
-      formTxType = 'sale';
+      formTxType = defaultType === 'purchase' ? 'purchase' : 'sale';
+      formVatMode = 'included';
+      formPayStatus = 'paid';
+
       document.getElementById('salesTxEditId').value = '';
       document.getElementById('salesTxDateInput').value = app().getLocalDateString();
+      document.getElementById('salesTxPartnerNameInput').value = '';
+      document.getElementById('salesTxPartnerBizNoInput').value = '';
       document.getElementById('salesTxUnitInput').value = 'EA';
       document.getElementById('salesTxQtyInput').value = '1';
       document.getElementById('salesTxUnitPriceInput').value = '0';
-      document.getElementById('salesTxTaxTypeSelect').value = 'taxable';
       document.getElementById('salesTxEvidenceSelect').value = 'tax_invoice';
-      document.getElementById('salesTxPaymentStatusSelect').value = 'unpaid';
-      document.getElementById('salesTxApplyStockCheck').checked = true;
-      document.getElementById('salesTxAutoCashCheck').checked = true;
-      recalculateTxAmounts();
+      document.getElementById('salesTxZeroRatedCheck').checked = false;
+      document.getElementById('salesTxAmountInput').value = '';
+      recalculateFromMainAmount();
+
+      if (detailsWrap) detailsWrap.open = false;
       if (delBtn) delBtn.hidden = true;
       if (submitBtn) submitBtn.textContent = '저장';
     }
 
     syncTxTypeButtons();
+    syncVatModeButtons();
+    syncPayStatusButtons();
+    syncPartnerManualVisibility();
     updateTxPartnerWarning();
-    syncTxPaymentOptionsVisibility();
 
     const dlg = document.getElementById('salesTxDialog');
     if (dlg && !dlg.open) dlg.showModal();
@@ -407,30 +581,42 @@
     }
 
     const editId = Number(document.getElementById('salesTxEditId')?.value) || 0;
+    const prevTx = editId ? st().transactions.find((t) => Number(t.id) === editId) : null;
+
     const txDate = document.getElementById('salesTxDateInput')?.value || '';
     const partnerIdRaw = document.getElementById('salesTxPartnerSelect')?.value || '';
     const partnerId = partnerIdRaw ? Number(partnerIdRaw) : null;
-    const partnerName = (document.getElementById('salesTxPartnerNameInput')?.value || '').trim();
-    const partnerBizNo = app().formatBizNo(document.getElementById('salesTxPartnerBizNoInput')?.value || '');
-    const itemIdRaw = document.getElementById('salesTxItemSelect')?.value || '';
-    const itemId = itemIdRaw ? Number(itemIdRaw) : null;
+    const selectedPartner = partnerId ? st().partners.find((p) => Number(p.id) === partnerId) : null;
+
+    const partnerName = selectedPartner
+      ? String(selectedPartner.name || '').trim()
+      : (document.getElementById('salesTxPartnerNameInput')?.value || '').trim();
+    const partnerBizNo = app().formatBizNo(
+      document.getElementById('salesTxPartnerBizNoInput')?.value || selectedPartner?.biz_no || ''
+    );
+
     const itemName = (document.getElementById('salesTxItemNameInput')?.value || '').trim();
     const spec = (document.getElementById('salesTxSpecInput')?.value || '').trim();
     const unit = (document.getElementById('salesTxUnitInput')?.value || 'EA').trim() || 'EA';
-    const quantity = Number(document.getElementById('salesTxQtyInput')?.value) || 0;
-    const unitPrice = Math.max(0, Math.round(Number(document.getElementById('salesTxUnitPriceInput')?.value) || 0));
-    const taxType = document.getElementById('salesTxTaxTypeSelect')?.value || 'taxable';
+    const quantity = Math.max(0, Number(document.getElementById('salesTxQtyInput')?.value) || 0) || 1;
+
+    const zeroRated = Boolean(document.getElementById('salesTxZeroRatedCheck')?.checked);
+    const taxType = zeroRated ? 'zero_rated' : (formVatMode === 'exempt' ? 'exempt' : 'taxable');
     const evidenceType = document.getElementById('salesTxEvidenceSelect')?.value || 'tax_invoice';
+
     const supplyAmount = Math.max(0, Math.round(Number(document.getElementById('salesTxSupplyInput')?.value) || 0));
     const vatAmount = Math.max(0, Math.round(Number(document.getElementById('salesTxVatInput')?.value) || 0));
     const totalAmount = supplyAmount + vatAmount;
-    const payStatusSelect = document.getElementById('salesTxPaymentStatusSelect')?.value || 'unpaid';
-    const applyStock = !editId && Boolean(itemId) && Boolean(document.getElementById('salesTxApplyStockCheck')?.checked);
-    const autoCash = !editId && payStatusSelect === 'paid' && Boolean(document.getElementById('salesTxAutoCashCheck')?.checked);
+
+    let unitPrice = Math.max(0, Math.round(Number(document.getElementById('salesTxUnitPriceInput')?.value) || 0));
+    if (unitPrice === 0 && supplyAmount > 0) {
+      unitPrice = Math.round(supplyAmount / quantity);
+    }
+
     const memo = (document.getElementById('salesTxMemoInput')?.value || '').trim();
 
     if (!txDate || !partnerName || !itemName || quantity <= 0) {
-      alert('거래일자, 거래처명, 품목명, 수량을 확인해 주세요.');
+      alert('거래 날짜, 거래처 이름, 내용, 수량을 확인해 주세요.');
       return;
     }
 
@@ -440,16 +626,8 @@
 
     try {
       if (editId) {
-        const prevTx = st().transactions.find((t) => Number(t.id) === editId);
-        let nextPaidAmount = Number(prevTx?.paid_amount) || 0;
-        let nextPayStatus = payStatusSelect;
-        if (payStatusSelect === 'paid') {
-          nextPaidAmount = totalAmount;
-        } else if (nextPaidAmount > 0 && nextPaidAmount < totalAmount) {
-          nextPayStatus = 'partial';
-        } else if (payStatusSelect === 'unpaid') {
-          nextPaidAmount = 0;
-        }
+        const nextPayStatus = formPayStatus;
+        const nextPaidAmount = nextPayStatus === 'paid' ? totalAmount : 0;
 
         const { data, error } = await supabaseClient
           .from('erp_transactions')
@@ -459,7 +637,7 @@
             partner_id: partnerId,
             partner_name: partnerName,
             partner_biz_no: partnerBizNo,
-            item_id: itemId,
+            item_id: prevTx?.item_id ?? null,
             item_name: itemName,
             spec,
             unit,
@@ -482,9 +660,9 @@
         if (data?.[0]) {
           st().transactions = st().transactions.map((t) => (Number(t.id) === editId ? data[0] : t));
         }
-        showToast('매입·매출 전표를 수정했습니다.');
+        showToast('매입·매출 내역을 수정했습니다.');
       } else {
-        const paidAmount = payStatusSelect === 'paid' ? totalAmount : 0;
+        const paidAmount = formPayStatus === 'paid' ? totalAmount : 0;
         const { data, error } = await supabaseClient
           .from('erp_transactions')
           .insert({
@@ -494,7 +672,7 @@
             partner_id: partnerId,
             partner_name: partnerName,
             partner_biz_no: partnerBizNo,
-            item_id: itemId,
+            item_id: null,
             item_name: itemName,
             spec,
             unit,
@@ -505,80 +683,17 @@
             vat_amount: vatAmount,
             total_amount: totalAmount,
             evidence_type: evidenceType,
-            payment_status: payStatusSelect,
+            payment_status: formPayStatus,
             paid_amount: paidAmount,
-            stock_applied: applyStock,
+            stock_applied: false,
             memo
           })
           .select();
         if (error) throw error;
-        const createdTx = data?.[0];
-        if (createdTx) {
-          st().transactions = [createdTx, ...st().transactions];
-
-          // 1) 재고 자동 반영
-          if (applyStock) {
-            const item = st().items.find((i) => Number(i.id) === itemId);
-            if (item) {
-              const delta = formTxType === 'sale' ? -quantity : quantity;
-              const nextStock = Math.round(((Number(item.current_stock) || 0) + delta) * 100) / 100;
-              const { data: updatedItem, error: itemErr } = await supabaseClient
-                .from('erp_items')
-                .update({ current_stock: nextStock, updated_at: new Date().toISOString() })
-                .eq('id', itemId)
-                .eq('user_id', auth.user.id)
-                .select();
-              if (!itemErr && updatedItem?.[0]) {
-                st().items = st().items.map((i) => (Number(i.id) === itemId ? updatedItem[0] : i));
-              }
-
-              const { data: mvData } = await supabaseClient
-                .from('erp_inventory_movements')
-                .insert({
-                  user_id: auth.user.id,
-                  move_date: txDate,
-                  item_id: itemId,
-                  item_name: itemName,
-                  move_type: formTxType === 'sale' ? 'out' : 'in',
-                  quantity_delta: delta,
-                  stock_after: nextStock,
-                  unit_cost: unitPrice,
-                  tx_id: createdTx.id,
-                  memo: `${formTxType === 'sale' ? '매출 출고' : '매입 입고'}: ${partnerName}`
-                })
-                .select();
-              if (mvData?.[0]) st().movements = [mvData[0], ...st().movements];
-            }
-          }
-
-          // 2) 입출금 장부 자동 기록
-          if (autoCash && totalAmount > 0) {
-            await app().ensureDefaultAccounts();
-            const accSelect = document.getElementById('salesTxAccountSelect');
-            const accId = Number(accSelect?.value) || Number(st().accounts[0]?.id) || null;
-            const accObj = st().accounts.find((a) => Number(a.id) === accId);
-            const accName = accObj?.name || '사업자통장';
-
-            const { data: cashData } = await supabaseClient
-              .from('erp_cash_entries')
-              .insert({
-                user_id: auth.user.id,
-                entry_date: txDate,
-                flow_type: formTxType === 'sale' ? 'in' : 'out',
-                account_id: accId,
-                account_name: accName,
-                category: formTxType === 'sale' ? '매출 입금(외상 회수)' : '매입 대금(외상 지급)',
-                partner_id: partnerId,
-                partner_name: partnerName,
-                tx_id: createdTx.id,
-                amount: totalAmount,
-                memo: `${itemName}${memo ? ' - ' + memo : ''}`
-              })
-              .select();
-            if (cashData?.[0]) st().cashEntries = [cashData[0], ...st().cashEntries];
-          }
+        if (data?.[0]) {
+          st().transactions = [data[0], ...st().transactions];
         }
-        showToast(`${formTxType === 'sale' ? '매출' : '매입'} 전표를 저장했습니다.`);
+        app().showToast(`${formTxType === 'sale' ? '매출' : '매입'} 내역을 저장했습니다.`);
       }
 
       app().saveLocalCache(auth.user.id);
@@ -586,11 +701,15 @@
       app().renderAll();
     } catch (err) {
       console.error('[SalesTx] Save failed:', err);
-      alert('전표 저장 실패: ' + err.message);
+      alert('저장 실패: ' + err.message);
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = editId ? '수정 저장' : '저장';
     }
+  }
+
+  function showToast(msg) {
+    app().showToast(msg);
   }
 
   async function deleteTransaction(txId) {
@@ -601,36 +720,11 @@
     const tx = st().transactions.find((t) => Number(t.id) === Number(txId));
     if (!tx) return;
 
-    const stockNote = tx.stock_applied && tx.item_id ? '\n(자동 반영된 재고 수량도 함께 원복됩니다.)' : '';
-    if (!confirm(`${tx.tx_date} ${tx.partner_name} (${tx.item_name}) 전표를 삭제하시겠습니까?${stockNote}`)) {
+    if (!confirm(`${tx.tx_date} ${tx.partner_name} (${tx.item_name}) 내역을 삭제하시겠습니까?`)) {
       return;
     }
 
     try {
-      // 재고 자동 반영분 원복
-      if (tx.stock_applied && tx.item_id) {
-        const item = st().items.find((i) => Number(i.id) === Number(tx.item_id));
-        if (item) {
-          const reverseDelta = tx.tx_type === 'sale' ? Number(tx.quantity) : -Number(tx.quantity);
-          const nextStock = Math.round(((Number(item.current_stock) || 0) + reverseDelta) * 100) / 100;
-          const { data: updatedItem } = await supabaseClient
-            .from('erp_items')
-            .update({ current_stock: nextStock, updated_at: new Date().toISOString() })
-            .eq('id', item.id)
-            .eq('user_id', auth.user.id)
-            .select();
-          if (updatedItem?.[0]) {
-            st().items = st().items.map((i) => (Number(i.id) === Number(item.id) ? updatedItem[0] : i));
-          }
-        }
-        await supabaseClient
-          .from('erp_inventory_movements')
-          .delete()
-          .eq('tx_id', tx.id)
-          .eq('user_id', auth.user.id);
-        st().movements = st().movements.filter((m) => Number(m.tx_id) !== Number(tx.id));
-      }
-
       const { error } = await supabaseClient
         .from('erp_transactions')
         .delete()
@@ -642,10 +736,10 @@
       app().saveLocalCache(auth.user.id);
       document.getElementById('salesTxDialog')?.close();
       app().renderAll();
-      showToast('매입·매출 전표를 삭제했습니다.');
+      app().showToast('매입·매출 내역을 삭제했습니다.');
     } catch (err) {
       console.error('[SalesTx] Delete failed:', err);
-      alert('전표 삭제 실패: ' + err.message);
+      alert('삭제 실패: ' + err.message);
     }
   }
 
@@ -771,10 +865,10 @@
               <th>일자</th>
               <th>구분</th>
               <th>거래처</th>
-              <th>품목</th>
+              <th>내용</th>
               <th>수량</th>
               <th>공급가액</th>
-              <th>세액</th>
+              <th>부가세</th>
               <th>합계</th>
             </tr>
           </thead>
@@ -802,10 +896,16 @@
     const range = getTxRange();
     const lines = [
       ['[매입·매출장]', range.label].map(app().csvCell).join(','),
-      ['날짜', '구분', '거래처', '사업자번호', '품목', '규격', '단위', '수량', '단가', '공급가액', '부가세', '합계', '과세구분', '증빙', '결제상태', '메모'].map(app().csvCell).join(',')
+      ['날짜', '구분', '거래처', '사업자번호', '내용', '규격', '단위', '수량', '단가', '공급가액', '부가세', '합계', '과세구분', '증빙', '정산상태', '메모'].map(app().csvCell).join(',')
     ];
 
     rows.forEach((tx) => {
+      const payText = tx.payment_status === 'paid'
+        ? '정산 완료'
+        : tx.tx_type === 'sale'
+          ? '미수'
+          : '미지급';
+
       lines.push([
         tx.tx_date,
         tx.tx_type === 'sale' ? '매출' : '매입',
@@ -821,7 +921,7 @@
         tx.total_amount,
         (app().TAX_TYPES[tx.tax_type] || app().TAX_TYPES.taxable).short,
         (app().EVIDENCE_TYPES[tx.evidence_type] || app().EVIDENCE_TYPES.other).label,
-        (app().PAYMENT_STATUS[tx.payment_status] || app().PAYMENT_STATUS.unpaid).label,
+        payText,
         tx.memo || ''
       ].map(app().csvCell).join(','));
     });
@@ -829,465 +929,29 @@
     app().downloadCsvFile(`sales-ledger-${range.start}-to-${range.end}.csv`, lines);
   }
 
-  // ══════════════════════════════════════════════════════
-  // 레벨 1 홈택스 전자세금계산서 엑셀/CSV 가져오기 & 일괄발급 양식 내보내기
-  // ══════════════════════════════════════════════════════
-  function parseCsvRows(text) {
-    const rows = [];
-    let row = [];
-    let cell = '';
-    let inQuotes = false;
-    const clean = String(text || '').replace(/^\uFEFF/, '');
-
-    for (let i = 0; i < clean.length; i++) {
-      const ch = clean[i];
-      if (inQuotes) {
-        if (ch === '"' && clean[i + 1] === '"') {
-          cell += '"';
-          i += 1;
-        } else if (ch === '"') {
-          inQuotes = false;
-        } else {
-          cell += ch;
-        }
-      } else if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === ',') {
-        row.push(cell.trim());
-        cell = '';
-      } else if (ch === '\r' || ch === '\n') {
-        if (ch === '\r' && clean[i + 1] === '\n') i += 1;
-        row.push(cell.trim());
-        if (row.some((v) => v !== '')) rows.push(row);
-        row = [];
-        cell = '';
-      } else {
-        cell += ch;
-      }
-    }
-    row.push(cell.trim());
-    if (row.some((v) => v !== '')) rows.push(row);
-    return rows;
-  }
-
-  function normalizeHeader(h) {
-    return String(h ?? '').replace(/[\s\r\n()]+/g, '').toLowerCase();
-  }
-
-  function parseHometaxDate(val) {
-    const digits = String(val ?? '').replace(/\D/g, '');
-    if (digits.length >= 8) {
-      return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
-    }
-    return '';
-  }
-
-  function parseHometaxNum(val) {
-    const num = Number(String(val ?? '').replace(/[,\s원]/g, ''));
-    return Number.isFinite(num) ? Math.round(num) : 0;
-  }
-
-  function mapHometaxRows(rawRows) {
-    let headerIdx = -1;
-    let headers = [];
-
-    for (let i = 0; i < Math.min(rawRows.length, 20); i++) {
-      const norm = rawRows[i].map(normalizeHeader);
-      const hasDate = norm.some((c) => c.includes('작성일자') || c.includes('발급일자') || c === '날짜');
-      const hasAmount = norm.some((c) => c.includes('공급가액') || c.includes('합계금액'));
-      if (hasDate && hasAmount) {
-        headerIdx = i;
-        headers = norm;
-        break;
-      }
-    }
-
-    if (headerIdx === -1) return [];
-
-    const findCol = (preds) => {
-      for (const pred of preds) {
-        const idx = headers.findIndex(pred);
-        if (idx !== -1) return idx;
-      }
-      return -1;
-    };
-
-    const colDate = findCol([(c) => c.includes('작성일자'), (c) => c.includes('발급일자'), (c) => c === '날짜']);
-    const colApproval = findCol([(c) => c.includes('승인번호')]);
-    const colBuyerBiz = findCol([(c) => c.includes('공급받는자등록번호') || c.includes('공급받는자사업자번호')]);
-    const colSellerBiz = findCol([(c) => c.includes('공급자등록번호') || c.includes('공급자사업자번호')]);
-    const colAnyBiz = findCol([(c) => c.includes('사업자등록번호') || c.includes('등록번호')]);
-    const colBuyerName = findCol([(c) => c.includes('공급받는자상호')]);
-    const colSellerName = findCol([(c) => c.includes('공급자상호')]);
-    const colAnyName = findCol([(c) => c === '상호' || c.includes('거래처명') || c.includes('상호')]);
-    const colItem = findCol([(c) => c.includes('품목명'), (c) => c === '품목', (c) => c.includes('품명')]);
-    const colSupply = findCol([(c) => c.includes('공급가액')]);
-    const colVat = findCol([(c) => c === '세액' || c.includes('부가세')]);
-    const colTotal = findCol([(c) => c.includes('합계금액'), (c) => c === '합계']);
-    const colMemo = findCol([(c) => c === '비고' || c.includes('메모')]);
-    const colKind = findCol([(c) => c.includes('전자세금계산서종류') || c.includes('종류') || c.includes('과세구분')]);
-
-    const existingApprovals = new Set(
-      st().transactions.map((t) => String(t.approval_no || '').trim()).filter(Boolean)
-    );
-    const existingKeys = new Set(
-      st().transactions.map((t) => `${t.tx_date}|${t.tx_type}|${app().normalizeBizNo(t.partner_biz_no)}|${t.total_amount}`)
-    );
-
-    const parsed = [];
-    for (let r = headerIdx + 1; r < rawRows.length; r++) {
-      const row = rawRows[r];
-      if (!row || row.every((v) => String(v ?? '').trim() === '')) continue;
-
-      const txDate = parseHometaxDate(row[colDate]);
-      if (!txDate) continue;
-
-      const approvalNo = colApproval !== -1 ? String(row[colApproval] ?? '').trim() : '';
-      const rawBiz = hometaxImportType === 'sale'
-        ? (colBuyerBiz !== -1 ? row[colBuyerBiz] : row[colAnyBiz])
-        : (colSellerBiz !== -1 ? row[colSellerBiz] : row[colAnyBiz]);
-      const bizDigits = app().normalizeBizNo(rawBiz);
-      const bizFormatted = app().formatBizNo(bizDigits);
-
-      const rawName = hometaxImportType === 'sale'
-        ? (colBuyerName !== -1 ? row[colBuyerName] : row[colAnyName])
-        : (colSellerName !== -1 ? row[colSellerName] : row[colAnyName]);
-      const partnerName = String(rawName ?? '').trim() || (bizFormatted || '미상 거래처');
-
-      const supply = colSupply !== -1 ? Math.max(0, parseHometaxNum(row[colSupply])) : 0;
-      const vat = colVat !== -1 ? Math.max(0, parseHometaxNum(row[colVat])) : 0;
-      const total = colTotal !== -1 ? Math.max(0, parseHometaxNum(row[colTotal])) : (supply + vat);
-      if (total === 0 && supply === 0) continue;
-
-      const itemName = (colItem !== -1 ? String(row[colItem] ?? '').trim() : '') || '전자세금계산서';
-      const memo = colMemo !== -1 ? String(row[colMemo] ?? '').trim() : '';
-      const kindText = colKind !== -1 ? String(row[colKind] ?? '').trim() : '';
-
-      let taxType = 'taxable';
-      let evidenceType = 'tax_invoice';
-      if (kindText.includes('영세')) taxType = 'zero_rated';
-      else if (kindText.includes('면세') || kindText.includes('계산서') && !kindText.includes('세금계산서')) {
-        taxType = 'exempt';
-        evidenceType = 'invoice';
-      } else if (vat === 0 && supply > 0) {
-        taxType = 'exempt';
-      }
-
-      const dupKey = `${txDate}|${hometaxImportType}|${bizDigits}|${total}`;
-      const isDuplicate = (approvalNo && existingApprovals.has(approvalNo)) || existingKeys.has(dupKey);
-
-      parsed.push({
-        tx_date: txDate,
-        tx_type: hometaxImportType,
-        approval_no: approvalNo,
-        partner_name: partnerName,
-        partner_biz_no: bizFormatted,
-        biz_digits: bizDigits,
-        item_name: itemName,
-        supply_amount: supply || (total - vat),
-        vat_amount: vat,
-        total_amount: total || (supply + vat),
-        tax_type: taxType,
-        evidence_type: evidenceType,
-        memo,
-        isDuplicate
-      });
-    }
-
-    return parsed;
-  }
-
-  function renderHometaxPreview() {
-    const banner = document.getElementById('salesHometaxStatusBanner');
-    const wrap = document.getElementById('salesHometaxPreviewWrap');
-    const tbody = document.getElementById('salesHometaxPreviewBody');
-    const confirmBtn = document.getElementById('salesBtnConfirmHometaxImport');
-    const skipDup = Boolean(document.getElementById('salesHometaxSkipDupCheck')?.checked);
-
-    if (!banner || !wrap || !tbody || !confirmBtn) return;
-
-    if (hometaxParsedRows.length === 0) {
-      banner.hidden = true;
-      wrap.hidden = true;
-      confirmBtn.disabled = true;
-      return;
-    }
-
-    const validRows = skipDup ? hometaxParsedRows.filter((r) => !r.isDuplicate) : hometaxParsedRows;
-    const dupCount = hometaxParsedRows.filter((r) => r.isDuplicate).length;
-
-    banner.hidden = false;
-    banner.innerHTML = `총 <strong>${hometaxParsedRows.length}건</strong> 인식됨 (중복 ${dupCount}건 · 등록 대상 <strong>${validRows.length}건</strong>)`;
-    wrap.hidden = false;
-    confirmBtn.disabled = validRows.length === 0;
-
-    tbody.innerHTML = hometaxParsedRows
-      .slice(0, 100)
-      .map((r) => `
-        <tr class="${r.isDuplicate && skipDup ? 'sales-row-muted' : ''}">
-          <td>${r.isDuplicate ? '<span class="sales-badge is-partial">중복</span>' : '<span class="sales-badge is-paid">신규</span>'}</td>
-          <td>${r.tx_date}</td>
-          <td>${app().escapeHtml(r.partner_name)}</td>
-          <td>${app().escapeHtml(r.item_name)}</td>
-          <td class="num-col">${app().formatWon(r.supply_amount)}</td>
-          <td class="num-col">${app().formatWon(r.vat_amount)}</td>
-          <td class="num-col"><strong>${app().formatWon(r.total_amount)}</strong></td>
-        </tr>
-      `)
-      .join('');
-  }
-
-  async function handleHometaxFileSelect(event) {
-    const file = event.target.files?.[0];
-    hometaxParsedRows = [];
-    if (!file) {
-      renderHometaxPreview();
-      return;
-    }
-
-    try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || '';
-      let rawRows = [];
-
-      if (ext === 'csv') {
-        const buf = await file.arrayBuffer();
-        let text = new TextDecoder('utf-8').decode(buf);
-        if (!text.includes('일자') && !text.includes('상호')) {
-          try {
-            const euc = new TextDecoder('euc-kr').decode(buf);
-            if (euc.includes('일자') || euc.includes('상호')) text = euc;
-          } catch (_) {}
-        }
-        rawRows = parseCsvRows(text);
-      } else {
-        if (!window.XLSX) {
-          alert('엑셀 파서(SheetJS)를 불러오지 못했습니다. CSV 형식으로 저장해 업로드해 주세요.');
-          return;
-        }
-        const buf = await file.arrayBuffer();
-        const wb = window.XLSX.read(buf, { type: 'array' });
-        const sheetName = wb.SheetNames[0];
-        if (sheetName) {
-          rawRows = window.XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: false });
-        }
-      }
-
-      hometaxParsedRows = mapHometaxRows(rawRows);
-      if (hometaxParsedRows.length === 0) {
-        alert('홈택스 전자세금계산서 목록 양식을 인식하지 못했습니다.\n(작성일자, 상호, 공급가액 열이 포함된 파일인지 확인해 주세요.)');
-      }
-      renderHometaxPreview();
-    } catch (err) {
-      console.error('[SalesTx] Hometax parse failed:', err);
-      alert('파일 읽기 실패: ' + err.message);
-    }
-  }
-
-  async function confirmHometaxImport() {
-    const supabaseClient = app().getSupabase();
-    const auth = app().getAuth();
-    if (!supabaseClient || !auth.hasAccess || !auth.user?.id) return;
-
-    if (st().dbMissingTables) {
-      alert('Supabase SQL Editor에서 scripts/create_sales_tables.sql 을 먼저 실행해 주세요.');
-      return;
-    }
-
-    const skipDup = Boolean(document.getElementById('salesHometaxSkipDupCheck')?.checked);
-    const autoPartner = Boolean(document.getElementById('salesHometaxAutoPartnerCheck')?.checked);
-    const targets = skipDup ? hometaxParsedRows.filter((r) => !r.isDuplicate) : hometaxParsedRows;
-    if (targets.length === 0) return;
-
-    const btn = document.getElementById('salesBtnConfirmHometaxImport');
-    btn.disabled = true;
-    btn.textContent = '등록 중...';
-
-    try {
-      const partnerByBiz = new Map();
-      const partnerByName = new Map();
-      st().partners.forEach((p) => {
-        const d = app().normalizeBizNo(p.biz_no);
-        if (d) partnerByBiz.set(d, p);
-        partnerByName.set(String(p.name || '').trim().toLowerCase(), p);
-      });
-
-      if (autoPartner) {
-        const toCreate = [];
-        const pendingKeys = new Set();
-        targets.forEach((r) => {
-          const matched = (r.biz_digits && partnerByBiz.get(r.biz_digits))
-            || partnerByName.get(r.partner_name.toLowerCase());
-          const dedupKey = r.biz_digits || r.partner_name.toLowerCase();
-          if (!matched && !pendingKeys.has(dedupKey)) {
-            pendingKeys.add(dedupKey);
-            toCreate.push({
-              user_id: auth.user.id,
-              name: r.partner_name,
-              partner_type: hometaxImportType === 'sale' ? 'customer' : 'supplier',
-              business_status: 'active',
-              biz_no: r.partner_biz_no,
-              memo: '홈택스 가져오기 자동등록'
-            });
-          }
-        });
-
-        if (toCreate.length > 0) {
-          const { data: newPartners, error: pErr } = await supabaseClient
-            .from('erp_partners')
-            .upsert(toCreate, { onConflict: 'user_id,name', ignoreDuplicates: true })
-            .select();
-          if (!pErr && Array.isArray(newPartners)) {
-            newPartners.forEach((p) => {
-              st().partners.push(p);
-              const d = app().normalizeBizNo(p.biz_no);
-              if (d) partnerByBiz.set(d, p);
-              partnerByName.set(String(p.name || '').trim().toLowerCase(), p);
-            });
-          }
-        }
-      }
-
-      const payload = targets.map((r) => {
-        const matched = (r.biz_digits && partnerByBiz.get(r.biz_digits))
-          || partnerByName.get(r.partner_name.toLowerCase());
-        return {
-          user_id: auth.user.id,
-          tx_date: r.tx_date,
-          tx_type: r.tx_type,
-          partner_id: matched ? Number(matched.id) : null,
-          partner_name: matched ? matched.name : r.partner_name,
-          partner_biz_no: r.partner_biz_no || (matched?.biz_no || ''),
-          item_id: null,
-          item_name: r.item_name,
-          spec: '',
-          unit: 'EA',
-          quantity: 1,
-          unit_price: r.supply_amount,
-          tax_type: r.tax_type,
-          supply_amount: r.supply_amount,
-          vat_amount: r.vat_amount,
-          total_amount: r.total_amount,
-          evidence_type: r.evidence_type,
-          payment_status: 'unpaid',
-          paid_amount: 0,
-          stock_applied: false,
-          approval_no: r.approval_no,
-          memo: r.memo
-        };
-      });
-
-      const { data: inserted, error: txErr } = await supabaseClient
-        .from('erp_transactions')
-        .insert(payload)
-        .select();
-      if (txErr) throw txErr;
-
-      if (Array.isArray(inserted)) {
-        st().transactions = [...inserted, ...st().transactions];
-      }
-
-      app().saveLocalCache(auth.user.id);
-      document.getElementById('salesHometaxImportDialog')?.close();
-      app().renderAll();
-      app().showToast(`홈택스 내역 ${inserted?.length || payload.length}건을 등록했습니다.`);
-    } catch (err) {
-      console.error('[SalesTx] Hometax import failed:', err);
-      alert('홈택스 일괄 등록 실패: ' + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '가져오기 실행';
-    }
-  }
-
-  function exportHometaxBulkForm() {
-    const rows = getFilteredTransactions().filter(
-      (tx) => tx.tx_type === 'sale' && (tx.evidence_type === 'tax_invoice' || tx.evidence_type === 'invoice')
-    );
-
-    if (rows.length === 0) {
-      app().showToast('내보낼 매출 (세금)계산서 전표가 없습니다.');
-      return;
-    }
-
-    const partnerById = new Map(st().partners.map((p) => [Number(p.id), p]));
-    const range = getTxRange();
-
-    const aoa = [
-      [
-        '전자(세금)계산서 종류',
-        '작성일자',
-        '공급받는자 등록번호',
-        '공급받는자 상호',
-        '공급받는자 성명',
-        '공급받는자 사업장주소',
-        '공급받는자 이메일',
-        '품목',
-        '규격',
-        '수량',
-        '단가',
-        '공급가액',
-        '세액',
-        '비고'
-      ]
-    ];
-
-    rows.forEach((tx) => {
-      const partner = tx.partner_id ? partnerById.get(Number(tx.partner_id)) : null;
-      const bizDigits = app().normalizeBizNo(tx.partner_biz_no || partner?.biz_no || '');
-      const kindCode = tx.tax_type === 'zero_rated'
-        ? '02(영세율)'
-        : tx.tax_type === 'exempt'
-          ? '01(일반계산서)'
-          : '01(일반)';
-
-      aoa.push([
-        kindCode,
-        tx.tx_date.replace(/-/g, ''),
-        bizDigits,
-        tx.partner_name,
-        partner?.ceo_name || '',
-        partner?.address || '',
-        partner?.email || '',
-        tx.item_name,
-        tx.spec || '',
-        Number(tx.quantity) || 1,
-        Number(tx.unit_price) || 0,
-        Number(tx.supply_amount) || 0,
-        Number(tx.vat_amount) || 0,
-        tx.memo || ''
-      ]);
-    });
-
-    app().downloadXlsxOrCsv(`hometax-bulk-issue-${range.start}-to-${range.end}`, '일괄발급양식', aoa);
-  }
-
-  function openHometaxImportModal() {
-    if (!app().getAuth().hasAccess) return;
-    hometaxParsedRows = [];
-    const fileInput = document.getElementById('salesHometaxFileInput');
-    if (fileInput) fileInput.value = '';
-    document.querySelectorAll('[data-hometax-type]').forEach((btn) => {
-      const act = btn.dataset.hometaxType === hometaxImportType;
-      btn.classList.toggle('active', act);
-      btn.setAttribute('aria-pressed', String(act));
-    });
-    renderHometaxPreview();
-    const dlg = document.getElementById('salesHometaxImportDialog');
-    if (dlg && !dlg.open) dlg.showModal();
-  }
-
   function init() {
-    document.getElementById('salesBtnNewTx')?.addEventListener('click', () => openTxModal(null));
+    document.getElementById('salesBtnNewSale')?.addEventListener('click', () => openTxModal(null, 'sale'));
+    document.getElementById('salesBtnNewPurchase')?.addEventListener('click', () => openTxModal(null, 'purchase'));
     document.getElementById('salesBtnManagePartners')?.addEventListener('click', () => app().openPartnersModal());
-    document.getElementById('salesBtnHometaxImport')?.addEventListener('click', openHometaxImportModal);
-    document.getElementById('salesBtnHometaxExport')?.addEventListener('click', exportHometaxBulkForm);
     document.getElementById('salesBtnPrintTxList')?.addEventListener('click', printTxList);
     document.getElementById('salesBtnCsvTxList')?.addEventListener('click', exportTxCsv);
+
+    document.getElementById('salesKpiUnpaidCard')?.addEventListener('click', () => {
+      st().txQuickFilter = st().txQuickFilter === 'unpaid' ? 'all' : 'unpaid';
+      render();
+    });
 
     // 기간 & 필터
     document.querySelectorAll('[data-sales-tx-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         st().txMode = btn.dataset.salesTxMode;
+        render();
+      });
+    });
+
+    document.querySelectorAll('[data-sales-quick-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st().txQuickFilter = btn.dataset.salesQuickFilter || 'all';
         render();
       });
     });
@@ -1322,16 +986,8 @@
         render();
       }
     });
-    document.getElementById('salesTxTypeFilter')?.addEventListener('change', (e) => {
-      st().txTypeFilter = e.target.value;
-      render();
-    });
     document.getElementById('salesTxPartnerFilter')?.addEventListener('change', (e) => {
       st().txPartnerFilter = e.target.value;
-      render();
-    });
-    document.getElementById('salesTxPaymentFilter')?.addEventListener('change', (e) => {
-      st().txPaymentFilter = e.target.value;
       render();
     });
     document.getElementById('salesTxSearchInput')?.addEventListener('input', (e) => {
@@ -1339,108 +995,72 @@
       render();
     });
 
-    // 전표 모달 이벤트
+    // 입력 모달 이벤트
     document.querySelectorAll('[data-tx-form-type]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        formTxType = btn.dataset.txFormType;
+        formTxType = btn.dataset.txFormType === 'purchase' ? 'purchase' : 'sale';
         syncTxTypeButtons();
-        // 품목이 선택되어 있으면 매입/매출 단가 자동 전환
-        const itemId = Number(document.getElementById('salesTxItemSelect')?.value);
-        if (itemId) {
-          const item = st().items.find((i) => Number(i.id) === itemId);
-          if (item) {
-            document.getElementById('salesTxUnitPriceInput').value = String(
-              formTxType === 'sale' ? (item.sale_price || 0) : (item.purchase_price || 0)
-            );
-            recalculateTxAmounts();
-          }
+      });
+    });
+
+    document.querySelectorAll('[data-tx-vat-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        formVatMode = btn.dataset.txVatMode || 'included';
+        const zeroEl = document.getElementById('salesTxZeroRatedCheck');
+        if (zeroEl && formVatMode !== 'exempt') {
+          zeroEl.checked = false;
         }
+        syncVatModeButtons();
+        recalculateFromMainAmount();
+      });
+    });
+
+    document.querySelectorAll('[data-tx-pay-status]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        formPayStatus = btn.dataset.txPayStatus === 'unpaid' ? 'unpaid' : 'paid';
+        syncPayStatusButtons();
       });
     });
 
     document.getElementById('salesTxPartnerSelect')?.addEventListener('change', (e) => {
       const id = Number(e.target.value);
+      syncPartnerManualVisibility();
       if (id) {
         const partner = st().partners.find((p) => Number(p.id) === id);
         if (partner) {
           document.getElementById('salesTxPartnerNameInput').value = partner.name || '';
           document.getElementById('salesTxPartnerBizNoInput').value = app().formatBizNo(partner.biz_no || '');
         }
+      } else {
+        document.getElementById('salesTxPartnerNameInput').value = '';
+        document.getElementById('salesTxPartnerBizNoInput').value = '';
+        document.getElementById('salesTxPartnerNameInput')?.focus();
       }
       updateTxPartnerWarning();
-    });
-
-    document.getElementById('salesTxItemSelect')?.addEventListener('change', (e) => {
-      const id = Number(e.target.value);
-      if (id) {
-        const item = st().items.find((i) => Number(i.id) === id);
-        if (item) {
-          document.getElementById('salesTxItemNameInput').value = item.name || '';
-          document.getElementById('salesTxSpecInput').value = item.spec || '';
-          document.getElementById('salesTxUnitInput').value = item.unit || 'EA';
-          document.getElementById('salesTxUnitPriceInput').value = String(
-            formTxType === 'sale' ? (item.sale_price || 0) : (item.purchase_price || 0)
-          );
-          recalculateTxAmounts();
-        }
-      }
     });
 
     document.getElementById('salesTxBtnQuickPartner')?.addEventListener('click', () => {
       app().openPartnerFormModal(null, (created) => {
         populateTxPartnerSelect(created.id);
+        syncPartnerManualVisibility();
         document.getElementById('salesTxPartnerNameInput').value = created.name || '';
         document.getElementById('salesTxPartnerBizNoInput').value = app().formatBizNo(created.biz_no || '');
         updateTxPartnerWarning();
       });
     });
 
-    document.getElementById('salesTxBtnQuickItem')?.addEventListener('click', () => {
-      window.SalesInventoryModule?.openItemModal?.(null, (created) => {
-        populateTxItemSelect(created.id);
-        document.getElementById('salesTxItemNameInput').value = created.name || '';
-        document.getElementById('salesTxSpecInput').value = created.spec || '';
-        document.getElementById('salesTxUnitInput').value = created.unit || 'EA';
-        document.getElementById('salesTxUnitPriceInput').value = String(
-          formTxType === 'sale' ? (created.sale_price || 0) : (created.purchase_price || 0)
-        );
-        recalculateTxAmounts();
-      });
-    });
-
-    ['salesTxQtyInput', 'salesTxUnitPriceInput', 'salesTxTaxTypeSelect', 'salesTxVatIncludedCheck'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) {
-        el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', recalculateTxAmounts);
-      }
-    });
+    document.getElementById('salesTxAmountInput')?.addEventListener('input', recalculateFromMainAmount);
+    document.getElementById('salesTxZeroRatedCheck')?.addEventListener('change', recalculateFromMainAmount);
+    document.getElementById('salesTxQtyInput')?.addEventListener('input', recalculateFromQtyPrice);
+    document.getElementById('salesTxUnitPriceInput')?.addEventListener('input', recalculateFromQtyPrice);
     document.getElementById('salesTxSupplyInput')?.addEventListener('input', syncTxTotalFromSupplyVat);
     document.getElementById('salesTxVatInput')?.addEventListener('input', syncTxTotalFromSupplyVat);
-    document.getElementById('salesTxPaymentStatusSelect')?.addEventListener('change', syncTxPaymentOptionsVisibility);
+
     document.getElementById('salesTxForm')?.addEventListener('submit', handleTxSubmit);
     document.getElementById('salesBtnDeleteTx')?.addEventListener('click', () => {
       const id = Number(document.getElementById('salesTxEditId')?.value);
       if (id) deleteTransaction(id);
     });
-
-    // 홈택스 모달 이벤트
-    document.querySelectorAll('[data-hometax-type]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        hometaxImportType = btn.dataset.hometaxType;
-        document.querySelectorAll('[data-hometax-type]').forEach((b) => {
-          const act = b.dataset.hometaxType === hometaxImportType;
-          b.classList.toggle('active', act);
-          b.setAttribute('aria-pressed', String(act));
-        });
-        const fileInput = document.getElementById('salesHometaxFileInput');
-        if (fileInput?.files?.[0]) {
-          handleHometaxFileSelect({ target: fileInput });
-        }
-      });
-    });
-    document.getElementById('salesHometaxFileInput')?.addEventListener('change', handleHometaxFileSelect);
-    document.getElementById('salesHometaxSkipDupCheck')?.addEventListener('change', renderHometaxPreview);
-    document.getElementById('salesBtnConfirmHometaxImport')?.addEventListener('click', confirmHometaxImport);
   }
 
   window.SalesApp?.registerModule('tx', { init, render });

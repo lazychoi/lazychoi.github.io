@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════
-   sales-core.js — 매입매출관리 공통 코어, DB 연동, 거래처(정상/휴업/폐업)·계좌 관리
+   sales-core.js — 간편 매입·매출장 공통 코어, DB 연동, 거래처 관리
    ══════════════════════════════════════════════════════ */
 
 (function () {
@@ -19,13 +19,6 @@
     closed: { label: '폐업', cls: 'is-status-closed' }
   };
 
-  const ITEM_CATEGORIES = {
-    raw: { label: '원자재', cls: 'is-cat-raw' },
-    sub: { label: '부자재', cls: 'is-cat-sub' },
-    finished: { label: '완제품', cls: 'is-cat-finished' },
-    goods: { label: '상품', cls: 'is-cat-goods' }
-  };
-
   const TAX_TYPES = {
     taxable: { label: '과세(10%)', short: '과세' },
     zero_rated: { label: '영세(0%)', short: '영세' },
@@ -34,36 +27,16 @@
 
   const EVIDENCE_TYPES = {
     tax_invoice: { label: '세금계산서' },
-    card: { label: '신용·체크카드' },
+    card: { label: '카드' },
     cash_receipt: { label: '현금영수증' },
     invoice: { label: '계산서(면세)' },
-    other: { label: '기타(무증빙)' }
+    other: { label: '계좌이체·현금(기타)' }
   };
 
   const PAYMENT_STATUS = {
-    paid: { label: '완납', cls: 'is-paid' },
-    partial: { label: '부분결제', cls: 'is-partial' },
-    unpaid: { label: '미결제', cls: 'is-unpaid' }
-  };
-
-  const MOVE_TYPES = {
-    in: { label: '입고(+)', sign: 1, cls: 'is-move-in' },
-    out: { label: '출고(−)', sign: -1, cls: 'is-move-out' },
-    prod_in: { label: '생산완성(+)', sign: 1, cls: 'is-move-in' },
-    prod_out: { label: '생산투입(−)', sign: -1, cls: 'is-move-out' },
-    adjust: { label: '실사조정', sign: 0, cls: 'is-move-adj' }
-  };
-
-  const ACCOUNT_TYPES = {
-    bank: { label: '사업자 통장' },
-    cash: { label: '현금 시재' },
-    card: { label: '법인/사업용 카드' },
-    other: { label: '기타' }
-  };
-
-  const CASH_CATEGORIES = {
-    in: ['매출 입금(외상 회수)', '현금 매출', '정부지원금/환급', '기타 입금'],
-    out: ['매입 대금(외상 지급)', '급여/인건비', '임차료/공과금', '운반/물류비', '소모품/수선비', '세금/4대보험', '식대/복리후생', '기타 경비']
+    paid: { label: '정산 완료', cls: 'is-paid' },
+    partial: { label: '일부 정산', cls: 'is-partial' },
+    unpaid: { label: '미정산', cls: 'is-unpaid' }
   };
 
   const ctx = () => window.WorkAppContext;
@@ -165,24 +138,7 @@
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    showToast('CSV 파일을 다운로드했습니다.');
-  }
-
-  function downloadXlsxOrCsv(filenameBase, sheetName, aoaRows) {
-    if (window.XLSX && Array.isArray(aoaRows) && aoaRows.length > 0) {
-      try {
-        const ws = window.XLSX.utils.aoa_to_sheet(aoaRows);
-        const wb = window.XLSX.utils.book_new();
-        window.XLSX.utils.book_append_sheet(wb, ws, sheetName || 'Sheet1');
-        window.XLSX.writeFile(wb, `${filenameBase}.xlsx`);
-        showToast('엑셀(.xlsx) 파일을 다운로드했습니다.');
-        return;
-      } catch (err) {
-        console.warn('[Sales] XLSX export failed, falling back to CSV:', err);
-      }
-    }
-    const csvLines = aoaRows.map((row) => row.map(csvCell).join(','));
-    downloadCsvFile(`${filenameBase}.csv`, csvLines);
+    showToast('엑셀(CSV) 파일을 다운로드했습니다.');
   }
 
   function triggerSalesPrint(modeSuffix, sheetHtml) {
@@ -202,23 +158,10 @@
   // ── 공통 상태 ──
   const nowMonth = getLocalMonthString();
   const nowBounds = getMonthBounds(nowMonth);
-  const nowYear = Number(nowMonth.slice(0, 4));
-  const nowMonthNum = Number(nowMonth.slice(5, 7));
-
-  function getDefaultVatPreset() {
-    if (nowMonthNum <= 3) return 'q1';
-    if (nowMonthNum <= 6) return 'q2';
-    if (nowMonthNum <= 9) return 'q3';
-    return 'q4';
-  }
 
   const state = {
     partners: [],
-    items: [],
-    accounts: [],
     transactions: [],
-    movements: [],
-    cashEntries: [],
     loadedUserId: null,
     dataLoadSeq: 0,
     dbMissingTables: false,
@@ -233,31 +176,9 @@
     txMonth: nowMonth,
     txStartDate: nowBounds.start,
     txEndDate: nowBounds.end,
-    txTypeFilter: 'all',
+    txQuickFilter: 'all', // 'all' | 'sale' | 'purchase' | 'unpaid'
     txPartnerFilter: 'all',
-    txPaymentFilter: 'all',
-    txSearch: '',
-
-    // 재고·품목 필터
-    invCategoryFilter: 'all',
-    invLowOnly: false,
-    invSearch: '',
-    movesStartDate: nowBounds.start,
-    movesEndDate: nowBounds.end,
-
-    // 입출금 필터
-    cashStartDate: nowBounds.start,
-    cashEndDate: nowBounds.end,
-    cashFlowFilter: 'all',
-    cashAccountFilter: 'all',
-    unpaidFilter: 'all',
-
-    // 부가세 신고 필터
-    vatYear: nowYear,
-    vatPreset: getDefaultVatPreset(),
-    vatStartDate: nowBounds.start,
-    vatEndDate: nowBounds.end,
-    vatInvoiceType: 'sale'
+    txSearch: ''
   };
 
   const modules = {};
@@ -281,11 +202,7 @@
         JSON.stringify({
           ownerId: userId,
           partners: state.partners,
-          items: state.items,
-          accounts: state.accounts,
-          transactions: state.transactions,
-          movements: state.movements,
-          cashEntries: state.cashEntries
+          transactions: state.transactions
         })
       );
     } catch (_) {}
@@ -300,11 +217,7 @@
       const parsed = JSON.parse(raw);
       if (parsed.ownerId !== userId) return false;
       if (Array.isArray(parsed.partners)) state.partners = parsed.partners;
-      if (Array.isArray(parsed.items)) state.items = parsed.items;
-      if (Array.isArray(parsed.accounts)) state.accounts = parsed.accounts;
       if (Array.isArray(parsed.transactions)) state.transactions = parsed.transactions;
-      if (Array.isArray(parsed.movements)) state.movements = parsed.movements;
-      if (Array.isArray(parsed.cashEntries)) state.cashEntries = parsed.cashEntries;
       return true;
     } catch (_) {
       return false;
@@ -328,11 +241,7 @@
     state.dataLoadSeq += 1;
     state.loadedUserId = null;
     state.partners = [];
-    state.items = [];
-    state.accounts = [];
     state.transactions = [];
-    state.movements = [];
-    state.cashEntries = [];
     state.dbMissingTables = false;
   }
 
@@ -386,13 +295,9 @@
     const loadSeq = ++state.dataLoadSeq;
 
     try {
-      const [partners, items, accounts, transactions, movements, cashEntries] = await Promise.all([
+      const [partners, transactions] = await Promise.all([
         fetchAllRows('erp_partners', [{ column: 'name', ascending: true }], expectedUserId),
-        fetchAllRows('erp_items', [{ column: 'category', ascending: true }, { column: 'name', ascending: true }], expectedUserId),
-        fetchAllRows('erp_accounts', [{ column: 'id', ascending: true }], expectedUserId),
-        fetchAllRows('erp_transactions', [{ column: 'tx_date', ascending: false }, { column: 'id', ascending: false }], expectedUserId),
-        fetchAllRows('erp_inventory_movements', [{ column: 'move_date', ascending: false }, { column: 'id', ascending: false }], expectedUserId),
-        fetchAllRows('erp_cash_entries', [{ column: 'entry_date', ascending: false }, { column: 'id', ascending: false }], expectedUserId)
+        fetchAllRows('erp_transactions', [{ column: 'tx_date', ascending: false }, { column: 'id', ascending: false }], expectedUserId)
       ]);
 
       if (loadSeq !== state.dataLoadSeq || getAuth().user?.id !== expectedUserId) {
@@ -400,11 +305,7 @@
       }
 
       state.partners = partners || [];
-      state.items = items || [];
-      state.accounts = accounts || [];
       state.transactions = transactions || [];
-      state.movements = movements || [];
-      state.cashEntries = cashEntries || [];
       state.dbMissingTables = false;
       saveLocalCache(expectedUserId);
     } catch (err) {
@@ -440,45 +341,6 @@
     return map;
   }
 
-  function getAccountBalanceMap() {
-    const map = new Map();
-    state.accounts.forEach((acc) => {
-      map.set(Number(acc.id), Number(acc.opening_balance) || 0);
-    });
-    state.cashEntries.forEach((ce) => {
-      const accId = Number(ce.account_id);
-      if (!accId || !map.has(accId)) return;
-      const amt = Number(ce.amount) || 0;
-      map.set(accId, map.get(accId) + (ce.flow_type === 'in' ? amt : -amt));
-    });
-    return map;
-  }
-
-  async function ensureDefaultAccounts() {
-    if (state.accounts.length > 0 || state.dbMissingTables) return state.accounts;
-    const supabaseClient = getSupabase();
-    const auth = getAuth();
-    if (!supabaseClient || !auth.hasAccess || !auth.user?.id) return [];
-
-    try {
-      const { data, error } = await supabaseClient
-        .from('erp_accounts')
-        .insert([
-          { user_id: auth.user.id, name: '사업자통장', account_type: 'bank', opening_balance: 0, memo: '기본 통장' },
-          { user_id: auth.user.id, name: '현금', account_type: 'cash', opening_balance: 0, memo: '소액 현금 시재' }
-        ])
-        .select();
-      if (error) throw error;
-      if (Array.isArray(data)) {
-        state.accounts = data;
-        saveLocalCache(auth.user.id);
-      }
-    } catch (err) {
-      console.warn('[Sales] Default account seed skipped:', err);
-    }
-    return state.accounts;
-  }
-
   function renderAll() {
     Object.values(modules).forEach((mod) => {
       mod?.render?.();
@@ -486,13 +348,10 @@
     if (document.getElementById('salesPartnersDialog')?.open) {
       renderPartnersList();
     }
-    if (document.getElementById('salesAccountsDialog')?.open) {
-      renderAccountsList();
-    }
   }
 
   // ══════════════════════════════════════════════════════
-  // 거래처 관리 모달 (정상 / 휴업 / 폐업 포함)
+  // 거래처 관리 모달 (필수 + 상세 접기)
   // ══════════════════════════════════════════════════════
   function getPartnerStatusMeta(status) {
     return PARTNER_STATUS[status] || PARTNER_STATUS.active;
@@ -557,8 +416,8 @@
             </div>
             ${(bal.receivable > 0 || bal.payable > 0) ? `
               <div class="sales-partner-bal">
-                ${bal.receivable > 0 ? `<span class="sales-bal-rec">미수금: <strong>${formatWon(bal.receivable)}</strong></span>` : ''}
-                ${bal.payable > 0 ? `<span class="sales-bal-pay">미지급금: <strong>${formatWon(bal.payable)}</strong></span>` : ''}
+                ${bal.receivable > 0 ? `<span class="sales-bal-rec">받을 돈: <strong>${formatWon(bal.receivable)}</strong></span>` : ''}
+                ${bal.payable > 0 ? `<span class="sales-bal-pay">줄 돈: <strong>${formatWon(bal.payable)}</strong></span>` : ''}
               </div>
             ` : ''}
             ${p.memo ? `<div class="entry-memo-text">${escapeHtml(p.memo)}</div>` : ''}
@@ -597,6 +456,7 @@
     const partner = partnerId ? state.partners.find((p) => Number(p.id) === Number(partnerId)) : null;
     const titleEl = document.getElementById('salesPartnerFormTitle');
     const delBtn = document.getElementById('salesBtnDeletePartner');
+    const extraDetails = document.getElementById('salesPartnerExtraDetails');
 
     if (partner) {
       if (titleEl) titleEl.textContent = '🏢 거래처 수정';
@@ -612,6 +472,11 @@
       document.getElementById('salesPartnerAddressInput').value = partner.address || '';
       document.getElementById('salesPartnerMemoInput').value = partner.memo || '';
       if (delBtn) delBtn.hidden = false;
+      if (extraDetails) {
+        const hasExtra = (partner.business_status && partner.business_status !== 'active')
+          || Boolean(partner.biz_no || partner.ceo_name || partner.phone || partner.email || partner.address || partner.memo);
+        extraDetails.open = hasExtra;
+      }
     } else {
       if (titleEl) titleEl.textContent = '🏢 거래처 등록';
       document.getElementById('salesPartnerEditId').value = '';
@@ -619,6 +484,7 @@
       document.getElementById('salesPartnerStatusSelect').value = 'active';
       document.getElementById('salesPartnerClosedDateInput').value = '';
       if (delBtn) delBtn.hidden = true;
+      if (extraDetails) extraDetails.open = false;
     }
 
     syncPartnerClosedDateVisibility();
@@ -743,7 +609,7 @@
     const partner = state.partners.find((p) => Number(p.id) === Number(partnerId));
     if (!partner) return;
 
-    if (!confirm(`'${partner.name}' 거래처를 삭제하시겠습니까?\n(기존 매입·매출 전표의 거래처명 기록은 그대로 보존됩니다.)`)) {
+    if (!confirm(`'${partner.name}' 거래처를 삭제하시겠습니까?\n(기존 매입·매출 내역의 거래처 이름은 그대로 유지됩니다.)`)) {
       return;
     }
 
@@ -788,186 +654,6 @@
     });
   }
 
-  // ══════════════════════════════════════════════════════
-  // 계좌 관리 모달
-  // ══════════════════════════════════════════════════════
-  function resetAccountForm() {
-    document.getElementById('salesAccountForm')?.reset();
-    const editIdEl = document.getElementById('salesAccountEditId');
-    const cancelBtn = document.getElementById('salesBtnCancelAccountEdit');
-    const submitBtn = document.getElementById('salesBtnSubmitAccount');
-    if (editIdEl) editIdEl.value = '';
-    if (cancelBtn) cancelBtn.hidden = true;
-    if (submitBtn) submitBtn.textContent = '계좌 추가';
-  }
-
-  function renderAccountsList() {
-    const wrap = document.getElementById('salesAccountsListWrap');
-    if (!wrap) return;
-
-    if (state.accounts.length === 0) {
-      wrap.innerHTML = '<div class="empty-inline">등록된 계좌가 없습니다. 위 폼에서 통장이나 현금 계좌를 추가하세요.</div>';
-      return;
-    }
-
-    const balMap = getAccountBalanceMap();
-    wrap.innerHTML = state.accounts
-      .map((acc) => {
-        const typeLabel = (ACCOUNT_TYPES[acc.account_type] || ACCOUNT_TYPES.bank).label;
-        const currentBal = balMap.get(Number(acc.id)) ?? Number(acc.opening_balance || 0);
-        return `
-          <div class="sales-account-row">
-            <div>
-              <strong>${escapeHtml(acc.name)}</strong>
-              <span class="sales-badge is-neutral">${escapeHtml(typeLabel)}</span>
-              <div class="sales-account-sub">기초 ${formatWon(acc.opening_balance)} · 현재 잔액 <strong>${formatWon(currentBal)}</strong></div>
-            </div>
-            <div class="table-actions">
-              <button type="button" class="btn btn-primary btn-xs" data-sales-import-acc="${acc.id}">📥 엑셀</button>
-              <button type="button" class="btn btn-secondary btn-xs" data-sales-edit-acc="${acc.id}">수정</button>
-              <button type="button" class="btn btn-danger btn-xs" data-sales-del-acc="${acc.id}">삭제</button>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-
-    wrap.querySelectorAll('[data-sales-import-acc]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        window.SalesCashModule?.openBankImportModal?.(Number(btn.dataset.salesImportAcc));
-      });
-    });
-
-    wrap.querySelectorAll('[data-sales-edit-acc]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const acc = state.accounts.find((a) => Number(a.id) === Number(btn.dataset.salesEditAcc));
-        if (!acc) return;
-        document.getElementById('salesAccountEditId').value = String(acc.id);
-        document.getElementById('salesAccountNameInput').value = acc.name || '';
-        document.getElementById('salesAccountTypeSelect').value = acc.account_type || 'bank';
-        document.getElementById('salesAccountOpeningInput').value = String(acc.opening_balance || 0);
-        document.getElementById('salesAccountMemoInput').value = acc.memo || '';
-        document.getElementById('salesBtnCancelAccountEdit').hidden = false;
-        document.getElementById('salesBtnSubmitAccount').textContent = '수정 저장';
-      });
-    });
-
-    wrap.querySelectorAll('[data-sales-del-acc]').forEach((btn) => {
-      btn.addEventListener('click', () => deleteAccount(Number(btn.dataset.salesDelAcc)));
-    });
-  }
-
-  async function openAccountsModal() {
-    if (!getAuth().hasAccess) return;
-    await ensureDefaultAccounts();
-    resetAccountForm();
-    renderAccountsList();
-    const dlg = document.getElementById('salesAccountsDialog');
-    if (dlg && !dlg.open) dlg.showModal();
-  }
-
-  async function handleAccountSubmit(event) {
-    event.preventDefault();
-    const supabaseClient = getSupabase();
-    const auth = getAuth();
-    if (!supabaseClient || !auth.hasAccess || !auth.user?.id) return;
-
-    if (state.dbMissingTables) {
-      alert('Supabase SQL Editor에서 scripts/create_sales_tables.sql 을 먼저 실행해 주세요.');
-      return;
-    }
-
-    const editId = Number(document.getElementById('salesAccountEditId')?.value) || 0;
-    const name = (document.getElementById('salesAccountNameInput')?.value || '').trim();
-    const accountType = document.getElementById('salesAccountTypeSelect')?.value || 'bank';
-    const openingBalance = Math.round(Number(document.getElementById('salesAccountOpeningInput')?.value) || 0);
-    const memo = (document.getElementById('salesAccountMemoInput')?.value || '').trim();
-
-    if (!name) {
-      alert('계좌/수단명을 입력해 주세요.');
-      return;
-    }
-
-    try {
-      if (editId) {
-        const { data, error } = await supabaseClient
-          .from('erp_accounts')
-          .update({
-            name,
-            account_type: accountType,
-            opening_balance: openingBalance,
-            memo,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', editId)
-          .eq('user_id', auth.user.id)
-          .select();
-        if (error) throw error;
-        if (data?.[0]) {
-          state.accounts = state.accounts.map((a) => (Number(a.id) === editId ? data[0] : a));
-        }
-        showToast('계좌 정보를 수정했습니다.');
-      } else {
-        const { data, error } = await supabaseClient
-          .from('erp_accounts')
-          .insert({
-            user_id: auth.user.id,
-            name,
-            account_type: accountType,
-            opening_balance: openingBalance,
-            memo
-          })
-          .select();
-        if (error) throw error;
-        if (data?.[0]) state.accounts.push(data[0]);
-        showToast(`'${name}' 계좌를 추가했습니다.`);
-      }
-
-      saveLocalCache(auth.user.id);
-      resetAccountForm();
-      renderAll();
-    } catch (err) {
-      console.error('[Sales] Account save failed:', err);
-      alert('계좌 저장 실패: ' + err.message);
-    }
-  }
-
-  async function deleteAccount(accountId) {
-    const supabaseClient = getSupabase();
-    const auth = getAuth();
-    if (!supabaseClient || !auth.hasAccess || !auth.user?.id) return;
-
-    const acc = state.accounts.find((a) => Number(a.id) === Number(accountId));
-    if (!acc) return;
-    if (!confirm(`'${acc.name}' 계좌를 삭제하시겠습니까?\n(기존 입출금 장부 내역은 보존됩니다.)`)) return;
-
-    try {
-      const { error } = await supabaseClient
-        .from('erp_accounts')
-        .delete()
-        .eq('id', accountId)
-        .eq('user_id', auth.user.id);
-      if (error) throw error;
-
-      state.accounts = state.accounts.filter((a) => Number(a.id) !== Number(accountId));
-      saveLocalCache(auth.user.id);
-      resetAccountForm();
-      renderAll();
-      showToast('계좌를 삭제했습니다.');
-    } catch (err) {
-      console.error('[Sales] Account delete failed:', err);
-      alert('계좌 삭제 실패: ' + err.message);
-    }
-  }
-
-  function setupAccountModal() {
-    document.getElementById('salesAccountForm')?.addEventListener('submit', handleAccountSubmit);
-    document.getElementById('salesBtnCancelAccountEdit')?.addEventListener('click', resetAccountForm);
-    document.getElementById('salesAccountsBtnBankImport')?.addEventListener('click', () => {
-      window.SalesCashModule?.openBankImportModal?.(null);
-    });
-  }
-
   // ── 외부(meals.js) 연동 훅 ──
   async function onAuthChanged(authState) {
     if (!authState || !authState.hasAccess || !authState.user?.id) {
@@ -992,23 +678,16 @@
   }
 
   function onTabActivated(tabName) {
-    state.activeTab = tabName;
-    if (tabName === 'sales-tx') modules.tx?.render?.();
-    else if (tabName === 'sales-inventory') modules.inventory?.render?.();
-    else if (tabName === 'sales-cash') modules.cash?.render?.();
-    else if (tabName === 'sales-vat') modules.vat?.render?.();
+    state.activeTab = tabName || 'sales-tx';
+    modules.tx?.render?.();
   }
 
   window.SalesApp = {
     PARTNER_TYPES,
     PARTNER_STATUS,
-    ITEM_CATEGORIES,
     TAX_TYPES,
     EVIDENCE_TYPES,
     PAYMENT_STATUS,
-    MOVE_TYPES,
-    ACCOUNT_TYPES,
-    CASH_CATEGORIES,
     state,
     getSupabase,
     getAuth,
@@ -1027,15 +706,11 @@
     calcTaxBreakdown,
     csvCell,
     downloadCsvFile,
-    downloadXlsxOrCsv,
     triggerSalesPrint,
     saveLocalCache,
     getPartnerBalanceMap,
-    getAccountBalanceMap,
-    ensureDefaultAccounts,
     openPartnersModal,
     openPartnerFormModal,
-    openAccountsModal,
     registerModule,
     renderAll,
     onAuthChanged,
@@ -1045,7 +720,6 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     setupPartnerModals();
-    setupAccountModal();
 
     Object.values(modules).forEach((mod) => {
       mod?.init?.();

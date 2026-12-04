@@ -378,6 +378,9 @@
     const isOvertime = state.activeModule === 'overtime';
     const isMeals = state.activeModule === 'meals';
     const isSales = state.activeModule === 'sales';
+    const mealsTabbar = document.getElementById('mealsTabbar');
+    const canAccess = hasMealAccess();
+    const hideTabbarForSingleSales = canAccess && isSales && !state.isAdmin;
 
     if (btnOvertime) {
       btnOvertime.classList.toggle('active', isOvertime);
@@ -394,6 +397,8 @@
     if (overtimeTablist) overtimeTablist.hidden = !isOvertime;
     if (mealsTablist) mealsTablist.hidden = !isMeals;
     if (salesTablist) salesTablist.hidden = !isSales;
+    if (mealsTabbar) mealsTabbar.hidden = !canAccess || hideTabbarForSingleSales;
+    document.body.classList.toggle('sales-single-view', hideTabbarForSingleSales);
   }
 
   function switchModule(moduleName) {
@@ -431,9 +436,6 @@
       'overtime-reports': { tab: 'tabOvertimeReports', panel: 'panelOvertimeReports' },
       'overtime-workers': { tab: 'tabOvertimeWorkers', panel: 'panelOvertimeWorkers' },
       'sales-tx': { tab: 'tabSalesTx', panel: 'panelSalesTx' },
-      'sales-inventory': { tab: 'tabSalesInventory', panel: 'panelSalesInventory' },
-      'sales-cash': { tab: 'tabSalesCash', panel: 'panelSalesCash' },
-      'sales-vat': { tab: 'tabSalesVat', panel: 'panelSalesVat' },
       daily: { tab: 'tabDaily', panel: 'panelDaily' },
       summary: { tab: 'tabSummary', panel: 'panelSummary' },
       restaurants: { tab: 'tabRestaurants', panel: 'panelRestaurants' },

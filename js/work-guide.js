@@ -504,56 +504,35 @@
     return `
       <div class="guide-article">
         <div class="guide-intro-box">
-          <h3 class="guide-intro-title">💼 매입매출 관리 앱 사용 설명서</h3>
+          <h3 class="guide-intro-title">💼 간편 매입·매출장 사용 설명서</h3>
           <p>
-            10인 미만 소규모 제조업 실무에 맞춰 <strong>매입·매출 전표</strong>, <strong>거래처(정상·휴업·폐업) 관리</strong>,
-            <strong>홈택스 엑셀 가져오기/일괄발급 양식</strong>, <strong>원자재·완제품 재고 수불</strong>, <strong>입출금·외상 정산</strong>, <strong>부가세 신고 집계</strong>까지 한 곳에서 처리할 수 있습니다.
+            복잡한 경리·회계 지식 없이도 <strong>매출(판 것)</strong>과 <strong>매입(산 것)</strong>을
+            쉽고 빠르게 기록하고, 거래처별 <strong>받을 돈·줄 돈</strong>을 한눈에 관리할 수 있습니다.
           </p>
         </div>
 
         <section class="guide-section">
           <div class="guide-section-head">
-            <h4 class="guide-section-title">앱 한눈에 보기 (4개 메뉴 역할)</h4>
-          </div>
-          <div class="guide-overview-table-wrap">
-            <table class="guide-overview-table">
-              <thead>
-                <tr>
-                  <th>메뉴 탭</th>
-                  <th>주요 역할</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>🧾 매입·매출</td>
-                  <td>일일 매출·매입 입력, 거래처(정상/휴업/폐업) 관리, 거래명세서 인쇄, 홈택스 엑셀 가져오기 및 일괄발급 양식 내보내기</td>
-                </tr>
-                <tr>
-                  <td>📦 재고·품목</td>
-                  <td>원자재·부자재·완제품 등록, 안전재고 부족 알림, 입고·출고·생산완성·생산투입·실사조정 수불 관리</td>
-                </tr>
-                <tr>
-                  <td>💰 입출금</td>
-                  <td>통장·현금·카드 잔액 관리, 일반 경비(급여·임차료 등) 입출금, 미수금·미지급금 원클릭 정산</td>
-                </tr>
-                <tr>
-                  <td>📊 부가세·결산</td>
-                  <td>1기/2기 예정·확정 부가세 예상 세액 계산, 매출·매입처별 세금계산서 합계표, 월별 간이 손익표</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section class="guide-section">
-          <div class="guide-section-head">
-            <h4 class="guide-section-title">홈택스 연동(엑셀/CSV) 및 거래처 휴·폐업 활용법</h4>
+            <h4 class="guide-section-title">3단계로 끝내는 매입·매출 관리</h4>
           </div>
           <ol class="guide-steps-ol">
-            <li><strong>홈택스 가져오기:</strong> 홈택스 [전자세금계산서 → 목록조회 → 엑셀내려받기]로 받은 <code>.xlsx</code>/<code>.xls</code>/<code>.csv</code> 파일을 <strong>📥 홈택스 가져오기</strong>에 올리면 중복을 건너뛰고 거래처·전표를 일괄 등록합니다.</li>
-            <li><strong>홈택스 일괄발급 양식:</strong> 앱에 입력한 매출 세금계산서를 <strong>📤 홈택스 일괄발급</strong>으로 내보낸 뒤 홈택스 일괄발급 화면에 업로드할 수 있습니다.</li>
-            <li><strong>인터넷뱅킹 엑셀 업로드:</strong> <strong>💰 입출금 → 🏦 계좌 관리 → 📥 엑셀</strong>에서 은행 거래내역 파일(<code>.xlsx</code>/<code>.xls</code>/<code>.csv</code>)을 올리면 중복 제외, 거래처·항목 자동 분류 후 일괄 등록됩니다.</li>
-            <li><strong>휴·폐업 거래처 주의:</strong> <strong>🏢 거래처 관리</strong>에서 거래처 상태를 <code>정상 / 휴업 / 폐업</code>으로 구분할 수 있으며, 휴·폐업 거래처로 전표를 입력하면 경고 안내가 표시됩니다.</li>
+            <li>
+              <strong>매출·매입 기록하기:</strong>
+              상단의 <strong>+ 매출 기록</strong> 또는 <strong>+ 매입 기록</strong> 버튼을 눌러
+              날짜, 거래처, 내용, 금액만 입력하면 끝납니다. 부가세(포함/별도/면세)는 버튼 하나로 자동 계산되며,
+              수량·단가나 영수증 종류가 필요할 때만 <code>상세 정보 더 입력하기</code>를 펼쳐 입력하면 됩니다.
+            </li>
+            <li>
+              <strong>정산 상태 한 번에 관리하기:</strong>
+              목록의 <strong>미수 (클릭)</strong> · <strong>미지급 (클릭)</strong> 배지를 누르면
+              수정 창을 열지 않고도 즉시 <strong>✓ 완료</strong>로 바뀝니다.
+              상단 <strong>받을 돈 / 줄 돈</strong> 카드를 누르면 아직 정산되지 않은 내역만 바로 모아볼 수 있습니다.
+            </li>
+            <li>
+              <strong>거래처 관리 · 인쇄 · 엑셀 저장:</strong>
+              <strong>🏢 거래처 관리</strong>에서 자주 거래하는 곳을 등록해 두면 다음 입력부터 선택만으로 자동 채워집니다.
+              필요할 때는 우측 상단 <strong>🖨️ 인쇄</strong>, 개별 <strong>명세서</strong> 출력, <strong>⬇️ 엑셀(CSV)</strong> 다운로드로 보관하세요.
+            </li>
           </ol>
         </section>
       </div>
