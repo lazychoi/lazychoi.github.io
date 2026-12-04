@@ -472,6 +472,46 @@
   border-bottom: none;
 }
 
+.payslip-main-table .ps-details-cell {
+  height: auto;
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 14px;
+  background: #ffffff;
+  color: #0f172a;
+  line-height: 1.55;
+}
+
+.ps-details-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: #0f172a;
+  margin-bottom: 4px;
+}
+
+.ps-details-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12.5px;
+}
+
+.ps-details-item {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.ps-details-item-label {
+  font-weight: 600;
+  color: #1e293b;
+  margin-right: 4px;
+}
+
+.ps-details-item-value {
+  color: #334155;
+  font-weight: 400;
+}
+
 .payslip-footer-bar {
   display: flex;
   align-items: center;
@@ -513,6 +553,19 @@
     height: 32px;
   }
 
+  .payslip-main-table .ps-details-cell {
+    height: auto;
+    padding: 8px 10px;
+  }
+
+  .ps-details-title {
+    font-size: 12px;
+  }
+
+  .ps-details-list {
+    font-size: 11.5px;
+  }
+
   .payslip-sign-line {
     padding-left: 36px;
     font-size: 15px;
@@ -549,5 +602,14 @@
   .payslip-main-table th,
   .payslip-main-table td {
     height: 38px;
+  }
+
+  .payslip-main-table .ps-details-cell {
+    height: auto;
+    padding: 9px 12px;
+  }
+
+  .ps-details-list {
+    font-size: 12px;
   }
 }

@@ -312,6 +312,56 @@
     }, 0);
   }
 
+  const DEFAULT_ATTENDANCE_TYPE_LABELS = {
+    daily_work: '근무',
+    early_leave: '조퇴',
+    annual_leave: '연차',
+    absent: '결근',
+    no_overtime: '연장X'
+  };
+
+  function toTenths(hours) {
+    if (otApp()?.toTenths) return otApp().toTenths(hours);
+    const num = Number(hours);
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    return Math.min(240, Math.max(0, Math.round(num * 10)));
+  }
+
+  function formatShortMonthDay(dateStr) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+    const [, m, d] = dateStr.split('-');
+    return `${Number(m)}/${Number(d)}`;
+  }
+
+  function formatCompactHours(tenths) {
+    const t = Math.max(0, Math.round(Number(tenths) || 0));
+    if (t % 10 === 0) return `${t / 10}시간`;
+    return `${(t / 10).toFixed(1)}시간`;
+  }
+
+  function getAttendanceTypeInfo(typeKey) {
+    const key = String(typeKey || '');
+    const list = otApp()?.getAttendanceTypes?.();
+    if (Array.isArray(list)) {
+      const idx = list.findIndex((t) => t && t.key === key);
+      if (idx !== -1) {
+        const found = list[idx];
+        return {
+          key,
+          label: String(found.label || DEFAULT_ATTENDANCE_TYPE_LABELS[key] || key || '기타'),
+          dailyOnly: key === 'daily_work' || Boolean(found.dailyOnly),
+          order: idx
+        };
+      }
+    }
+    return {
+      key,
+      label: DEFAULT_ATTENDANCE_TYPE_LABELS[key] || (key || '기타'),
+      dailyOnly: key === 'daily_work',
+      order: 999
+    };
+  }
+
   function calcDailyWorkDays(worker, startDate, endDate) {
     const attEntries = attApp()?.getEntries?.() || [];
     const uniqueDates = new Set();
@@ -322,6 +372,71 @@
       uniqueDates.add(entry.attendance_date);
     });
     return uniqueDates.size;
+  }
+
+  function collectPeriodDetails(worker, periodStart, periodEnd) {
+    const attEntries = attApp()?.getEntries?.() || [];
+    const otEntries = otApp()?.getEntries?.() || [];
+
+    const dailyDateSet = new Set();
+    const attendanceGroups = new Map();
+
+    attEntries.forEach((entry) => {
+      if (!entry.attendance_date || entry.attendance_date < periodStart || entry.attendance_date > periodEnd) return;
+      if (!matchesWorkerEntry(entry, worker)) return;
+      if (!entry.attendance_type) return;
+
+      if (entry.attendance_type === 'daily_work') {
+        dailyDateSet.add(entry.attendance_date);
+        return;
+      }
+
+      const info = getAttendanceTypeInfo(entry.attendance_type);
+      if (info.dailyOnly) return;
+      if (entry.attendance_type === 'no_overtime' || info.label === '연장X') return;
+
+      if (!attendanceGroups.has(info.key)) {
+        attendanceGroups.set(info.key, {
+          typeKey: info.key,
+          label: info.label,
+          order: info.order,
+          dateSet: new Set()
+        });
+      }
+      attendanceGroups.get(info.key).dateSet.add(entry.attendance_date);
+    });
+
+    const dailyWorkDates = Array.from(dailyDateSet).sort((a, b) => a.localeCompare(b));
+
+    const overtimeByDate = new Map();
+    let overtimeTotalTenths = 0;
+    otEntries.forEach((entry) => {
+      if (!entry.work_date || entry.work_date < periodStart || entry.work_date > periodEnd) return;
+      if (!matchesWorkerEntry(entry, worker)) return;
+      const tenths = toTenths(entry.overtime_hours);
+      if (tenths <= 0) return;
+      overtimeTotalTenths += tenths;
+      overtimeByDate.set(entry.work_date, (overtimeByDate.get(entry.work_date) || 0) + tenths);
+    });
+
+    const overtimeDetails = Array.from(overtimeByDate.entries())
+      .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+      .map(([date, tenths]) => ({ date, tenths }));
+
+    const attendanceDetails = Array.from(attendanceGroups.values())
+      .sort((a, b) => (a.order - b.order) || a.label.localeCompare(b.label, 'ko'))
+      .map((group) => ({
+        typeKey: group.typeKey,
+        label: group.label,
+        dates: Array.from(group.dateSet).sort((a, b) => a.localeCompare(b))
+      }));
+
+    return {
+      dailyWorkDates,
+      overtimeDetails,
+      overtimeTotalTenths,
+      attendanceDetails
+    };
   }
 
   function normalizeSlipItems(items, { fallbackName = '항목' } = {}) {
@@ -424,6 +539,7 @@
     const hireDate = saved?.hire_date || worker.hire_date || '';
 
     const defaults = buildDefaultItemsForWorker(worker, periodStart, periodEnd);
+    const detailBreakdown = collectPeriodDetails(worker, periodStart, periodEnd);
     const earnings = saved
       ? normalizeSlipItems(saved.earnings, { fallbackName: '지급항목' })
       : defaults.earnings;
@@ -456,6 +572,7 @@
       otherPay,
       dailyDays: defaults.dailyDays,
       dailyWage: defaults.dailyWage,
+      detailBreakdown,
       isSaved: Boolean(saved),
       savedId: saved?.id || null,
       ...totals
@@ -522,6 +639,64 @@
     const showPeriodNote = slip.empType === 'daily' &&
       (slip.periodStart !== monthBounds.start || slip.periodEnd !== monthBounds.end);
 
+    const details = slip.detailBreakdown || {
+      dailyWorkDates: [],
+      overtimeDetails: [],
+      overtimeTotalTenths: 0,
+      attendanceDetails: []
+    };
+
+    const rawDetailItems = slip.empType === 'daily'
+      ? [
+          details.dailyWorkDates.length > 0
+            ? {
+                label: '기본급',
+                value: `${details.dailyWorkDates.map(formatShortMonthDay).join(', ')} (총 ${details.dailyWorkDates.length}일)`
+              }
+            : null,
+          details.overtimeDetails.length > 0
+            ? {
+                label: '연장근로수당',
+                value: `${details.overtimeDetails.map((d) => `${formatShortMonthDay(d.date)}(${formatCompactHours(d.tenths)})`).join(', ')} (총 ${formatCompactHours(details.overtimeTotalTenths)})`
+              }
+            : null
+        ]
+      : [
+          details.overtimeDetails.length > 0
+            ? {
+                label: '연장근로수당',
+                value: `${details.overtimeDetails.map((d) => `${formatShortMonthDay(d.date)}(${formatCompactHours(d.tenths)})`).join(', ')} (총 ${formatCompactHours(details.overtimeTotalTenths)})`
+              }
+            : null,
+          details.attendanceDetails.length > 0
+            ? {
+                label: '근태',
+                value: details.attendanceDetails.map((g) => `${g.label}(${g.dates.map(formatShortMonthDay).join(', ')})`).join(', ')
+              }
+            : null
+        ];
+
+    const detailItems = rawDetailItems
+      .filter(Boolean)
+      .map((item, idx) => ({ ...item, num: idx + 1 }));
+
+    const detailsRowHtml = detailItems.length > 0
+      ? `
+              <tr class="payslip-row-details">
+                <td colspan="4" class="ps-details-cell">
+                  <div class="ps-details-title">상세내역</div>
+                  <div class="ps-details-list">
+                    ${detailItems.map((item) => `
+                      <div class="ps-details-item">
+                        <span class="ps-details-item-label">${item.num}) ${escapeHtml(item.label)}:</span>
+                        <span class="ps-details-item-value">${escapeHtml(item.value)}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                </td>
+              </tr>`
+      : '';
+
     return `
       <div class="payslip-sheet">
         <div class="payslip-sheet-box">
@@ -585,7 +760,7 @@
                 <td class="ps-col-amount ps-shaded">${formatWonNum(slip.totalEarnings)}</td>
                 <th scope="row" class="ps-col-label ps-shaded">차 인 지 급 액</th>
                 <td class="ps-col-amount ps-shaded">${formatWonNum(slip.netPay)}</td>
-              </tr>
+              </tr>${detailsRowHtml}
             </tfoot>
           </table>
         </div>
