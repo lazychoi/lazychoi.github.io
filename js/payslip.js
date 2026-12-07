@@ -9,6 +9,22 @@
   'use strict';
 
   const CACHE_KEY_PREFIX = 'overtime_payslips_cache_v1_';
+  const SHOW_DETAILS_PREF_KEY = 'overtime_payslip_show_details_v1';
+
+  function loadShowDetailsPref() {
+    try {
+      const saved = localStorage.getItem(SHOW_DETAILS_PREF_KEY);
+      return saved === null ? true : saved !== 'false';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function saveShowDetailsPref(show) {
+    try {
+      localStorage.setItem(SHOW_DETAILS_PREF_KEY, show ? 'true' : 'false');
+    } catch (_) {}
+  }
 
   const ctx = () => window.WorkAppContext;
   const otApp = () => window.OvertimeApp;
@@ -104,6 +120,7 @@
     dataLoadSeq: 0,
     dbMissingTable: false,
     dbMissingPaymentColumns: false,
+    showDetails: loadShowDetailsPref(),
     editDraft: null
   };
 
@@ -610,7 +627,7 @@
   }
 
   // ── 급여명세서 양식 HTML 렌더링 (미리보기 & A4 인쇄 공용) ──
-  function renderPayslipDocumentHtml(slip, meta = getPayslipMeta()) {
+  function renderPayslipDocumentHtml(slip, meta = getPayslipMeta(), { showDetails = state.showDetails } = {}) {
     const visibleEarnings = (slip.earnings || []).filter((item) => {
       const name = String(item?.name || '').trim();
       if (!name) return false;
@@ -680,7 +697,7 @@
       .filter(Boolean)
       .map((item, idx) => ({ ...item, num: idx + 1 }));
 
-    const detailsRowHtml = detailItems.length > 0
+    const detailsRowHtml = showDetails && detailItems.length > 0
       ? `
               <tr class="payslip-row-details">
                 <td colspan="4" class="ps-details-cell">
@@ -807,6 +824,15 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
+
+    renderDetailsToggleButton();
+  }
+
+  function renderDetailsToggleButton() {
+    const toggleBtn = document.getElementById('payslipBtnToggleDetails');
+    if (!toggleBtn) return;
+    const isShown = Boolean(state.showDetails);
+    toggleBtn.setAttribute('aria-checked', String(isShown));
   }
 
   function renderKpiStrip(slips) {
@@ -1115,7 +1141,7 @@
       </div>
     `;
 
-    docEl.innerHTML = renderPayslipDocumentHtml(slip, getPayslipMeta());
+    docEl.innerHTML = renderPayslipDocumentHtml(slip, getPayslipMeta(), { showDetails: state.showDetails });
   }
 
   function openDetailModal(workerId) {
@@ -1757,7 +1783,7 @@
     const pagesHtml = targetWorkers
       .map((worker) => {
         const slip = buildComputedPayslip(worker, state.selectedMonth);
-        return `<div class="payslip-print-page">${renderPayslipDocumentHtml(slip, meta)}</div>`;
+        return `<div class="payslip-print-page">${renderPayslipDocumentHtml(slip, meta, { showDetails: state.showDetails })}</div>`;
       })
       .join('');
 
@@ -1845,6 +1871,14 @@
     });
 
     document.getElementById('payslipBtnCopyPrevMonth')?.addEventListener('click', copyFromPreviousMonth);
+    renderDetailsToggleButton();
+    document.getElementById('payslipBtnToggleDetails')?.addEventListener('click', () => {
+      state.showDetails = !state.showDetails;
+      saveShowDetailsPref(state.showDetails);
+      renderDetailsToggleButton();
+      refreshOpenDetailModal();
+      showToast(state.showDetails ? '급여명세서에 상세내역을 표시합니다.' : '급여명세서에서 상세내역을 비표시합니다.');
+    });
     document.getElementById('payslipBtnPrintAll')?.addEventListener('click', () => printWorkersPayslips(null));
     document.getElementById('payslipDetailBtnEdit')?.addEventListener('click', () => {
       const targetId = state.detailWorkerId;
