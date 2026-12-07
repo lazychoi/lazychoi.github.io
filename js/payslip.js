@@ -596,26 +596,82 @@
     };
   }
 
+  function getDailyPeriodRange(monthStr) {
+    const bounds = getMonthBounds(monthStr);
+    if (monthStr !== state.selectedMonth) return bounds;
+    let start = state.dailyStartDate || bounds.start;
+    let end = state.dailyEndDate || bounds.end;
+    if (start > end) {
+      const tmp = start;
+      start = end;
+      end = tmp;
+    }
+    return { start, end };
+  }
+
+  function didDailyWorkerWorkInPeriod(worker, startDate, endDate, otEntries, attEntries) {
+    if (attEntries.some(
+      (e) =>
+        e.attendance_date &&
+        e.attendance_date >= startDate &&
+        e.attendance_date <= endDate &&
+        getAttendanceTypeInfo(e.attendance_type).dailyOnly &&
+        matchesWorkerEntry(e, worker)
+    )) {
+      return true;
+    }
+    return otEntries.some(
+      (e) =>
+        e.work_date &&
+        e.work_date >= startDate &&
+        e.work_date <= endDate &&
+        toTenths(e.overtime_hours) > 0 &&
+        matchesWorkerEntry(e, worker)
+    );
+  }
+
   function getRelevantWorkersForMonth(monthStr) {
     const ot = otApp();
     if (!ot) return [];
     const allWorkers = ot.getWorkers?.() || [];
     const bounds = getMonthBounds(monthStr);
-    const savedWorkerIds = new Set(
+    const dailyRange = getDailyPeriodRange(monthStr);
+    const isCustomDailyRange = dailyRange.start !== bounds.start || dailyRange.end !== bounds.end;
+    const savedByWorkerId = new Map(
       state.payslips
         .filter((p) => p.pay_month === monthStr)
-        .map((p) => Number(p.worker_id))
+        .map((p) => [Number(p.worker_id), p])
     );
     const otEntries = ot.getEntries?.() || [];
     const attEntries = attApp()?.getEntries?.() || [];
 
     return allWorkers.filter((w) => {
-      if (state.workerTypeFilter !== 'all') {
-        const wType = ot.getWorkerEmploymentType?.(w) || 'regular';
-        if (wType !== state.workerTypeFilter) return false;
+      const wType = ot.getWorkerEmploymentType?.(w) || 'regular';
+      if (state.workerTypeFilter !== 'all' && wType !== state.workerTypeFilter) {
+        return false;
       }
+
+      if (wType === 'daily') {
+        if (didDailyWorkerWorkInPeriod(w, dailyRange.start, dailyRange.end, otEntries, attEntries)) {
+          return true;
+        }
+        if (!isCustomDailyRange) {
+          const saved = savedByWorkerId.get(Number(w.id));
+          if (
+            saved?.period_start &&
+            saved?.period_end &&
+            (saved.period_start !== bounds.start || saved.period_end !== bounds.end)
+          ) {
+            const s = saved.period_start <= saved.period_end ? saved.period_start : saved.period_end;
+            const e = saved.period_start <= saved.period_end ? saved.period_end : saved.period_start;
+            return didDailyWorkerWorkInPeriod(w, s, e, otEntries, attEntries);
+          }
+        }
+        return false;
+      }
+
       if (ot.getWorkerStatus?.(w) === 'active') return true;
-      if (savedWorkerIds.has(Number(w.id))) return true;
+      if (savedByWorkerId.has(Number(w.id))) return true;
       const hasOt = otEntries.some(
         (e) => e.work_date >= bounds.start && e.work_date <= bounds.end && matchesWorkerEntry(e, w)
       );
@@ -924,7 +980,9 @@
 
     if (allSlips.length === 0) {
       if (emptyEl) {
-        emptyEl.textContent = '표시할 근로자가 없습니다.';
+        emptyEl.textContent = state.workerTypeFilter === 'daily'
+          ? '선택한 기간에 근무한 일용직 근로자가 없습니다.'
+          : '표시할 근로자가 없습니다.';
         emptyEl.hidden = false;
       }
       if (tableWrap) tableWrap.hidden = true;

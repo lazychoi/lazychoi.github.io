@@ -239,6 +239,16 @@
     return `${formatHoursNum(tenths)}시간`;
   }
 
+  function formatCompactHoursNum(tenths) {
+    const t = Math.max(0, Math.round(Number(tenths) || 0));
+    if (t % 10 === 0) return String(t / 10);
+    return (t / 10).toFixed(1);
+  }
+
+  function formatCompactHours(tenths) {
+    return `${formatCompactHoursNum(tenths)}시간`;
+  }
+
   function getOtAllowance(entry) {
     if (otApp()?.getEntryAllowance) return otApp().getEntryAllowance(entry);
     if (entry.allowance_amount !== undefined && entry.allowance_amount !== null) {
@@ -2008,28 +2018,164 @@
     );
   }
 
-  function buildAllWorkersSummary(periodEntries) {
+  function matchesWorkerEntry(entry, worker) {
+    if (!entry || !worker) return false;
+    if (entry.worker_id !== null && entry.worker_id !== undefined && entry.worker_id !== '') {
+      return Number(entry.worker_id) === Number(worker.id);
+    }
+    return String(entry.worker_name || '').trim() === String(worker.name || '').trim();
+  }
+
+  function getOvertimeEntriesSource() {
+    const liveEntries = otApp()?.getEntries?.();
+    if (Array.isArray(liveEntries)) return liveEntries;
+    return Array.isArray(state.overtimeEntries) ? state.overtimeEntries : [];
+  }
+
+  function getPeriodOvertimeEntries(range) {
+    return getOvertimeEntriesSource().filter(
+      (e) => e.work_date && e.work_date >= range.start && e.work_date <= range.end && toTenths(e.overtime_hours) > 0
+    );
+  }
+
+  function didDailyWorkerWorkInPeriod(worker, periodEntries, periodOvertimeEntries = []) {
+    if (periodEntries.some((e) => isDailyOnlyType(e.attendance_type) && matchesWorkerEntry(e, worker))) {
+      return true;
+    }
+    if (periodOvertimeEntries.some((e) => toTenths(e.overtime_hours) > 0 && matchesWorkerEntry(e, worker))) {
+      return true;
+    }
+    return false;
+  }
+
+  function resolveLinkedWorkerForEntry(entry) {
+    if (entry.worker_id !== null && entry.worker_id !== undefined && entry.worker_id !== '') {
+      const byId = state.workers.find((w) => Number(w.id) === Number(entry.worker_id));
+      if (byId) return byId;
+    }
+    const name = String(entry.worker_name || '').trim();
+    if (!name) return null;
+    return state.workers.find((w) => String(w.name || '').trim() === name) || null;
+  }
+
+  function isNextCalendarDay(dateA, dateB) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateA || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateB || ''))) {
+      return false;
+    }
+    const [yA, mA, dA] = dateA.split('-').map(Number);
+    const [yB, mB, dB] = dateB.split('-').map(Number);
+    return Date.UTC(yB, mB - 1, dB) - Date.UTC(yA, mA - 1, dA) === 86400000;
+  }
+
+  function formatCompactDateRange(startDate, endDate) {
+    if (!startDate || startDate === endDate) return formatShortMonthDay(startDate);
+    if (startDate.slice(0, 7) === endDate.slice(0, 7)) {
+      const [, m1, d1] = startDate.split('-');
+      const [, , d2] = endDate.split('-');
+      return `${Number(m1)}/${Number(d1)}~${Number(d2)}`;
+    }
+    return `${formatShortMonthDay(startDate)}~${formatShortMonthDay(endDate)}`;
+  }
+
+  function formatAttendanceGroupDates(entries) {
+    const segments = [];
+    entries.forEach((e) => {
+      const memo = String(e.memo || '').trim();
+      if (memo) {
+        segments.push({ start: e.attendance_date, end: e.attendance_date, memo });
+        return;
+      }
+      const prev = segments[segments.length - 1];
+      if (prev && !prev.memo) {
+        if (e.attendance_date === prev.end) return;
+        if (isNextCalendarDay(prev.end, e.attendance_date)) {
+          prev.end = e.attendance_date;
+          return;
+        }
+      }
+      segments.push({ start: e.attendance_date, end: e.attendance_date, memo: '' });
+    });
+
+    return segments
+      .map((seg) => (seg.memo ? `${formatShortMonthDay(seg.start)}(${seg.memo})` : formatCompactDateRange(seg.start, seg.end)))
+      .join(', ');
+  }
+
+  function formatOvertimeDetailText(overtimeEntries) {
+    const byDate = new Map();
+    overtimeEntries.forEach((e) => {
+      const tenths = toTenths(e.overtime_hours);
+      if (tenths <= 0 || !e.work_date) return;
+      byDate.set(e.work_date, (byDate.get(e.work_date) || 0) + tenths);
+    });
+
+    const sortedDates = Array.from(byDate.entries())
+      .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+      .map(([date, tenths]) => ({ date, tenths }));
+
+    const runs = [];
+    sortedDates.forEach((item) => {
+      const prev = runs[runs.length - 1];
+      if (prev && prev.tenths === item.tenths && isNextCalendarDay(prev.end, item.date)) {
+        prev.end = item.date;
+      } else {
+        runs.push({ start: item.date, end: item.date, tenths: item.tenths });
+      }
+    });
+
+    return runs
+      .map((run) => {
+        const hoursStr = formatCompactHoursNum(run.tenths);
+        return run.start === run.end
+          ? `${formatShortMonthDay(run.start)}(${hoursStr})`
+          : `${formatCompactDateRange(run.start, run.end)}(각 ${hoursStr})`;
+      })
+      .join(', ');
+  }
+
+  function resolveSummaryWorkerKey(entry, map) {
+    const key = getEntryWorkerKey(entry);
+    if (map.has(key)) return key;
+    const linked = resolveLinkedWorkerForEntry(entry);
+    if (linked) {
+      const linkedKey = getWorkerKey(linked);
+      if (map.has(linkedKey)) return linkedKey;
+    }
+    return key;
+  }
+
+  function buildAllWorkersSummary(periodEntries, periodOvertimeEntries = []) {
     const map = new Map();
 
-    getActiveWorkers().forEach((w) => {
+    state.workers.forEach((w) => {
+      const status = getWorkerStatus(w);
+      const empType = getWorkerEmploymentType(w);
+      if (empType === 'daily') {
+        if (!didDailyWorkerWorkInPeriod(w, periodEntries, periodOvertimeEntries)) return;
+      } else if (status !== 'active') {
+        return;
+      }
       const key = getWorkerKey(w);
       map.set(key, {
         key,
         name: w.name,
-        status: getWorkerStatus(w),
-        employmentType: getWorkerEmploymentType(w),
+        status,
+        employmentType: empType,
         countsByType: {},
         totalCount: 0,
-        entries: []
+        entries: [],
+        overtimeTenths: 0,
+        overtimeEntries: []
       });
     });
 
     periodEntries.forEach((e) => {
-      const key = getEntryWorkerKey(e);
+      const key = resolveSummaryWorkerKey(e, map);
       if (!map.has(key)) {
-        const linked = e.worker_id
-          ? state.workers.find((w) => Number(w.id) === Number(e.worker_id))
-          : null;
+        const linked = resolveLinkedWorkerForEntry(e);
+        if (linked && getWorkerEmploymentType(linked) === 'daily' && !didDailyWorkerWorkInPeriod(linked, periodEntries, periodOvertimeEntries)) {
+          return;
+        }
         map.set(key, {
           key,
           name: linked ? linked.name : (e.worker_name || '이름 없음'),
@@ -2037,7 +2183,9 @@
           employmentType: linked ? getWorkerEmploymentType(linked) : 'regular',
           countsByType: {},
           totalCount: 0,
-          entries: []
+          entries: [],
+          overtimeTenths: 0,
+          overtimeEntries: []
         });
       }
 
@@ -2049,40 +2197,93 @@
       row.entries.push(e);
     });
 
+    periodOvertimeEntries.forEach((e) => {
+      const tenths = toTenths(e.overtime_hours);
+      if (tenths <= 0) return;
+      const key = resolveSummaryWorkerKey(e, map);
+      if (!map.has(key)) {
+        const linked = resolveLinkedWorkerForEntry(e);
+        map.set(key, {
+          key,
+          name: linked ? linked.name : (e.worker_name || '이름 없음'),
+          status: linked ? getWorkerStatus(linked) : 'retired',
+          employmentType: linked ? getWorkerEmploymentType(linked) : 'regular',
+          countsByType: {},
+          totalCount: 0,
+          entries: [],
+          overtimeTenths: 0,
+          overtimeEntries: []
+        });
+      }
+      const row = map.get(key);
+      row.overtimeTenths += tenths;
+      row.overtimeEntries.push(e);
+    });
+
+    const attTypes = getReportAttendanceTypes(periodEntries);
     const rows = Array.from(map.values());
     rows.forEach((row) => {
       row.entries.sort((a, b) => a.attendance_date.localeCompare(b.attendance_date) || (Number(a.id) - Number(b.id)));
-      row.detailText = row.entries
-        .map((e) => {
-          const label = getTypeMeta(e.attendance_type).label;
-          const dateLabel = formatShortMonthDay(e.attendance_date);
-          return e.memo ? `${dateLabel} ${label}(${e.memo})` : `${dateLabel} ${label}`;
-        })
-        .join(', ');
+      row.overtimeEntries.sort((a, b) => a.work_date.localeCompare(b.work_date) || (Number(a.id) - Number(b.id)));
+
+      row.detailGroups = [];
+      attTypes.forEach((t) => {
+        const typeEntries = row.entries.filter((e) => e.attendance_type === t.key);
+        if (typeEntries.length > 0) {
+          row.detailGroups.push({
+            key: t.key,
+            label: t.label,
+            cls: t.cls,
+            text: formatAttendanceGroupDates(typeEntries)
+          });
+        }
+      });
+
+      if (row.overtimeEntries.length > 0) {
+        const otText = formatOvertimeDetailText(row.overtimeEntries);
+        if (otText) {
+          row.detailGroups.push({
+            key: 'overtime',
+            label: '연장근로',
+            cls: 'is-overtime',
+            text: otText
+          });
+        }
+      }
+
+      row.detailText = row.detailGroups.map((g) => `${g.label}: ${g.text}`).join(' / ');
     });
 
     return rows;
   }
 
-  function getSelectableReportWorkers() {
+  function getSelectableReportWorkers(periodEntries = [], periodOvertimeEntries = []) {
     const map = new Map();
     state.workers.forEach((w) => {
+      const empType = getWorkerEmploymentType(w);
+      if (empType === 'daily' && !didDailyWorkerWorkInPeriod(w, periodEntries, periodOvertimeEntries)) {
+        return;
+      }
       const key = getWorkerKey(w);
       map.set(key, {
         key,
         name: w.name,
         status: getWorkerStatus(w),
-        employmentType: getWorkerEmploymentType(w)
+        employmentType: empType
       });
     });
-    state.entries.forEach((e) => {
+    periodEntries.forEach((e) => {
       const key = getEntryWorkerKey(e);
       if (!map.has(key)) {
+        const linked = resolveLinkedWorkerForEntry(e);
+        if (linked && getWorkerEmploymentType(linked) === 'daily') {
+          return;
+        }
         map.set(key, {
           key,
-          name: e.worker_name || '이름 없음',
-          status: 'retired',
-          employmentType: 'regular'
+          name: linked ? linked.name : (e.worker_name || '이름 없음'),
+          status: linked ? getWorkerStatus(linked) : 'retired',
+          employmentType: linked ? getWorkerEmploymentType(linked) : 'regular'
         });
       }
     });
@@ -2146,6 +2347,11 @@
           yearsSet.add(Number(e.attendance_date.slice(0, 4)));
         }
       });
+      getOvertimeEntriesSource().forEach((e) => {
+        if (e.work_date && /^\d{4}-/.test(e.work_date)) {
+          yearsSet.add(Number(e.work_date.slice(0, 4)));
+        }
+      });
       const years = Array.from(yearsSet).filter(Number.isFinite).sort((a, b) => b - a);
       yearSelect.innerHTML = years.map((y) => `<option value="${y}">${y}년</option>`).join('');
       yearSelect.value = String(state.reportYear);
@@ -2174,7 +2380,8 @@
   function renderAllWorkersReport() {
     const range = getReportRange();
     const periodEntries = getPeriodEntries(range);
-    const rows = buildAllWorkersSummary(periodEntries);
+    const periodOvertimeEntries = getPeriodOvertimeEntries(range);
+    const rows = buildAllWorkersSummary(periodEntries, periodOvertimeEntries);
     const attTypes = getReportAttendanceTypes(periodEntries);
 
     const periodPill = document.getElementById('attReportAllPeriodPill');
@@ -2200,7 +2407,7 @@
           <th scope="col">No.</th>
           <th scope="col">근로자</th>
           ${attTypes.map((t) => `<th scope="col" class="num-col">${escapeHtml(t.label)}</th>`).join('')}
-          <th scope="col" class="num-col">합계</th>
+          <th scope="col" class="num-col">연장근로시간</th>
           <th scope="col">상세 내역</th>
         </tr>
       `;
@@ -2210,20 +2417,21 @@
 
     const sumByType = {};
     attTypes.forEach((t) => { sumByType[t.key] = 0; });
-    let sumTotal = 0;
+    let sumOvertimeTenths = 0;
 
     tbody.innerHTML = rows
       .map((row, idx) => {
-        sumTotal += row.totalCount;
+        sumOvertimeTenths += row.overtimeTenths;
 
-        const detailBadges = row.entries.length > 0
-          ? row.entries
-              .map((e) => {
-                const meta = getTypeMeta(e.attendance_type);
-                const memoPart = e.memo ? `(${escapeHtml(e.memo)})` : '';
-                return `<span class="att-inline-chip ${meta.cls}">${formatShortMonthDay(e.attendance_date)} ${escapeHtml(meta.label)}${memoPart}</span>`;
-              })
-              .join(' ')
+        const detailHtml = row.detailGroups.length > 0
+          ? `<div class="att-detail-list">${row.detailGroups
+              .map((g) => `
+                <div class="att-detail-line">
+                  <span class="att-inline-chip att-detail-label ${g.cls}">${escapeHtml(g.label)}</span>
+                  <span class="att-detail-values">${escapeHtml(g.text)}</span>
+                </div>
+              `)
+              .join('')}</div>`
           : '<span class="att-muted-dash">-</span>';
 
         const empTag = row.employmentType === 'daily'
@@ -2248,8 +2456,8 @@
             <td>${idx + 1}</td>
             <th scope="row">${escapeHtml(row.name)}${empTag}${statusTag}</th>
             ${countCells}
-            <td class="num-col total-cell" data-label="합계">${row.totalCount}회</td>
-            <td class="att-detail-cell" data-label="상세 내역" data-empty="${row.entries.length === 0 ? 'true' : 'false'}"><div class="att-detail-chips">${detailBadges}</div></td>
+            <td class="num-col total-cell" data-label="연장근로시간">${row.overtimeTenths > 0 ? formatCompactHours(row.overtimeTenths) : '-'}</td>
+            <td class="att-detail-cell" data-label="상세 내역" data-empty="${row.detailGroups.length === 0 ? 'true' : 'false'}">${detailHtml}</td>
           </tr>
         `;
       })
@@ -2259,16 +2467,84 @@
       <tr>
         <th scope="row" colspan="2">합계 (${rows.length}명)</th>
         ${attTypes.map((t) => `<td class="num-col" data-label="${escapeHtml(t.label)}">${sumByType[t.key] || 0}회</td>`).join('')}
-        <td class="num-col total-cell" data-label="합계">${sumTotal}회</td>
+        <td class="num-col total-cell" data-label="연장근로시간">${formatCompactHours(sumOvertimeTenths)}</td>
         <td class="empty-mobile-cell" data-empty="true"></td>
       </tr>
     `;
   }
 
+  function buildSingleWorkerReportData(selectedKey, workers, periodEntries, periodOvertimeEntries) {
+    const selectedWorker = workers.find((w) => w.key === selectedKey);
+    const workerName = selectedWorker ? selectedWorker.name : resolveWorkerName(selectedKey, '');
+    const linkedWorkerObj = selectedKey.startsWith('id:')
+      ? state.workers.find((w) => `id:${w.id}` === selectedKey)
+      : null;
+
+    const matchesSelected = (entry) =>
+      getEntryWorkerKey(entry) === selectedKey ||
+      (linkedWorkerObj ? matchesWorkerEntry(entry, linkedWorkerObj) : false);
+
+    const workerEntries = periodEntries
+      .filter(matchesSelected)
+      .sort((a, b) => a.attendance_date.localeCompare(b.attendance_date) || (Number(a.id) - Number(b.id)));
+
+    const workerOvertimeEntries = periodOvertimeEntries
+      .filter((e) => toTenths(e.overtime_hours) > 0 && matchesSelected(e))
+      .sort((a, b) => a.work_date.localeCompare(b.work_date) || (Number(a.id) - Number(b.id)));
+
+    const attTypes = getReportAttendanceTypes(workerEntries);
+    const countsByType = {};
+    workerEntries.forEach((e) => {
+      if (!e.attendance_type) return;
+      countsByType[e.attendance_type] = (countsByType[e.attendance_type] || 0) + 1;
+    });
+
+    const overtimeTenths = workerOvertimeEntries.reduce(
+      (sum, e) => sum + toTenths(e.overtime_hours),
+      0
+    );
+
+    const timelineRows = [
+      ...workerEntries.map((entry) => ({
+        kind: 'attendance',
+        id: Number(entry.id),
+        date: entry.attendance_date,
+        entry,
+        meta: getTypeMeta(entry.attendance_type),
+        memo: entry.memo || ''
+      })),
+      ...workerOvertimeEntries.map((entry) => ({
+        kind: 'overtime',
+        id: Number(entry.id),
+        date: entry.work_date,
+        entry,
+        tenths: toTenths(entry.overtime_hours),
+        memo: entry.memo || ''
+      }))
+    ].sort((a, b) => {
+      const dateCmp = String(a.date || '').localeCompare(String(b.date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      if (a.kind !== b.kind) return a.kind === 'attendance' ? -1 : 1;
+      return a.id - b.id;
+    });
+
+    return {
+      selectedWorker,
+      workerName,
+      workerEntries,
+      workerOvertimeEntries,
+      attTypes,
+      countsByType,
+      overtimeTenths,
+      timelineRows
+    };
+  }
+
   function renderWorkerReport() {
     const range = getReportRange();
     const periodEntries = getPeriodEntries(range);
-    const workers = getSelectableReportWorkers();
+    const periodOvertimeEntries = getPeriodOvertimeEntries(range);
+    const workers = getSelectableReportWorkers(periodEntries, periodOvertimeEntries);
 
     const periodPill = document.getElementById('attReportWorkerPeriodPill');
     const select = document.getElementById('attReportWorkerSelect');
@@ -2309,18 +2585,13 @@
 
     if (!hasSelection) return;
 
-    const selectedWorker = workers.find((w) => w.key === selectedKey);
-    const workerName = selectedWorker ? selectedWorker.name : resolveWorkerName(selectedKey, '');
-    const workerEntries = periodEntries
-      .filter((e) => getEntryWorkerKey(e) === selectedKey)
-      .sort((a, b) => a.attendance_date.localeCompare(b.attendance_date) || (Number(a.id) - Number(b.id)));
-
-    const attTypes = getReportAttendanceTypes(workerEntries);
-    const countsByType = {};
-    workerEntries.forEach((e) => {
-      if (!e.attendance_type) return;
-      countsByType[e.attendance_type] = (countsByType[e.attendance_type] || 0) + 1;
-    });
+    const {
+      workerName,
+      attTypes,
+      countsByType,
+      overtimeTenths,
+      timelineRows
+    } = buildSingleWorkerReportData(selectedKey, workers, periodEntries, periodOvertimeEntries);
 
     if (summaryBox) {
       const typeCards = attTypes
@@ -2337,27 +2608,45 @@
           <strong>${escapeHtml(workerName)}</strong>
         </div>
         ${typeCards}
+        <div class="ot-single-worker-kpi is-overtime">
+          <span class="kpi-label">연장근로시간</span>
+          <strong>${formatCompactHours(overtimeTenths)}</strong>
+        </div>
       `;
     }
 
-    const hasEntries = workerEntries.length > 0;
+    const hasEntries = timelineRows.length > 0;
     if (noEntriesEl) noEntriesEl.hidden = hasEntries;
     if (wrapEl) wrapEl.hidden = !hasEntries;
 
     if (!hasEntries || !tbody || !tfoot) return;
 
-    tbody.innerHTML = workerEntries
-      .map((entry) => {
-        const meta = getTypeMeta(entry.attendance_type);
+    tbody.innerHTML = timelineRows
+      .map((row) => {
+        if (row.kind === 'overtime') {
+          return `
+            <tr>
+              <th scope="row">${formatKoreanFullDate(row.date)}</th>
+              <td><span class="att-type-badge is-overtime">연장근로 (${formatCompactHours(row.tenths)})</span></td>
+              <td data-empty="${row.memo ? 'false' : 'true'}">${escapeHtml(row.memo)}</td>
+              <td class="action-col no-print">
+                <div class="table-actions">
+                  <button type="button" class="btn btn-secondary btn-xs" data-att-ot-edit="${row.id}">수정</button>
+                  <button type="button" class="btn btn-danger btn-xs" data-att-ot-del="${row.id}">삭제</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }
         return `
           <tr>
-            <th scope="row">${formatKoreanFullDate(entry.attendance_date)}</th>
-            <td><span class="att-type-badge ${meta.cls}">${escapeHtml(meta.label)}</span></td>
-            <td data-empty="${entry.memo ? 'false' : 'true'}">${escapeHtml(entry.memo || '')}</td>
+            <th scope="row">${formatKoreanFullDate(row.date)}</th>
+            <td><span class="att-type-badge ${row.meta.cls}">${escapeHtml(row.meta.label)}</span></td>
+            <td data-empty="${row.memo ? 'false' : 'true'}">${escapeHtml(row.memo)}</td>
             <td class="action-col no-print">
               <div class="table-actions">
-                <button type="button" class="btn btn-secondary btn-xs" data-att-edit="${entry.id}">수정</button>
-                <button type="button" class="btn btn-danger btn-xs" data-att-del="${entry.id}">삭제</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-att-edit="${row.id}">수정</button>
+                <button type="button" class="btn btn-danger btn-xs" data-att-del="${row.id}">삭제</button>
               </div>
             </td>
           </tr>
@@ -2365,10 +2654,14 @@
       })
       .join('');
 
+    const footParts = [
+      ...attTypes.map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}회`),
+      `연장근로 ${formatCompactHours(overtimeTenths)}`
+    ];
     tfoot.innerHTML = `
       <tr>
-        <th scope="row">합계 (${workerEntries.length}건)</th>
-        <td colspan="3">${attTypes.map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}회`).join(' · ')}</td>
+        <th scope="row">합계 (${timelineRows.length}건)</th>
+        <td colspan="3">${footParts.join(' · ')}</td>
       </tr>
     `;
 
@@ -2382,6 +2675,18 @@
     tbody.querySelectorAll('[data-att-del]').forEach((btn) => {
       btn.addEventListener('click', () => {
         deleteAttendanceEntry(Number(btn.dataset.attDel));
+      });
+    });
+
+    tbody.querySelectorAll('[data-att-ot-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        otApp()?.openEditOvertimeEntryModal?.(Number(btn.dataset.attOtEdit));
+      });
+    });
+
+    tbody.querySelectorAll('[data-att-ot-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        otApp()?.deleteOvertimeEntry?.(Number(btn.dataset.attOtDel));
       });
     });
   }
@@ -2409,7 +2714,8 @@
   function printAllWorkersAttendance() {
     const range = getReportRange();
     const periodEntries = getPeriodEntries(range);
-    const rows = buildAllWorkersSummary(periodEntries);
+    const periodOvertimeEntries = getPeriodOvertimeEntries(range);
+    const rows = buildAllWorkersSummary(periodEntries, periodOvertimeEntries);
     if (rows.length === 0) {
       showToast('인쇄할 근태 내역이 없습니다.');
       return;
@@ -2420,11 +2726,11 @@
     const accountId = ctx()?.formatAccountIdentifier?.(getAuth().user?.email || '') || '';
     const sumByType = {};
     attTypes.forEach((t) => { sumByType[t.key] = 0; });
-    let sumTotal = 0;
+    let sumOvertimeTenths = 0;
 
     const rowsHtml = rows
       .map((row, idx) => {
-        sumTotal += row.totalCount;
+        sumOvertimeTenths += row.overtimeTenths;
         const countCells = attTypes
           .map((t) => {
             const cnt = row.countsByType[t.key] || 0;
@@ -2432,13 +2738,18 @@
             return `<td class="num-col">${cnt > 0 ? `${cnt}회` : '-'}</td>`;
           })
           .join('');
+        const printDetailHtml = row.detailGroups.length > 0
+          ? row.detailGroups
+              .map((g) => `<div class="att-print-detail-line"><strong>${escapeHtml(g.label)}:</strong> ${escapeHtml(g.text)}</div>`)
+              .join('')
+          : '-';
         return `
           <tr>
             <td class="center-col">${idx + 1}</td>
             <td>${escapeHtml(row.name)}</td>
             ${countCells}
-            <td class="num-col"><strong>${row.totalCount}회</strong></td>
-            <td>${escapeHtml(row.detailText || '-')}</td>
+            <td class="num-col">${row.overtimeTenths > 0 ? `<strong>${formatCompactHours(row.overtimeTenths)}</strong>` : '-'}</td>
+            <td>${printDetailHtml}</td>
           </tr>
         `;
       })
@@ -2462,7 +2773,7 @@
               <th>No.</th>
               <th>성명</th>
               ${attTypes.map((t) => `<th>${escapeHtml(t.label)}</th>`).join('')}
-              <th>합계</th>
+              <th>연장근로시간</th>
               <th>상세 내역</th>
             </tr>
           </thead>
@@ -2471,12 +2782,12 @@
             <tr>
               <th colspan="2">합계 (${rows.length}명)</th>
               ${attTypes.map((t) => `<td class="num-col">${sumByType[t.key] || 0}회</td>`).join('')}
-              <td class="num-col">${sumTotal}회</td>
+              <td class="num-col">${formatCompactHours(sumOvertimeTenths)}</td>
               <td></td>
             </tr>
           </tfoot>
         </table>
-        <p class="ot-print-note">※ 구분 기준: ${attTypes.map((t) => escapeHtml(t.label)).join(' / ')}</p>
+        <p class="ot-print-note">※ 구분 기준: ${attTypes.map((t) => escapeHtml(t.label)).join(' / ')} / 연장근로</p>
       </div>
     `;
 
@@ -2492,33 +2803,30 @@
 
     const range = getReportRange();
     const periodEntries = getPeriodEntries(range);
-    const workers = getSelectableReportWorkers();
-    const selectedWorker = workers.find((w) => w.key === selectedKey);
-    const workerName = selectedWorker ? selectedWorker.name : resolveWorkerName(selectedKey, '');
-
-    const workerEntries = periodEntries
-      .filter((e) => getEntryWorkerKey(e) === selectedKey)
-      .sort((a, b) => a.attendance_date.localeCompare(b.attendance_date) || (Number(a.id) - Number(b.id)));
-
-    const attTypes = getReportAttendanceTypes(workerEntries);
-    const countsByType = {};
-    workerEntries.forEach((e) => {
-      if (!e.attendance_type) return;
-      countsByType[e.attendance_type] = (countsByType[e.attendance_type] || 0) + 1;
-    });
+    const periodOvertimeEntries = getPeriodOvertimeEntries(range);
+    const workers = getSelectableReportWorkers(periodEntries, periodOvertimeEntries);
+    const {
+      workerName,
+      attTypes,
+      countsByType,
+      overtimeTenths,
+      timelineRows
+    } = buildSingleWorkerReportData(selectedKey, workers, periodEntries, periodOvertimeEntries);
 
     const todayStr = getLocalDateString();
-    const detailRows = workerEntries.length > 0
-      ? workerEntries
-          .map((e, idx) => {
-            const weekday = getWeekdayLabel(e.attendance_date);
-            const meta = getTypeMeta(e.attendance_type);
+    const detailRows = timelineRows.length > 0
+      ? timelineRows
+          .map((row, idx) => {
+            const weekday = getWeekdayLabel(row.date);
+            const badgeHtml = row.kind === 'overtime'
+              ? `<span class="att-print-badge is-overtime">연장근로 (${formatCompactHours(row.tenths)})</span>`
+              : `<span class="att-print-badge ${row.meta.cls}">${escapeHtml(row.meta.label)}</span>`;
             return `
               <tr>
                 <td class="center-col">${idx + 1}</td>
-                <td class="center-col">${e.attendance_date} (${weekday})</td>
-                <td class="center-col"><span class="att-print-badge ${meta.cls}">${escapeHtml(meta.label)}</span></td>
-                <td>${escapeHtml(e.memo || '')}</td>
+                <td class="center-col">${row.date} (${weekday})</td>
+                <td class="center-col">${badgeHtml}</td>
+                <td>${escapeHtml(row.memo)}</td>
               </tr>
             `;
           })
@@ -2529,9 +2837,10 @@
           </tr>
         `;
 
-    const summarySummaryStr = attTypes
-      .map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}회`)
-      .join(' · ');
+    const summarySummaryStr = [
+      ...attTypes.map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}회`),
+      `연장근로 ${formatCompactHours(overtimeTenths)}`
+    ].join(' · ');
 
     const html = `
       <div class="ot-print-doc">
@@ -2545,7 +2854,7 @@
 
         <div class="ot-print-worker-info">
           <div><strong>성명:</strong> ${escapeHtml(workerName)}</div>
-          <div><strong>총 근태 건수:</strong> ${workerEntries.length}건</div>
+          <div><strong>총 건수:</strong> ${timelineRows.length}건 · <strong>연장근로시간:</strong> ${formatCompactHours(overtimeTenths)}</div>
           <div style="grid-column: 1 / -1;"><strong>구분별 집계:</strong> ${summarySummaryStr}</div>
         </div>
 
@@ -2561,8 +2870,11 @@
           <tbody>${detailRows}</tbody>
           <tfoot>
             <tr>
-              <th colspan="2">합계 (${workerEntries.length}건)</th>
-              <td class="center-col">${attTypes.map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}`).join(' · ')}</td>
+              <th colspan="2">합계 (${timelineRows.length}건)</th>
+              <td class="center-col">${[
+                ...attTypes.map((t) => `${escapeHtml(t.label)} ${countsByType[t.key] || 0}`),
+                `연장근로 ${formatCompactHours(overtimeTenths)}`
+              ].join(' · ')}</td>
               <td></td>
             </tr>
           </tfoot>
@@ -2594,7 +2906,8 @@
   function exportAllWorkersCsv() {
     const range = getReportRange();
     const periodEntries = getPeriodEntries(range);
-    const rows = buildAllWorkersSummary(periodEntries);
+    const periodOvertimeEntries = getPeriodOvertimeEntries(range);
+    const rows = buildAllWorkersSummary(periodEntries, periodOvertimeEntries);
     if (rows.length === 0) {
       showToast('내보낼 근태 내역이 없습니다.');
       return;
@@ -2603,15 +2916,15 @@
     const attTypes = getReportAttendanceTypes(periodEntries);
     const sumByType = {};
     attTypes.forEach((t) => { sumByType[t.key] = 0; });
-    let sumTotal = 0;
+    let sumOvertimeTenths = 0;
 
     const lines = [
       ['[근태관리대장 (전체근로자)]', range.label].map(csvCell).join(','),
-      ['No.', '근로자', ...attTypes.map((t) => t.label), '합계', '상세 내역'].map(csvCell).join(',')
+      ['No.', '근로자', ...attTypes.map((t) => t.label), '연장근로시간', '상세 내역'].map(csvCell).join(',')
     ];
 
     rows.forEach((row, idx) => {
-      sumTotal += row.totalCount;
+      sumOvertimeTenths += row.overtimeTenths;
       const typeVals = attTypes.map((t) => {
         const cnt = row.countsByType[t.key] || 0;
         sumByType[t.key] = (sumByType[t.key] || 0) + cnt;
@@ -2621,7 +2934,7 @@
         idx + 1,
         row.name,
         ...typeVals,
-        row.totalCount,
+        formatHoursNum(row.overtimeTenths),
         row.detailText || ''
       ].map(csvCell).join(','));
     });
@@ -2630,7 +2943,7 @@
       '',
       `합계 (${rows.length}명)`,
       ...attTypes.map((t) => sumByType[t.key] || 0),
-      sumTotal,
+      formatHoursNum(sumOvertimeTenths),
       ''
     ].map(csvCell).join(','));
 
@@ -2646,26 +2959,22 @@
 
     const range = getReportRange();
     const periodEntries = getPeriodEntries(range);
-    const workers = getSelectableReportWorkers();
-    const selectedWorker = workers.find((w) => w.key === selectedKey);
-    const workerName = selectedWorker ? selectedWorker.name : resolveWorkerName(selectedKey, '');
+    const periodOvertimeEntries = getPeriodOvertimeEntries(range);
+    const workers = getSelectableReportWorkers(periodEntries, periodOvertimeEntries);
+    const {
+      workerName,
+      attTypes,
+      countsByType,
+      overtimeTenths,
+      timelineRows
+    } = buildSingleWorkerReportData(selectedKey, workers, periodEntries, periodOvertimeEntries);
     const safeName = String(workerName || 'worker').replace(/[\\/:*?"<>|\s]+/g, '_');
-
-    const workerEntries = periodEntries
-      .filter((e) => getEntryWorkerKey(e) === selectedKey)
-      .sort((a, b) => a.attendance_date.localeCompare(b.attendance_date) || (Number(a.id) - Number(b.id)));
-
-    const attTypes = getReportAttendanceTypes(workerEntries);
-    const countsByType = {};
-    workerEntries.forEach((e) => {
-      if (!e.attendance_type) return;
-      countsByType[e.attendance_type] = (countsByType[e.attendance_type] || 0) + 1;
-    });
 
     const headerSummaryRow = ['근로자', workerName];
     attTypes.forEach((t) => {
       headerSummaryRow.push(t.label, `${countsByType[t.key] || 0}회`);
     });
+    headerSummaryRow.push('연장근로시간', formatCompactHours(overtimeTenths));
 
     const lines = [
       ['[근로자별 근태현황]', range.label].map(csvCell).join(','),
@@ -2674,19 +2983,25 @@
       ['날짜', '요일', '구분', '메모'].map(csvCell).join(',')
     ];
 
-    workerEntries.forEach((e) => {
+    timelineRows.forEach((row) => {
+      const typeLabel = row.kind === 'overtime'
+        ? `연장근로 (${formatCompactHours(row.tenths)})`
+        : row.meta.label;
       lines.push([
-        e.attendance_date,
-        getWeekdayLabel(e.attendance_date),
-        getTypeMeta(e.attendance_type).label,
-        e.memo || ''
+        row.date,
+        getWeekdayLabel(row.date),
+        typeLabel,
+        row.memo
       ].map(csvCell).join(','));
     });
 
     lines.push([
-      `합계 (${workerEntries.length}건)`,
+      `합계 (${timelineRows.length}건)`,
       '',
-      attTypes.map((t) => `${t.label} ${countsByType[t.key] || 0}`).join(' / '),
+      [
+        ...attTypes.map((t) => `${t.label} ${countsByType[t.key] || 0}`),
+        `연장근로 ${formatCompactHours(overtimeTenths)}`
+      ].join(' / '),
       ''
     ].map(csvCell).join(','));
 
