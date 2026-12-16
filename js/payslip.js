@@ -113,15 +113,17 @@
     dailyEndDate: initialBounds.end,
     workerTypeFilter: 'all', // 'all' | 'regular' | 'daily'
     payStatusFilter: 'all', // 'all' | 'unpaid' | 'paid'
-    selectedWorkerId: null,
-    detailWorkerId: null,
+    selectedSlipKey: null,
+    detailSlipKey: null,
     payslips: [],
     loadedUserId: null,
     dataLoadSeq: 0,
     dbMissingTable: false,
     dbMissingPaymentColumns: false,
+    dbMissingSettlementColumns: false,
     showDetails: loadShowDetailsPref(),
-    editDraft: null
+    editDraft: null,
+    dailySettleDraft: null
   };
 
   function getCacheKey(userId) {
@@ -176,9 +178,10 @@
     state.dataLoadSeq += 1;
     state.loadedUserId = null;
     state.payslips = [];
-    state.selectedWorkerId = null;
-    state.detailWorkerId = null;
+    state.selectedSlipKey = null;
+    state.detailSlipKey = null;
     state.editDraft = null;
+    state.dailySettleDraft = null;
   }
 
   function isMissingPayslipTableError(err) {
@@ -192,6 +195,17 @@
     const msg = String(err?.message || '').toLowerCase();
     return (code === '42703' || code === 'PGRST204') &&
       (msg.includes('is_paid') || msg.includes('paid_date'));
+  }
+
+  function isMissingPayslipSettlementColumnError(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (code === '42703' || code === 'PGRST204') &&
+      (msg.includes('settlement_key') || msg.includes('settled_dates'));
+  }
+
+  function isUniquePayslipConstraintError(err) {
+    return String(err?.code || '') === '23505';
   }
 
   function isMissingWorkerMetaColumnError(err) {
@@ -379,6 +393,120 @@
     };
   }
 
+  function normalizeDateList(rawDates) {
+    if (!Array.isArray(rawDates)) return [];
+    const unique = new Set();
+    rawDates.forEach((d) => {
+      const s = String(d || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) unique.add(s);
+    });
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }
+
+  function generateDailySettlementKey() {
+    return `daily_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function getSlipKeyFromSaved(saved) {
+    if (saved?.id !== undefined && saved?.id !== null && saved?.id !== '') {
+      return `saved_id:${saved.id}`;
+    }
+    return `saved_key:${saved.worker_id}:${saved.pay_month}:${saved.settlement_key || 'monthly'}`;
+  }
+
+  function formatDateListCompact(dates) {
+    const list = normalizeDateList(dates);
+    if (list.length === 0) return '';
+    if (list.length <= 3) {
+      return `${list.map(formatShortMonthDay).join(', ')} (${list.length}일)`;
+    }
+    return `${formatShortMonthDay(list[0])} 외 ${list.length - 1}일 (${list.length}일)`;
+  }
+
+  function getShortWeekday(dateStr) {
+    if (otApp()?.getWeekdayLabel) return otApp().getWeekdayLabel(dateStr);
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+    const dt = new Date(`${dateStr}T00:00:00`);
+    return ['일', '월', '화', '수', '목', '금', '토'][dt.getDay()] || '';
+  }
+
+  function getWorkerDailyDateInfoMap(worker, startDate, endDate) {
+    const ot = otApp();
+    const dailyWage = ot?.getWorkerBaseSalary?.(worker) || 0;
+    const attEntries = attApp()?.getEntries?.() || [];
+    const otEntries = ot?.getEntries?.() || [];
+    const map = new Map();
+
+    const ensure = (dateStr) => {
+      if (!map.has(dateStr)) {
+        map.set(dateStr, {
+          date: dateStr,
+          hasDailyWork: false,
+          dailyPay: 0,
+          overtimeTenths: 0,
+          overtimePay: 0,
+          totalPay: 0
+        });
+      }
+      return map.get(dateStr);
+    };
+
+    attEntries.forEach((entry) => {
+      if (!entry.attendance_date || entry.attendance_date < startDate || entry.attendance_date > endDate) return;
+      if (!matchesWorkerEntry(entry, worker)) return;
+      if (!getAttendanceTypeInfo(entry.attendance_type).dailyOnly) return;
+      const item = ensure(entry.attendance_date);
+      if (!item.hasDailyWork) {
+        item.hasDailyWork = true;
+        item.dailyPay = dailyWage;
+      }
+    });
+
+    otEntries.forEach((entry) => {
+      if (!entry.work_date || entry.work_date < startDate || entry.work_date > endDate) return;
+      if (!matchesWorkerEntry(entry, worker)) return;
+      const tenths = toTenths(entry.overtime_hours);
+      if (tenths <= 0) return;
+      const item = ensure(entry.work_date);
+      item.overtimeTenths += tenths;
+      item.overtimePay += Number(ot?.getEntryAllowance?.(entry)) || 0;
+    });
+
+    map.forEach((item) => {
+      item.totalPay = item.dailyPay + item.overtimePay;
+    });
+
+    return map;
+  }
+
+  function calcDailyItemsForDates(worker, dateList) {
+    const dates = normalizeDateList(dateList);
+    const dailyWage = otApp()?.getWorkerBaseSalary?.(worker) || 0;
+    if (dates.length === 0) {
+      return { dailyDays: 0, dailyWage, baseAmount: 0, overtimePay: 0, dateInfos: [] };
+    }
+    const infoMap = getWorkerDailyDateInfoMap(worker, dates[0], dates[dates.length - 1]);
+    let dailyDays = 0;
+    let overtimePay = 0;
+    const dateInfos = [];
+
+    dates.forEach((d) => {
+      const info = infoMap.get(d);
+      if (!info) return;
+      if (info.hasDailyWork) dailyDays += 1;
+      overtimePay += info.overtimePay;
+      dateInfos.push(info);
+    });
+
+    return {
+      dailyDays,
+      dailyWage,
+      baseAmount: dailyDays * dailyWage,
+      overtimePay,
+      dateInfos
+    };
+  }
+
   function calcDailyWorkDays(worker, startDate, endDate) {
     const attEntries = attApp()?.getEntries?.() || [];
     const uniqueDates = new Set();
@@ -391,7 +519,7 @@
     return uniqueDates.size;
   }
 
-  function collectPeriodDetails(worker, periodStart, periodEnd) {
+  function collectPeriodDetails(worker, periodStart, periodEnd, targetDateSet = null) {
     const attEntries = attApp()?.getEntries?.() || [];
     const otEntries = otApp()?.getEntries?.() || [];
 
@@ -399,12 +527,18 @@
     const attendanceGroups = new Map();
 
     attEntries.forEach((entry) => {
-      if (!entry.attendance_date || entry.attendance_date < periodStart || entry.attendance_date > periodEnd) return;
+      const d = entry.attendance_date;
+      if (!d) return;
+      if (targetDateSet) {
+        if (!targetDateSet.has(d)) return;
+      } else if (d < periodStart || d > periodEnd) {
+        return;
+      }
       if (!matchesWorkerEntry(entry, worker)) return;
       if (!entry.attendance_type) return;
 
       if (entry.attendance_type === 'daily_work') {
-        dailyDateSet.add(entry.attendance_date);
+        dailyDateSet.add(d);
         return;
       }
 
@@ -420,7 +554,7 @@
           dateSet: new Set()
         });
       }
-      attendanceGroups.get(info.key).dateSet.add(entry.attendance_date);
+      attendanceGroups.get(info.key).dateSet.add(d);
     });
 
     const dailyWorkDates = Array.from(dailyDateSet).sort((a, b) => a.localeCompare(b));
@@ -428,12 +562,18 @@
     const overtimeByDate = new Map();
     let overtimeTotalTenths = 0;
     otEntries.forEach((entry) => {
-      if (!entry.work_date || entry.work_date < periodStart || entry.work_date > periodEnd) return;
+      const d = entry.work_date;
+      if (!d) return;
+      if (targetDateSet) {
+        if (!targetDateSet.has(d)) return;
+      } else if (d < periodStart || d > periodEnd) {
+        return;
+      }
       if (!matchesWorkerEntry(entry, worker)) return;
       const tenths = toTenths(entry.overtime_hours);
       if (tenths <= 0) return;
       overtimeTotalTenths += tenths;
-      overtimeByDate.set(entry.work_date, (overtimeByDate.get(entry.work_date) || 0) + tenths);
+      overtimeByDate.set(d, (overtimeByDate.get(d) || 0) + tenths);
     });
 
     const overtimeDetails = Array.from(overtimeByDate.entries())
@@ -469,23 +609,93 @@
 
   function getSavedPayslip(workerId, monthStr) {
     return state.payslips.find(
+      (p) => Number(p.worker_id) === Number(workerId) && p.pay_month === monthStr && (!p.settlement_key || p.settlement_key === 'monthly')
+    ) || state.payslips.find(
       (p) => Number(p.worker_id) === Number(workerId) && p.pay_month === monthStr
     ) || null;
   }
 
-  function buildDefaultItemsForWorker(worker, periodStart, periodEnd) {
+  function getSavedPayslipsForWorkerMonth(workerId, monthStr) {
+    return state.payslips
+      .filter((p) => Number(p.worker_id) === Number(workerId) && p.pay_month === monthStr)
+      .sort((a, b) => {
+        if (Boolean(a.is_paid) !== Boolean(b.is_paid)) return a.is_paid ? -1 : 1;
+        const da = a.paid_date || a.period_start || '';
+        const db = b.paid_date || b.period_start || '';
+        if (da !== db) return da.localeCompare(db);
+        return (Number(a.id) || 0) - (Number(b.id) || 0);
+      });
+  }
+
+  function resolveSavedDailySlipDates(saved, worker, monthStr) {
+    const explicit = normalizeDateList(saved?.settled_dates);
+    if (explicit.length > 0) return explicit;
+
+    // 구형 저장 데이터(settled_dates 미기록) 호환: 저장 당시 입금일 및 기본급 일수로 정산 날짜 추론
+    const bounds = getMonthBounds(monthStr);
+    const pStart = saved?.period_start || bounds.start;
+    const pEnd = saved?.period_end || bounds.end;
+    const infoMap = getWorkerDailyDateInfoMap(worker, pStart, pEnd);
+    const allWorked = Array.from(infoMap.keys()).sort((a, b) => a.localeCompare(b));
+    if (allWorked.length === 0) return [];
+
+    let candidates = allWorked;
+    if (saved?.is_paid && saved?.paid_date) {
+      const upToPaid = allWorked.filter((d) => d <= saved.paid_date);
+      if (upToPaid.length > 0) candidates = upToPaid;
+    }
+
+    const dailyWage = otApp()?.getWorkerBaseSalary?.(worker) || 0;
+    const savedBasePay = findEarningAmount(saved?.earnings, 'base', '기본급');
+    const savedOtPay = findEarningAmount(saved?.earnings, 'overtime', '연장근로수당');
+    const inferredDays = dailyWage > 0 ? Math.round(savedBasePay / dailyWage) : 0;
+
+    if (inferredDays > 0 && candidates.length > inferredDays) {
+      const picked = [];
+      for (const d of candidates) {
+        const info = infoMap.get(d);
+        if (info?.hasDailyWork && picked.length < inferredDays) {
+          picked.push(d);
+        }
+      }
+      if (savedOtPay > 0) {
+        for (const d of candidates) {
+          const info = infoMap.get(d);
+          if (!info?.hasDailyWork && (info?.overtimePay || 0) > 0 && !picked.includes(d)) {
+            picked.push(d);
+          }
+        }
+      }
+      if (picked.length > 0) return normalizeDateList(picked);
+    }
+
+    return candidates;
+  }
+
+  function buildDefaultItemsForWorker(worker, periodStart, periodEnd, targetDates = null) {
     const ot = otApp();
     const empType = ot?.getWorkerEmploymentType?.(worker) || 'regular';
     const natType = ot?.getWorkerNationalityType?.(worker) || 'domestic';
     const profile = getProfileSettings(empType, natType);
     const workerUnitBase = ot?.getWorkerBaseSalary?.(worker) || 0;
-    const overtimePay = calcPeriodOvertimePay(worker, periodStart, periodEnd);
 
     let dailyDays = 0;
     let baseAmount = workerUnitBase;
+    let overtimePay = 0;
+
     if (empType === 'daily') {
-      dailyDays = calcDailyWorkDays(worker, periodStart, periodEnd);
-      baseAmount = dailyDays * workerUnitBase;
+      if (Array.isArray(targetDates)) {
+        const calc = calcDailyItemsForDates(worker, targetDates);
+        dailyDays = calc.dailyDays;
+        baseAmount = calc.baseAmount;
+        overtimePay = calc.overtimePay;
+      } else {
+        dailyDays = calcDailyWorkDays(worker, periodStart, periodEnd);
+        baseAmount = dailyDays * workerUnitBase;
+        overtimePay = calcPeriodOvertimePay(worker, periodStart, periodEnd);
+      }
+    } else {
+      overtimePay = calcPeriodOvertimePay(worker, periodStart, periodEnd);
     }
 
     const extraAllowances = Array.isArray(profile.extra_allowances) ? profile.extra_allowances : [];
@@ -537,26 +747,61 @@
     return match ? Math.max(0, Number(match.amount) || 0) : 0;
   }
 
-  function buildComputedPayslip(worker, monthStr = state.selectedMonth) {
+  function buildComputedPayslip(worker, monthStr = state.selectedMonth, opts = {}) {
     const ot = otApp();
     const meta = getPayslipMeta();
     const empType = ot?.getWorkerEmploymentType?.(worker) || 'regular';
     const natType = ot?.getWorkerNationalityType?.(worker) || 'domestic';
-    const saved = getSavedPayslip(worker.id, monthStr);
     const monthBounds = getMonthBounds(monthStr);
+    const dailyRange = getDailyPeriodRange(monthStr);
 
-    const periodStart = saved?.period_start || (empType === 'daily' ? state.dailyStartDate : monthBounds.start);
-    const periodEnd = saved?.period_end || (empType === 'daily' ? state.dailyEndDate : monthBounds.end);
-    const payDate = saved?.pay_date || getDefaultPayDate(monthStr, meta.default_pay_day);
+    const saved = opts.savedRow !== undefined
+      ? opts.savedRow
+      : (empType === 'daily' ? null : getSavedPayslip(worker.id, monthStr));
+
+    let settledDates = [];
+    if (empType === 'daily') {
+      if (Array.isArray(opts.targetDates)) {
+        settledDates = normalizeDateList(opts.targetDates);
+      } else if (saved) {
+        settledDates = resolveSavedDailySlipDates(saved, worker, monthStr);
+      } else {
+        const infoMap = getWorkerDailyDateInfoMap(worker, dailyRange.start, dailyRange.end);
+        settledDates = Array.from(infoMap.keys()).sort((a, b) => a.localeCompare(b));
+      }
+    }
+
+    const hasExplicitSavedDates = Array.isArray(saved?.settled_dates) && saved.settled_dates.length > 0;
+    const periodStart = empType === 'daily'
+      ? (saved
+          ? (hasExplicitSavedDates
+              ? (saved.period_start || settledDates[0] || monthBounds.start)
+              : (settledDates[0] || saved.period_start || monthBounds.start))
+          : dailyRange.start)
+      : (saved?.period_start || monthBounds.start);
+    const periodEnd = empType === 'daily'
+      ? (saved
+          ? (hasExplicitSavedDates
+              ? (saved.period_end || settledDates[settledDates.length - 1] || monthBounds.end)
+              : (settledDates[settledDates.length - 1] || saved.period_end || monthBounds.end))
+          : dailyRange.end)
+      : (saved?.period_end || monthBounds.end);
+
     const isPaid = Boolean(saved?.is_paid);
     const paidDate = isPaid ? (saved?.paid_date || '') : '';
+    const payDate = saved?.pay_date ||
+      (empType === 'daily' && paidDate ? paidDate : getDefaultPayDate(monthStr, meta.default_pay_day));
     const empCode = saved?.employee_code !== undefined && saved?.employee_code !== null && saved?.employee_code !== ''
       ? String(saved.employee_code)
       : String(worker.employee_code || '');
     const hireDate = saved?.hire_date || worker.hire_date || '';
 
-    const defaults = buildDefaultItemsForWorker(worker, periodStart, periodEnd);
-    const detailBreakdown = collectPeriodDetails(worker, periodStart, periodEnd);
+    const dailyTargetDates = empType === 'daily' ? settledDates : null;
+    const defaults = buildDefaultItemsForWorker(worker, periodStart, periodEnd, dailyTargetDates);
+    const detailBreakdown = empType === 'daily'
+      ? collectPeriodDetails(worker, periodStart, periodEnd, new Set(settledDates))
+      : collectPeriodDetails(worker, periodStart, periodEnd);
+
     const earnings = saved
       ? normalizeSlipItems(saved.earnings, { fallbackName: '지급항목' })
       : defaults.earnings;
@@ -569,7 +814,16 @@
     const overtimePay = findEarningAmount(earnings, 'overtime', '연장근로수당');
     const otherPay = Math.max(0, totals.totalEarnings - basePay - overtimePay);
 
+    const slipKey = saved
+      ? getSlipKeyFromSaved(saved)
+      : (empType === 'daily'
+          ? `unsettled_daily:${worker.id}:${monthStr}`
+          : `unsettled_regular:${worker.id}:${monthStr}`);
+
     return {
+      slipKey,
+      settlementKey: saved?.settlement_key || (empType === 'daily' ? '' : 'monthly'),
+      settledDates,
       workerId: Number(worker.id),
       workerName: worker.name || '',
       empType,
@@ -592,6 +846,7 @@
       detailBreakdown,
       isSaved: Boolean(saved),
       savedId: saved?.id || null,
+      savedMemo: saved?.memo || '',
       ...totals
     };
   }
@@ -609,77 +864,87 @@
     return { start, end };
   }
 
-  function didDailyWorkerWorkInPeriod(worker, startDate, endDate, otEntries, attEntries) {
-    if (attEntries.some(
-      (e) =>
-        e.attendance_date &&
-        e.attendance_date >= startDate &&
-        e.attendance_date <= endDate &&
-        getAttendanceTypeInfo(e.attendance_type).dailyOnly &&
-        matchesWorkerEntry(e, worker)
-    )) {
-      return true;
-    }
-    return otEntries.some(
-      (e) =>
-        e.work_date &&
-        e.work_date >= startDate &&
-        e.work_date <= endDate &&
-        toTenths(e.overtime_hours) > 0 &&
-        matchesWorkerEntry(e, worker)
-    );
+  function getUnsettledDailyDatesForWorker(worker, monthStr, excludeSlipKey = null) {
+    const bounds = getMonthBounds(monthStr);
+    const monthWorkedMap = getWorkerDailyDateInfoMap(worker, bounds.start, bounds.end);
+    const savedRows = getSavedPayslipsForWorkerMonth(worker.id, monthStr);
+    const covered = new Set();
+
+    savedRows.forEach((saved) => {
+      if (excludeSlipKey && getSlipKeyFromSaved(saved) === excludeSlipKey) return;
+      resolveSavedDailySlipDates(saved, worker, monthStr).forEach((d) => covered.add(d));
+    });
+
+    return Array.from(monthWorkedMap.keys())
+      .filter((d) => !covered.has(d))
+      .sort((a, b) => a.localeCompare(b));
   }
 
-  function getRelevantWorkersForMonth(monthStr) {
+  function getMonthlyPayslips(monthStr, { ignoreTypeFilter = false } = {}) {
     const ot = otApp();
     if (!ot) return [];
     const allWorkers = ot.getWorkers?.() || [];
     const bounds = getMonthBounds(monthStr);
     const dailyRange = getDailyPeriodRange(monthStr);
     const isCustomDailyRange = dailyRange.start !== bounds.start || dailyRange.end !== bounds.end;
-    const savedByWorkerId = new Map(
-      state.payslips
-        .filter((p) => p.pay_month === monthStr)
-        .map((p) => [Number(p.worker_id), p])
-    );
     const otEntries = ot.getEntries?.() || [];
     const attEntries = attApp()?.getEntries?.() || [];
+    const result = [];
 
-    return allWorkers.filter((w) => {
+    allWorkers.forEach((w) => {
       const wType = ot.getWorkerEmploymentType?.(w) || 'regular';
-      if (state.workerTypeFilter !== 'all' && wType !== state.workerTypeFilter) {
-        return false;
+      if (!ignoreTypeFilter && state.workerTypeFilter !== 'all' && wType !== state.workerTypeFilter) {
+        return;
       }
+
+      const savedRows = getSavedPayslipsForWorkerMonth(w.id, monthStr);
 
       if (wType === 'daily') {
-        if (didDailyWorkerWorkInPeriod(w, dailyRange.start, dailyRange.end, otEntries, attEntries)) {
-          return true;
-        }
-        if (!isCustomDailyRange) {
-          const saved = savedByWorkerId.get(Number(w.id));
-          if (
-            saved?.period_start &&
-            saved?.period_end &&
-            (saved.period_start !== bounds.start || saved.period_end !== bounds.end)
-          ) {
-            const s = saved.period_start <= saved.period_end ? saved.period_start : saved.period_end;
-            const e = saved.period_start <= saved.period_end ? saved.period_end : saved.period_start;
-            return didDailyWorkerWorkInPeriod(w, s, e, otEntries, attEntries);
+        const monthWorkedMap = getWorkerDailyDateInfoMap(w, bounds.start, bounds.end);
+        const coveredSet = new Set();
+
+        savedRows.forEach((saved) => {
+          const settledDates = resolveSavedDailySlipDates(saved, w, monthStr);
+          settledDates.forEach((d) => coveredSet.add(d));
+
+          if (isCustomDailyRange) {
+            const overlaps = settledDates.length > 0
+              ? settledDates.some((d) => d >= dailyRange.start && d <= dailyRange.end)
+              : ((!saved.period_end || saved.period_end >= dailyRange.start) && (!saved.period_start || saved.period_start <= dailyRange.end));
+            if (!overlaps) return;
           }
+
+          result.push(buildComputedPayslip(w, monthStr, { savedRow: saved, targetDates: settledDates }));
+        });
+
+        const unsettledInRange = Array.from(monthWorkedMap.keys())
+          .filter((d) => !coveredSet.has(d) && d >= dailyRange.start && d <= dailyRange.end)
+          .sort((a, b) => a.localeCompare(b));
+
+        if (unsettledInRange.length > 0) {
+          result.push(buildComputedPayslip(w, monthStr, { savedRow: null, targetDates: unsettledInRange }));
         }
-        return false;
+        return;
       }
 
-      if (ot.getWorkerStatus?.(w) === 'active') return true;
-      if (savedByWorkerId.has(Number(w.id))) return true;
-      const hasOt = otEntries.some(
-        (e) => e.work_date >= bounds.start && e.work_date <= bounds.end && matchesWorkerEntry(e, w)
-      );
-      if (hasOt) return true;
-      return attEntries.some(
-        (e) => e.attendance_date >= bounds.start && e.attendance_date <= bounds.end && matchesWorkerEntry(e, w)
-      );
+      const regularSaved = savedRows[0] || null;
+      const isRelevant =
+        ot.getWorkerStatus?.(w) === 'active' ||
+        Boolean(regularSaved) ||
+        otEntries.some((e) => e.work_date >= bounds.start && e.work_date <= bounds.end && matchesWorkerEntry(e, w)) ||
+        attEntries.some((e) => e.attendance_date >= bounds.start && e.attendance_date <= bounds.end && matchesWorkerEntry(e, w));
+
+      if (isRelevant) {
+        result.push(buildComputedPayslip(w, monthStr, { savedRow: regularSaved }));
+      }
     });
+
+    return result;
+  }
+
+  function findSlipByKey(slipKey, monthStr = state.selectedMonth) {
+    if (!slipKey) return null;
+    return getMonthlyPayslips(monthStr, { ignoreTypeFilter: true }).find((s) => s.slipKey === slipKey) || null;
   }
 
   // ── 급여명세서 양식 HTML 렌더링 (미리보기 & A4 인쇄 공용) ──
@@ -711,6 +976,9 @@
     const monthBounds = getMonthBounds(slip.payMonth);
     const showPeriodNote = slip.empType === 'daily' &&
       (slip.periodStart !== monthBounds.start || slip.periodEnd !== monthBounds.end);
+    const periodNoteText = slip.periodStart === slip.periodEnd
+      ? slip.periodStart
+      : `${slip.periodStart} ~ ${slip.periodEnd}`;
 
     const details = slip.detailBreakdown || {
       dailyWorkDates: [],
@@ -775,7 +1043,7 @@
         <div class="payslip-sheet-box">
           <div class="payslip-title-box">
             <h3 class="payslip-doc-title">${escapeHtml(formatKoreanMonthTitle(slip.payMonth))}</h3>
-            ${showPeriodNote ? `<p class="payslip-period-sub">정산기간: ${escapeHtml(slip.periodStart)} ~ ${escapeHtml(slip.periodEnd)}</p>` : ''}
+            ${showPeriodNote ? `<p class="payslip-period-sub">정산기간: ${escapeHtml(periodNoteText)}</p>` : ''}
           </div>
 
           <div class="payslip-info-grid">
@@ -864,6 +1132,15 @@
     if (dailyStart) dailyStart.value = state.dailyStartDate;
     if (dailyEnd) dailyEnd.value = state.dailyEndDate;
 
+    const periodSummaryBadge = document.getElementById('payslipDailyPeriodSummaryBadge');
+    if (periodSummaryBadge) {
+      const bounds = getMonthBounds(state.selectedMonth);
+      const isCustom = state.dailyStartDate !== bounds.start || state.dailyEndDate !== bounds.end;
+      periodSummaryBadge.textContent = isCustom
+        ? `${formatShortMonthDay(state.dailyStartDate)} ~ ${formatShortMonthDay(state.dailyEndDate)} 적용 중`
+        : '해당 월 전체';
+    }
+
     const meta = getPayslipMeta();
     if (metaIssuer && document.activeElement !== metaIssuer) metaIssuer.value = meta.issuer_name;
     if (metaPayDay && document.activeElement !== metaPayDay) metaPayDay.value = String(meta.default_pay_day);
@@ -919,6 +1196,8 @@
 
     const unpaidCount = slips.length - paidCount;
     const allPaid = unpaidCount === 0;
+    const uniqueWorkerCount = new Set(slips.map((s) => Number(s.workerId))).size;
+    const countUnit = slips.length > uniqueWorkerCount ? '건' : '명';
 
     kpiEl.hidden = false;
     kpiEl.innerHTML = `
@@ -936,15 +1215,15 @@
       </div>
       <div class="sal-summary-item${allPaid ? ' is-paid-kpi' : ''}">
         <span class="kpi-label">입금 현황</span>
-        <strong>${paidCount} / ${slips.length}명</strong>
+        <strong>${paidCount} / ${slips.length}${countUnit}</strong>
         <span class="payslip-kpi-sub">${allPaid ? '전원 입금완료' : `미입금 ${formatWon(unpaidNet)}`}</span>
       </div>
     `;
   }
 
   function renderSummaryTable() {
-    const workers = getRelevantWorkersForMonth(state.selectedMonth);
-    const allSlips = workers.map((w) => buildComputedPayslip(w, state.selectedMonth));
+    const allSlips = getMonthlyPayslips(state.selectedMonth);
+    const uniqueWorkerCount = new Set(allSlips.map((s) => Number(s.workerId))).size;
 
     const periodPill = document.getElementById('payslipPeriodPill');
     const emptyEl = document.getElementById('payslipEmpty');
@@ -956,7 +1235,9 @@
 
     if (periodPill) {
       const [y, m] = state.selectedMonth.split('-');
-      periodPill.textContent = `${y}년 ${Number(m)}월 · ${allSlips.length}명`;
+      periodPill.textContent = allSlips.length > uniqueWorkerCount
+        ? `${y}년 ${Number(m)}월 · ${uniqueWorkerCount}명 (${allSlips.length}건)`
+        : `${y}년 ${Number(m)}월 · ${allSlips.length}명`;
     }
     if (btnPrintAll) btnPrintAll.disabled = allSlips.length === 0;
 
@@ -973,7 +1254,7 @@
     if (btnBulkPay) {
       btnBulkPay.hidden = unpaidCountAll === 0;
       btnBulkPay.disabled = unpaidCountAll === 0;
-      btnBulkPay.textContent = `✓ 미입금 일괄 입금 (${unpaidCountAll}명)`;
+      btnBulkPay.textContent = `✓ 미입금 일괄 입금 (${unpaidCountAll}건)`;
     }
 
     renderKpiStrip(allSlips);
@@ -986,7 +1267,7 @@
         emptyEl.hidden = false;
       }
       if (tableWrap) tableWrap.hidden = true;
-      state.selectedWorkerId = null;
+      state.selectedSlipKey = null;
       refreshOpenDetailModal();
       return;
     }
@@ -1000,8 +1281,8 @@
     if (visibleSlips.length === 0) {
       if (emptyEl) {
         emptyEl.textContent = state.payStatusFilter === 'unpaid'
-          ? '미입금 근로자가 없습니다.'
-          : '입금 완료된 근로자가 없습니다.';
+          ? '미입금 내역이 없습니다.'
+          : '입금 완료된 내역이 없습니다.';
         emptyEl.hidden = false;
       }
       if (tableWrap) tableWrap.hidden = true;
@@ -1032,13 +1313,22 @@
           const empBadgeLabel = slip.empType === 'daily' ? '일용' : '정규';
           const payBtnCls = slip.isPaid ? 'is-paid' : 'is-unpaid';
           const payBtnText = slip.isPaid ? '✓ 입금완료' : '미입금';
+          const dailySubText = slip.empType === 'daily' ? formatDateListCompact(slip.settledDates) : '';
+          const dailySubHtml = dailySubText
+            ? `<span class="payslip-worker-sub${!slip.isPaid ? ' is-unsettled' : ''}">${!slip.isPaid ? '미정산 · ' : ''}${escapeHtml(dailySubText)}</span>`
+            : '';
+          const escapedKey = escapeHtml(slip.slipKey);
+          const isSelected = state.selectedSlipKey === slip.slipKey;
 
           return `
-            <tr class="payslip-summary-row" data-payslip-row="${slip.workerId}">
+            <tr class="payslip-summary-row${isSelected ? ' is-selected' : ''}" data-payslip-row="${escapedKey}">
               <th scope="row">
-                <div class="payslip-worker-cell">
-                  <span>${escapeHtml(slip.workerName)}</span>
-                  <span class="ot-emp-badge ${empBadgeCls}">${empBadgeLabel}</span>
+                <div class="payslip-worker-cell-wrap">
+                  <div class="payslip-worker-cell">
+                    <span>${escapeHtml(slip.workerName)}</span>
+                    <span class="ot-emp-badge ${empBadgeCls}">${empBadgeLabel}</span>
+                  </div>
+                  ${dailySubHtml}
                 </div>
               </th>
               <td class="num-col total-cell">${formatWon(slip.netPay)}</td>
@@ -1046,7 +1336,7 @@
                 <button
                   type="button"
                   class="payslip-pay-toggle ${payBtnCls}"
-                  data-payslip-toggle-paid="${slip.workerId}"
+                  data-payslip-toggle-paid="${escapedKey}"
                   aria-pressed="${slip.isPaid}"
                   aria-label="${escapeHtml(slip.workerName)} 입금 상태 변경"
                 >${payBtnText}</button>
@@ -1055,15 +1345,15 @@
                 <input
                   type="date"
                   class="form-control payslip-date-input"
-                  data-payslip-paid-date="${slip.workerId}"
+                  data-payslip-paid-date="${escapedKey}"
                   value="${escapeHtml(slip.paidDate || '')}"
                   aria-label="${escapeHtml(slip.workerName)} 입금 날짜"
                 >
               </td>
               <td class="action-col no-print">
                 <div class="payslip-row-actions">
-                  <button type="button" class="btn btn-secondary btn-xs" data-payslip-detail="${slip.workerId}">상세</button>
-                  <button type="button" class="btn btn-ghost btn-xs" data-payslip-edit="${slip.workerId}">수정</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-payslip-detail="${escapedKey}">상세</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-payslip-edit="${escapedKey}">수정</button>
                 </div>
               </td>
             </tr>
@@ -1074,38 +1364,26 @@
       tbody.querySelectorAll('[data-payslip-row]').forEach((row) => {
         row.addEventListener('click', (e) => {
           if (e.target.closest('button, input, label, a')) return;
-          openDetailModal(Number(row.dataset.payslipRow));
+          openDetailModal(row.dataset.payslipRow);
         });
       });
       tbody.querySelectorAll('[data-payslip-toggle-paid]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const workerId = Number(btn.dataset.payslipTogglePaid);
-          const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === workerId);
-          if (!worker) return;
-          const slip = buildComputedPayslip(worker, state.selectedMonth);
-          const nextPaid = !slip.isPaid;
-          updateWorkerPaymentStatus(workerId, {
-            isPaid: nextPaid,
-            paidDate: nextPaid ? getLocalDateString() : null
-          });
+          const slip = findSlipByKey(btn.dataset.payslipTogglePaid);
+          if (slip) handleSlipTogglePaid(slip);
         });
       });
       tbody.querySelectorAll('[data-payslip-paid-date]').forEach((input) => {
         input.addEventListener('change', () => {
-          const workerId = Number(input.dataset.payslipPaidDate);
-          const val = input.value || '';
-          if (val) {
-            updateWorkerPaymentStatus(workerId, { isPaid: true, paidDate: val });
-          } else {
-            updateWorkerPaymentStatus(workerId, { isPaid: false, paidDate: null });
-          }
+          const slip = findSlipByKey(input.dataset.payslipPaidDate);
+          if (slip) handleSlipPaidDateChange(slip, input.value || '');
         });
       });
       tbody.querySelectorAll('[data-payslip-detail]').forEach((btn) => {
-        btn.addEventListener('click', () => openDetailModal(Number(btn.dataset.payslipDetail)));
+        btn.addEventListener('click', () => openDetailModal(btn.dataset.payslipDetail));
       });
       tbody.querySelectorAll('[data-payslip-edit]').forEach((btn) => {
-        btn.addEventListener('click', () => openEditModal(Number(btn.dataset.payslipEdit)));
+        btn.addEventListener('click', () => openEditModal(btn.dataset.payslipEdit));
       });
     }
 
@@ -1113,9 +1391,13 @@
       const footDateText = visUnpaid > 0
         ? `미입금 ${formatWon(visUnpaidNet)}`
         : '입금 완료';
+      const visUnique = new Set(visibleSlips.map((s) => Number(s.workerId))).size;
+      const footLabel = visibleSlips.length > visUnique
+        ? `합계 (${visUnique}명 · ${visibleSlips.length}건)`
+        : `합계 (${visibleSlips.length}명)`;
       tfoot.innerHTML = `
         <tr>
-          <th scope="row">합계 (${visibleSlips.length}명)</th>
+          <th scope="row">${footLabel}</th>
           <td class="num-col total-cell">${formatWon(sumNet)}</td>
           <td class="payslip-col-status">완료 ${visPaid} · 미입금 ${visUnpaid}</td>
           <td class="payslip-col-date"><span class="payslip-tfoot-sub">${footDateText}</span></td>
@@ -1140,6 +1422,9 @@
     const natLabel = slip.natType === 'foreign' ? '외국인' : '내국인';
     const payBtnCls = slip.isPaid ? 'is-paid' : 'is-unpaid';
     const payBtnText = slip.isPaid ? '✓ 입금완료' : '미입금';
+    const dailySub = slip.empType === 'daily' && slip.settledDates?.length
+      ? `<span>· 정산일 ${escapeHtml(formatDateListCompact(slip.settledDates))}</span>`
+      : '';
 
     titleEl.textContent = `📄 급여 상세 내역 — ${slip.workerName}`;
 
@@ -1148,7 +1433,8 @@
         <span class="ot-emp-badge ${typeBadgeCls}">${typeLabel}</span>
         <span>${natLabel}</span>
         <span>· 귀속 <strong>${y}년 ${Number(m)}월</strong></span>
-        <span>· 지급예정일 ${escapeHtml(slip.payDate)}</span>
+        ${dailySub}
+        <span>· 지급일 ${escapeHtml(slip.payDate)}</span>
       </div>
       <div class="payslip-detail-meta-pay">
         <button
@@ -1168,20 +1454,11 @@
     `;
 
     metaEl.querySelector('#payslipDetailTogglePaid')?.addEventListener('click', () => {
-      const nextPaid = !slip.isPaid;
-      updateWorkerPaymentStatus(slip.workerId, {
-        isPaid: nextPaid,
-        paidDate: nextPaid ? getLocalDateString() : null
-      });
+      handleSlipTogglePaid(slip);
     });
 
     metaEl.querySelector('#payslipDetailPaidDate')?.addEventListener('change', (e) => {
-      const val = e.target.value || '';
-      if (val) {
-        updateWorkerPaymentStatus(slip.workerId, { isPaid: true, paidDate: val });
-      } else {
-        updateWorkerPaymentStatus(slip.workerId, { isPaid: false, paidDate: null });
-      }
+      handleSlipPaidDateChange(slip, e.target.value || '');
     });
 
     totalsEl.innerHTML = `
@@ -1202,14 +1479,13 @@
     docEl.innerHTML = renderPayslipDocumentHtml(slip, getPayslipMeta(), { showDetails: state.showDetails });
   }
 
-  function openDetailModal(workerId) {
+  function openDetailModal(slipKey) {
     if (!getAuth().hasAccess) return;
-    const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === Number(workerId));
-    if (!worker) return;
+    const slip = findSlipByKey(slipKey, state.selectedMonth);
+    if (!slip) return;
 
-    state.selectedWorkerId = Number(workerId);
-    state.detailWorkerId = Number(workerId);
-    const slip = buildComputedPayslip(worker, state.selectedMonth);
+    state.selectedSlipKey = slip.slipKey;
+    state.detailSlipKey = slip.slipKey;
     renderDetailModal(slip);
 
     const dialog = document.getElementById('payslipDetailDialog');
@@ -1218,14 +1494,13 @@
 
   function refreshOpenDetailModal() {
     const dialog = document.getElementById('payslipDetailDialog');
-    if (!dialog || !dialog.open || !state.detailWorkerId) return;
-    const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === Number(state.detailWorkerId));
-    if (!worker) {
+    if (!dialog || !dialog.open || !state.detailSlipKey) return;
+    const slip = findSlipByKey(state.detailSlipKey, state.selectedMonth);
+    if (!slip) {
       dialog.close();
-      state.detailWorkerId = null;
+      state.detailSlipKey = null;
       return;
     }
-    const slip = buildComputedPayslip(worker, state.selectedMonth);
     renderDetailModal(slip);
   }
 
@@ -1275,6 +1550,63 @@
       state.editDraft.periodStart = document.getElementById('payslipEditPeriodStart')?.value || state.dailyStartDate;
       state.editDraft.periodEnd = document.getElementById('payslipEditPeriodEnd')?.value || state.dailyEndDate;
     }
+  }
+
+  function upsertEarningItem(earnings, id, name, amount, insertIdx) {
+    const idx = earnings.findIndex((i) => i.id === id || i.name === name);
+    if (idx !== -1) {
+      earnings[idx] = { ...earnings[idx], amount };
+    } else {
+      earnings.splice(Math.min(insertIdx, earnings.length), 0, { id, name, amount });
+    }
+  }
+
+  function renderDailyDateChecklist(container, worker, availableDates, selectedDateSet, { onToggle } = {}) {
+    if (!container) return;
+    const dates = normalizeDateList(availableDates);
+    if (dates.length === 0) {
+      container.innerHTML = '<p class="sal-dynamic-empty">선택 가능한 근무 날짜가 없습니다.</p>';
+      return;
+    }
+    const infoMap = getWorkerDailyDateInfoMap(worker, dates[0], dates[dates.length - 1]);
+    container.innerHTML = dates
+      .map((dateStr) => {
+        const info = infoMap.get(dateStr) || {
+          date: dateStr,
+          hasDailyWork: false,
+          dailyPay: 0,
+          overtimeTenths: 0,
+          overtimePay: 0,
+          totalPay: 0
+        };
+        const checked = selectedDateSet.has(dateStr);
+        const weekday = getShortWeekday(dateStr);
+        const parts = [];
+        if (info.hasDailyWork) parts.push(`일당 ${formatWon(info.dailyPay)}`);
+        if (info.overtimeTenths > 0) parts.push(`연장 ${formatCompactHours(info.overtimeTenths)} (${formatWon(info.overtimePay)})`);
+        const rightText = parts.length > 0 ? parts.join(' + ') : '근무 기록';
+
+        return `
+          <label class="payslip-date-check-item${checked ? ' is-checked' : ''}">
+            <span class="payslip-date-check-left">
+              <input type="checkbox" value="${escapeHtml(dateStr)}"${checked ? ' checked' : ''}>
+              <span>${escapeHtml(dateStr)}${weekday ? ` (${escapeHtml(weekday)})` : ''}</span>
+            </span>
+            <span class="payslip-date-check-right">${escapeHtml(rightText)}</span>
+          </label>
+        `;
+      })
+      .join('');
+
+    container.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        cb.closest('.payslip-date-check-item')?.classList.toggle('is-checked', cb.checked);
+        const nextSelected = Array.from(container.querySelectorAll('input[type="checkbox"]:checked'))
+          .map((el) => el.value)
+          .sort((a, b) => a.localeCompare(b));
+        onToggle?.(nextSelected);
+      });
+    });
   }
 
   function renderEditModalDynamicRows(containerId, items, kind) {
@@ -1351,12 +1683,57 @@
     const ot = otApp();
     const worker = (ot?.getWorkers?.() || []).find((w) => Number(w.id) === Number(state.editDraft.workerId));
     if (!worker) return;
-    const pStart = document.getElementById('payslipEditPeriodStart')?.value || state.editDraft.periodStart;
-    const pEnd = document.getElementById('payslipEditPeriodEnd')?.value || state.editDraft.periodEnd;
-    const days = calcDailyWorkDays(worker, pStart, pEnd);
-    const dailyWage = ot?.getWorkerBaseSalary?.(worker) || 0;
-    const otPay = calcPeriodOvertimePay(worker, pStart, pEnd);
-    hintEl.textContent = `기간 내 일용 출근 ${days}일 × 일당 ${formatWon(dailyWage)} = ${formatWon(days * dailyWage)} · 연장근로수당 ${formatWon(otPay)}`;
+    const selectedDates = normalizeDateList(state.editDraft.settledDates);
+    const calc = calcDailyItemsForDates(worker, selectedDates);
+    hintEl.textContent = selectedDates.length > 0
+      ? `선택 ${selectedDates.length}일 (일용 출근 ${calc.dailyDays}일 × ${formatWon(calc.dailyWage)} = ${formatWon(calc.baseAmount)} · 연장근로수당 ${formatWon(calc.overtimePay)})`
+      : '선택된 근무 날짜가 없습니다.';
+  }
+
+  function applySelectedDatesToEditDraft(selectedDates, { showNotice = false } = {}) {
+    if (!state.editDraft) return;
+    syncEditDraftItemsFromDom();
+    const ot = otApp();
+    const worker = (ot?.getWorkers?.() || []).find((w) => Number(w.id) === Number(state.editDraft.workerId));
+    if (!worker) return;
+
+    const cleanDates = normalizeDateList(selectedDates);
+    state.editDraft.settledDates = cleanDates;
+    if (cleanDates.length > 0) {
+      state.editDraft.periodStart = cleanDates[0];
+      state.editDraft.periodEnd = cleanDates[cleanDates.length - 1];
+      const pStartInput = document.getElementById('payslipEditPeriodStart');
+      const pEndInput = document.getElementById('payslipEditPeriodEnd');
+      if (pStartInput) pStartInput.value = state.editDraft.periodStart;
+      if (pEndInput) pEndInput.value = state.editDraft.periodEnd;
+    }
+
+    const calc = calcDailyItemsForDates(worker, cleanDates);
+    upsertEarningItem(state.editDraft.earnings, 'base', '기본급', calc.baseAmount, 0);
+    upsertEarningItem(state.editDraft.earnings, 'overtime', '연장근로수당', calc.overtimePay, 1);
+
+    renderEditModalDynamicRows('payslipEditEarningsList', state.editDraft.earnings, 'earning');
+    updateEditDailyPeriodHint();
+    updateEditModalTotals();
+    if (showNotice) {
+      showToast(`일용 출근 ${calc.dailyDays}일 (${formatWon(calc.baseAmount)}) 및 연장수당 (${formatWon(calc.overtimePay)})을 반영했습니다.`);
+    }
+  }
+
+  function renderEditDailyChecklist(worker) {
+    const wrap = document.getElementById('payslipEditDailyDatesWrap');
+    if (!wrap || !state.editDraft) return;
+    const avail = normalizeDateList(state.editDraft.availableDates);
+    wrap.hidden = avail.length === 0;
+    if (avail.length === 0) {
+      wrap.innerHTML = '';
+      return;
+    }
+    renderDailyDateChecklist(wrap, worker, avail, new Set(state.editDraft.settledDates), {
+      onToggle: (nextSelected) => {
+        applySelectedDatesToEditDraft(nextSelected);
+      }
+    });
   }
 
   function recalcDailyItemsInModal() {
@@ -1376,37 +1753,35 @@
     state.editDraft.periodStart = pStart;
     state.editDraft.periodEnd = pEnd;
 
-    const days = calcDailyWorkDays(worker, pStart, pEnd);
-    const dailyWage = ot?.getWorkerBaseSalary?.(worker) || 0;
-    const baseAmt = days * dailyWage;
-    const otAmt = calcPeriodOvertimePay(worker, pStart, pEnd);
-
-    const upsertItem = (id, name, amount, insertIdx) => {
-      const idx = state.editDraft.earnings.findIndex((i) => i.id === id || i.name === name);
-      if (idx !== -1) {
-        state.editDraft.earnings[idx] = { ...state.editDraft.earnings[idx], amount };
-      } else {
-        state.editDraft.earnings.splice(Math.min(insertIdx, state.editDraft.earnings.length), 0, { id, name, amount });
-      }
-    };
-
-    upsertItem('base', '기본급', baseAmt, 0);
-    upsertItem('overtime', '연장근로수당', otAmt, 1);
-
-    renderEditModalDynamicRows('payslipEditEarningsList', state.editDraft.earnings, 'earning');
-    updateEditDailyPeriodHint();
-    updateEditModalTotals();
-    showToast(`일용 출근 ${days}일 (${formatWon(baseAmt)}) 및 연장수당 (${formatWon(otAmt)})을 반영했습니다.`);
+    const matchingDates = normalizeDateList(state.editDraft.availableDates).filter(
+      (d) => d >= pStart && d <= pEnd
+    );
+    state.editDraft.settledDates = matchingDates;
+    renderEditDailyChecklist(worker);
+    applySelectedDatesToEditDraft(matchingDates, { showNotice: true });
   }
 
-  function openEditModal(workerId) {
+  function openEditModal(slipKey) {
     if (!getAuth().hasAccess) return;
     const ot = otApp();
-    const worker = (ot?.getWorkers?.() || []).find((w) => Number(w.id) === Number(workerId));
+    const slip = findSlipByKey(slipKey, state.selectedMonth);
+    if (!slip) return;
+    const worker = (ot?.getWorkers?.() || []).find((w) => Number(w.id) === Number(slip.workerId));
     if (!worker) return;
 
-    const slip = buildComputedPayslip(worker, state.selectedMonth);
+    const availableDates = slip.empType === 'daily'
+      ? normalizeDateList([
+          ...getUnsettledDailyDatesForWorker(worker, slip.payMonth, slip.isSaved ? slip.slipKey : null),
+          ...(slip.settledDates || [])
+        ])
+      : [];
+
     state.editDraft = {
+      slipKey: slip.slipKey,
+      settlementKey: slip.settlementKey || (slip.empType === 'daily' ? '' : 'monthly'),
+      isSaved: slip.isSaved,
+      savedId: slip.savedId,
+      savedMemo: slip.savedMemo || '',
       workerId: slip.workerId,
       workerName: slip.workerName,
       empType: slip.empType,
@@ -1414,6 +1789,8 @@
       payMonth: slip.payMonth,
       periodStart: slip.periodStart,
       periodEnd: slip.periodEnd,
+      availableDates,
+      settledDates: normalizeDateList(slip.settledDates),
       payDate: slip.payDate,
       isPaid: slip.isPaid,
       paidDate: slip.paidDate,
@@ -1437,7 +1814,15 @@
     const pEndInput = document.getElementById('payslipEditPeriodEnd');
     if (pStartInput) pStartInput.value = slip.periodStart;
     if (pEndInput) pEndInput.value = slip.periodEnd;
+    if (slip.empType === 'daily') {
+      renderEditDailyChecklist(worker);
+    }
     updateEditDailyPeriodHint();
+
+    const deleteBtn = document.getElementById('payslipBtnDeleteSettlement');
+    if (deleteBtn) {
+      deleteBtn.hidden = !(slip.empType === 'daily' && slip.isSaved);
+    }
 
     document.getElementById('payslipEditEmpCode').value = slip.employeeCode || '';
     document.getElementById('payslipEditHireDate').value = slip.hireDate || '';
@@ -1455,6 +1840,20 @@
     if (dialog && !dialog.open) dialog.showModal();
   }
 
+  function findPayslipIndexInCache(savedRow) {
+    if (savedRow?.id !== undefined && savedRow?.id !== null && savedRow?.id !== '') {
+      const byId = state.payslips.findIndex((p) => Number(p.id) === Number(savedRow.id));
+      if (byId !== -1) return byId;
+    }
+    const targetKey = savedRow?.settlement_key || 'monthly';
+    return state.payslips.findIndex(
+      (p) =>
+        Number(p.worker_id) === Number(savedRow.worker_id) &&
+        p.pay_month === savedRow.pay_month &&
+        (p.settlement_key || 'monthly') === targetKey
+    );
+  }
+
   async function upsertPayslipRow(record) {
     const supabaseClient = getSupabase();
     const auth = getAuth();
@@ -1462,6 +1861,8 @@
 
     const isPaid = Boolean(record.is_paid);
     const paidDate = isPaid ? (record.paid_date || null) : null;
+    const settlementKey = String(record.settlement_key || 'monthly');
+    const settledDates = normalizeDateList(record.settled_dates);
 
     const basePayload = {
       user_id: auth.user.id,
@@ -1478,24 +1879,50 @@
       updated_at: new Date().toISOString()
     };
 
-    const fullPayload = {
+    const paymentPayload = {
       ...basePayload,
       is_paid: isPaid,
       paid_date: paidDate
     };
 
+    const fullPayload = {
+      ...paymentPayload,
+      settlement_key: settlementKey,
+      settled_dates: settledDates
+    };
+
     let savedRow = { ...fullPayload };
     if (supabaseClient && !state.dbMissingTable) {
-      const attemptPayload = state.dbMissingPaymentColumns ? basePayload : fullPayload;
+      let attemptPayload = fullPayload;
+      let onConflictCols = 'user_id,worker_id,pay_month,settlement_key';
+      if (state.dbMissingSettlementColumns) {
+        attemptPayload = state.dbMissingPaymentColumns ? basePayload : paymentPayload;
+        onConflictCols = 'user_id,worker_id,pay_month';
+      } else if (state.dbMissingPaymentColumns) {
+        attemptPayload = { ...basePayload, settlement_key: settlementKey, settled_dates: settledDates };
+      }
+
       const { data, error } = await supabaseClient
         .from('worker_payslips')
-        .upsert(attemptPayload, { onConflict: 'user_id,worker_id,pay_month' })
+        .upsert(attemptPayload, { onConflict: onConflictCols })
         .select();
 
       if (error) {
         if (isMissingPayslipTableError(error)) {
           state.dbMissingTable = true;
           setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 급여명세서가 DB에 저장됩니다.');
+        } else if (isMissingPayslipSettlementColumnError(error) || isUniquePayslipConstraintError(error)) {
+          state.dbMissingSettlementColumns = true;
+          setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 일용직 분할 입금 내역이 DB에 영구 저장됩니다.');
+          if (settlementKey === 'monthly') {
+            const retry = await supabaseClient
+              .from('worker_payslips')
+              .upsert(paymentPayload, { onConflict: 'user_id,worker_id,pay_month' })
+              .select();
+            if (!retry.error && Array.isArray(retry.data) && retry.data[0]) {
+              savedRow = { ...retry.data[0], settlement_key: settlementKey, settled_dates: settledDates };
+            }
+          }
         } else if (isMissingPayslipPaymentColumnError(error)) {
           state.dbMissingPaymentColumns = true;
           setDbWarning('Supabase SQL Editor에서 최신 scripts/create_meal_tables.sql 을 실행하면 입금 여부와 입금 날짜가 DB에 저장됩니다.');
@@ -1510,21 +1937,23 @@
               throw retry.error;
             }
           } else if (Array.isArray(retry.data) && retry.data[0]) {
-            savedRow = { ...retry.data[0], is_paid: isPaid, paid_date: paidDate };
+            savedRow = { ...retry.data[0], is_paid: isPaid, paid_date: paidDate, settlement_key: settlementKey, settled_dates: settledDates };
           }
         } else {
           throw error;
         }
       } else if (Array.isArray(data) && data[0]) {
-        savedRow = state.dbMissingPaymentColumns
-          ? { ...data[0], is_paid: isPaid, paid_date: paidDate }
-          : data[0];
+        savedRow = {
+          ...data[0],
+          is_paid: state.dbMissingPaymentColumns ? isPaid : Boolean(data[0].is_paid),
+          paid_date: state.dbMissingPaymentColumns ? paidDate : data[0].paid_date,
+          settlement_key: data[0].settlement_key || settlementKey,
+          settled_dates: Array.isArray(data[0].settled_dates) ? data[0].settled_dates : settledDates
+        };
       }
     }
 
-    const idx = state.payslips.findIndex(
-      (p) => Number(p.worker_id) === Number(savedRow.worker_id) && p.pay_month === savedRow.pay_month
-    );
+    const idx = findPayslipIndexInCache(savedRow);
     if (idx !== -1) {
       state.payslips[idx] = savedRow;
     } else {
@@ -1534,36 +1963,75 @@
     return savedRow;
   }
 
-  async function updateWorkerPaymentStatus(workerId, { isPaid, paidDate }) {
-    if (!getAuth().hasAccess) return;
-    const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === Number(workerId));
-    if (!worker) return;
+  async function deletePayslipRecord(slip) {
+    const supabaseClient = getSupabase();
+    const auth = getAuth();
+    if (!auth.hasAccess || !auth.user?.id) throw new Error('로그인이 필요합니다.');
 
-    const slip = buildComputedPayslip(worker, state.selectedMonth);
-    const saved = getSavedPayslip(worker.id, state.selectedMonth);
+    if (supabaseClient && !state.dbMissingTable && slip.savedId) {
+      const { error } = await supabaseClient
+        .from('worker_payslips')
+        .delete()
+        .eq('id', slip.savedId)
+        .eq('user_id', auth.user.id);
+      if (error && !isMissingPayslipTableError(error)) throw error;
+    }
+
+    state.payslips = state.payslips.filter((p) => {
+      if (slip.savedId && Number(p.id) === Number(slip.savedId)) return false;
+      if (
+        !slip.savedId &&
+        Number(p.worker_id) === Number(slip.workerId) &&
+        p.pay_month === slip.payMonth &&
+        (p.settlement_key || 'monthly') === (slip.settlementKey || 'monthly')
+      ) {
+        return false;
+      }
+      return true;
+    });
+    saveLocalCache(auth.user.id);
+  }
+
+  async function updateWorkerPaymentStatus(slip, { isPaid, paidDate, targetDates = null }) {
+    if (!getAuth().hasAccess || !slip) return;
     const nextPaid = Boolean(isPaid);
     const nextDate = nextPaid ? (paidDate || slip.paidDate || getLocalDateString()) : null;
+    const settlementKey = slip.settlementKey || (slip.empType === 'daily' ? generateDailySettlementKey() : 'monthly');
+    const settledDates = slip.empType === 'daily'
+      ? normalizeDateList(targetDates || slip.settledDates)
+      : [];
+    const periodStart = slip.empType === 'daily' && settledDates.length > 0 ? settledDates[0] : slip.periodStart;
+    const periodEnd = slip.empType === 'daily' && settledDates.length > 0 ? settledDates[settledDates.length - 1] : slip.periodEnd;
+    const payDate = slip.empType === 'daily' && nextPaid ? nextDate : slip.payDate;
 
     try {
-      await upsertPayslipRow({
+      const savedRow = await upsertPayslipRow({
         worker_id: slip.workerId,
         pay_month: slip.payMonth,
-        period_start: slip.periodStart,
-        period_end: slip.periodEnd,
-        pay_date: slip.payDate,
+        settlement_key: settlementKey,
+        settled_dates: settledDates,
+        period_start: periodStart,
+        period_end: periodEnd,
+        pay_date: payDate,
         employee_code: slip.employeeCode,
         hire_date: slip.hireDate,
         earnings: slip.earnings,
         deductions: slip.deductions,
         is_paid: nextPaid,
         paid_date: nextDate,
-        memo: saved?.memo || ''
+        memo: slip.savedMemo || ''
       });
+      const nextKey = getSlipKeyFromSaved(savedRow);
+      if (state.detailSlipKey === slip.slipKey) state.detailSlipKey = nextKey;
+      state.selectedSlipKey = nextKey;
       renderSummaryTable();
       refreshOpenDetailModal();
+      const dateNote = slip.empType === 'daily' && settledDates.length > 0
+        ? ` ${formatDateListCompact(settledDates)}`
+        : '';
       showToast(
         nextPaid
-          ? `'${slip.workerName}' 입금 완료(${nextDate})로 저장했습니다.`
+          ? `'${slip.workerName}'${dateNote} 입금 완료(${nextDate})로 저장했습니다.`
           : `'${slip.workerName}' 미입금으로 변경했습니다.`
       );
     } catch (err) {
@@ -1573,14 +2041,230 @@
     }
   }
 
+  async function confirmCancelDailySettlement(slip) {
+    if (!slip) return false;
+    const label = formatDateListCompact(slip.settledDates) || slip.payDate;
+    const ok = confirm(
+      `'${slip.workerName}'의 정산 건(${label}) 입금완료를 취소하시겠습니까?\n확인 시 정산 기록이 삭제되어 해당 근무일이 다시 '미정산' 상태로 돌아갑니다.`
+    );
+    if (!ok) {
+      renderSummaryTable();
+      refreshOpenDetailModal();
+      return false;
+    }
+    try {
+      await deletePayslipRecord(slip);
+      if (state.detailSlipKey === slip.slipKey) {
+        state.detailSlipKey = `unsettled_daily:${slip.workerId}:${slip.payMonth}`;
+      }
+      renderAll();
+      showToast(`'${slip.workerName}' 정산 건을 삭제해 미정산으로 되돌렸습니다.`);
+      return true;
+    } catch (err) {
+      console.error('[Payslip] Delete settlement failed:', err);
+      alert('정산 취소 실패: ' + err.message);
+      renderSummaryTable();
+      return false;
+    }
+  }
+
+  function handleSlipTogglePaid(slip) {
+    if (!slip) return;
+    if (slip.empType === 'daily') {
+      if (!slip.isPaid) {
+        openDailySettleModal(slip);
+      } else {
+        confirmCancelDailySettlement(slip);
+      }
+      return;
+    }
+    const nextPaid = !slip.isPaid;
+    updateWorkerPaymentStatus(slip, {
+      isPaid: nextPaid,
+      paidDate: nextPaid ? getLocalDateString() : null
+    });
+  }
+
+  function handleSlipPaidDateChange(slip, val) {
+    if (!slip) return;
+    if (val) {
+      updateWorkerPaymentStatus(slip, { isPaid: true, paidDate: val });
+      return;
+    }
+    if (slip.empType === 'daily' && slip.isSaved) {
+      confirmCancelDailySettlement(slip);
+      return;
+    }
+    updateWorkerPaymentStatus(slip, { isPaid: false, paidDate: null });
+  }
+
+  // ── 일용직 근무일 선택 입금 정산 모달 ──
+  function renderDailySettleModal() {
+    const draft = state.dailySettleDraft;
+    if (!draft) return;
+    const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === Number(draft.workerId));
+    if (!worker) return;
+
+    const listEl = document.getElementById('payslipDailySettleDatesList');
+    const totalsEl = document.getElementById('payslipDailySettleTotals');
+    const confirmBtn = document.getElementById('payslipBtnConfirmDailySettle');
+
+    renderDailyDateChecklist(listEl, worker, draft.availableDates, new Set(draft.selectedDates), {
+      onToggle: (nextSelected) => {
+        draft.selectedDates = nextSelected;
+        updateDailySettleTotals();
+      }
+    });
+
+    function updateDailySettleTotals() {
+      const calc = calcDailyItemsForDates(worker, draft.selectedDates);
+      const extraTotal = (draft.extraEarnings || []).reduce((s, i) => s + Math.max(0, Number(i.amount) || 0), 0);
+      const dedTotal = (draft.deductions || []).reduce((s, i) => s + Math.max(0, Number(i.amount) || 0), 0);
+      const gross = calc.baseAmount + calc.overtimePay + extraTotal;
+      const net = gross - dedTotal;
+
+      if (totalsEl) {
+        totalsEl.innerHTML = `
+          <div class="sal-summary-item">
+            <span class="kpi-label">선택 근무일</span>
+            <strong>${draft.selectedDates.length}일</strong>
+          </div>
+          <div class="sal-summary-item">
+            <span class="kpi-label">기본급 · 연장</span>
+            <strong>${formatWon(calc.baseAmount + calc.overtimePay)}</strong>
+          </div>
+          <div class="sal-summary-item is-highlight">
+            <span class="kpi-label">차인지급액</span>
+            <strong>${formatWon(net)}</strong>
+          </div>
+        `;
+      }
+      if (confirmBtn) {
+        confirmBtn.disabled = draft.selectedDates.length === 0;
+      }
+    }
+
+    draft._updateTotals = updateDailySettleTotals;
+    updateDailySettleTotals();
+  }
+
+  function openDailySettleModal(slip) {
+    if (!getAuth().hasAccess || !slip) return;
+    const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === Number(slip.workerId));
+    if (!worker) return;
+
+    const availableDates = normalizeDateList([
+      ...getUnsettledDailyDatesForWorker(worker, slip.payMonth, slip.isSaved ? slip.slipKey : null),
+      ...(slip.settledDates || [])
+    ]);
+    const preSelected = normalizeDateList(slip.settledDates?.length ? slip.settledDates : availableDates);
+    const extraEarnings = (slip.earnings || []).filter(
+      (i) => i.id !== 'base' && i.id !== 'overtime' && i.name !== '기본급' && i.name !== '연장근로수당'
+    );
+
+    state.dailySettleDraft = {
+      slipKey: slip.slipKey,
+      settlementKey: slip.settlementKey || generateDailySettlementKey(),
+      workerId: slip.workerId,
+      workerName: slip.workerName,
+      payMonth: slip.payMonth,
+      availableDates,
+      selectedDates: preSelected,
+      paidDate: slip.paidDate || getLocalDateString(),
+      employeeCode: slip.employeeCode,
+      hireDate: slip.hireDate,
+      extraEarnings: extraEarnings.map((i) => ({ ...i })),
+      deductions: (slip.deductions || []).map((i) => ({ ...i })),
+      savedMemo: slip.savedMemo || ''
+    };
+
+    const bannerEl = document.getElementById('payslipDailySettleBanner');
+    if (bannerEl) {
+      const [y, m] = slip.payMonth.split('-');
+      bannerEl.innerHTML = `대상 근로자: <strong>${escapeHtml(slip.workerName)}</strong> (일용직) · <strong>${y}년 ${Number(m)}월</strong> 미정산분`;
+    }
+    const dateInput = document.getElementById('payslipDailySettlePaidDate');
+    if (dateInput) dateInput.value = state.dailySettleDraft.paidDate;
+
+    renderDailySettleModal();
+
+    const dialog = document.getElementById('payslipDailySettleDialog');
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  async function submitDailySettleModal() {
+    const draft = state.dailySettleDraft;
+    if (!draft || !getAuth().hasAccess) return;
+    const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === Number(draft.workerId));
+    if (!worker) return;
+
+    const selectedDates = normalizeDateList(draft.selectedDates);
+    if (selectedDates.length === 0) {
+      showToast('정산할 근무 날짜를 1일 이상 선택해 주세요.');
+      return;
+    }
+    const paidDate = document.getElementById('payslipDailySettlePaidDate')?.value || '';
+    if (!paidDate) {
+      showToast('입금 날짜를 선택해 주세요.');
+      return;
+    }
+
+    const calc = calcDailyItemsForDates(worker, selectedDates);
+    const earnings = [
+      { id: 'base', name: '기본급', amount: calc.baseAmount },
+      { id: 'overtime', name: '연장근로수당', amount: calc.overtimePay },
+      ...(draft.extraEarnings || [])
+    ];
+
+    const btnConfirm = document.getElementById('payslipBtnConfirmDailySettle');
+    if (btnConfirm) {
+      btnConfirm.disabled = true;
+      btnConfirm.textContent = '처리 중...';
+    }
+
+    try {
+      const savedRow = await upsertPayslipRow({
+        worker_id: draft.workerId,
+        pay_month: draft.payMonth,
+        settlement_key: draft.settlementKey,
+        settled_dates: selectedDates,
+        period_start: selectedDates[0],
+        period_end: selectedDates[selectedDates.length - 1],
+        pay_date: paidDate,
+        employee_code: draft.employeeCode,
+        hire_date: draft.hireDate,
+        earnings,
+        deductions: draft.deductions || [],
+        is_paid: true,
+        paid_date: paidDate,
+        memo: draft.savedMemo || ''
+      });
+      const nextKey = getSlipKeyFromSaved(savedRow);
+      if (state.detailSlipKey === draft.slipKey) state.detailSlipKey = nextKey;
+      state.selectedSlipKey = nextKey;
+      state.dailySettleDraft = null;
+      document.getElementById('payslipDailySettleDialog')?.close();
+      renderAll();
+      refreshOpenDetailModal();
+      showToast(`'${draft.workerName}' ${formatDateListCompact(selectedDates)} 입금 완료(${paidDate})로 저장했습니다.`);
+    } catch (err) {
+      console.error('[Payslip] Daily settle failed:', err);
+      alert('일용직 입금 정산 실패: ' + err.message);
+    } finally {
+      if (btnConfirm) {
+        btnConfirm.disabled = false;
+        btnConfirm.textContent = '✓ 입금완료 저장';
+      }
+    }
+  }
+
   function openBulkPayModal() {
     if (!getAuth().hasAccess) return;
-    const unpaidSlips = getRelevantWorkersForMonth(state.selectedMonth)
-      .map((w) => buildComputedPayslip(w, state.selectedMonth))
+    const unpaidSlips = getMonthlyPayslips(state.selectedMonth)
       .filter((s) => !s.isPaid);
 
     if (unpaidSlips.length === 0) {
-      showToast('미입금 근로자가 없습니다.');
+      showToast('미입금 내역이 없습니다.');
       return;
     }
 
@@ -1588,7 +2272,7 @@
     const summaryEl = document.getElementById('payslipBulkPaySummary');
     const dateInput = document.getElementById('payslipBulkPayDate');
     if (summaryEl) {
-      summaryEl.innerHTML = `미입금 근로자 <strong>${unpaidSlips.length}명</strong> · 총 차인지급액 <strong>${formatWon(totalUnpaidNet)}</strong>을 일괄 입금 완료 처리합니다.`;
+      summaryEl.innerHTML = `미입금 <strong>${unpaidSlips.length}건</strong> · 총 차인지급액 <strong>${formatWon(totalUnpaidNet)}</strong>을 일괄 입금 완료 처리합니다.`;
     }
     if (dateInput) dateInput.value = getLocalDateString();
 
@@ -1598,13 +2282,12 @@
 
   async function executeBulkPay(paidDate) {
     if (!getAuth().hasAccess || !paidDate) return;
-    const unpaidSlips = getRelevantWorkersForMonth(state.selectedMonth)
-      .map((w) => buildComputedPayslip(w, state.selectedMonth))
+    const unpaidSlips = getMonthlyPayslips(state.selectedMonth)
       .filter((s) => !s.isPaid);
 
     if (unpaidSlips.length === 0) {
       document.getElementById('payslipBulkPayDialog')?.close();
-      showToast('미입금 근로자가 없습니다.');
+      showToast('미입금 내역이 없습니다.');
       return;
     }
 
@@ -1616,26 +2299,29 @@
 
     try {
       for (const slip of unpaidSlips) {
-        const saved = getSavedPayslip(slip.workerId, state.selectedMonth);
+        const isDaily = slip.empType === 'daily';
+        const settledDates = isDaily ? normalizeDateList(slip.settledDates) : [];
         await upsertPayslipRow({
           worker_id: slip.workerId,
           pay_month: slip.payMonth,
-          period_start: slip.periodStart,
-          period_end: slip.periodEnd,
-          pay_date: slip.payDate,
+          settlement_key: slip.settlementKey || (isDaily ? generateDailySettlementKey() : 'monthly'),
+          settled_dates: settledDates,
+          period_start: isDaily && settledDates.length > 0 ? settledDates[0] : slip.periodStart,
+          period_end: isDaily && settledDates.length > 0 ? settledDates[settledDates.length - 1] : slip.periodEnd,
+          pay_date: isDaily ? paidDate : slip.payDate,
           employee_code: slip.employeeCode,
           hire_date: slip.hireDate,
           earnings: slip.earnings,
           deductions: slip.deductions,
           is_paid: true,
           paid_date: paidDate,
-          memo: saved?.memo || ''
+          memo: slip.savedMemo || ''
         });
       }
       document.getElementById('payslipBulkPayDialog')?.close();
       renderAll();
       refreshOpenDetailModal();
-      showToast(`${unpaidSlips.length}명 일괄 입금 완료(${paidDate}) 처리했습니다.`);
+      showToast(`${unpaidSlips.length}건 일괄 입금 완료(${paidDate}) 처리했습니다.`);
     } catch (err) {
       console.error('[Payslip] Bulk pay failed:', err);
       alert('일괄 입금 처리 실패: ' + err.message);
@@ -1680,6 +2366,13 @@
     syncEditDraftItemsFromDom();
 
     const draft = state.editDraft;
+    const isDaily = draft.empType === 'daily';
+    const settledDates = isDaily ? normalizeDateList(draft.settledDates) : [];
+    if (isDaily && (draft.availableDates?.length || 0) > 0 && settledDates.length === 0) {
+      showToast('정산에 포함할 근무 날짜를 1일 이상 선택해 주세요.');
+      return;
+    }
+
     const cleanItems = (list, fallback) => list
       .map((item, idx) => ({
         id: String(item.id || `item_${idx}`),
@@ -1701,9 +2394,12 @@
     if (btnSaveAndPrint) btnSaveAndPrint.disabled = true;
 
     try {
-      await upsertPayslipRow({
+      const settlementKey = draft.settlementKey || (isDaily ? generateDailySettlementKey() : 'monthly');
+      const savedRow = await upsertPayslipRow({
         worker_id: draft.workerId,
         pay_month: draft.payMonth,
+        settlement_key: settlementKey,
+        settled_dates: settledDates,
         period_start: draft.periodStart,
         period_end: draft.periodEnd,
         pay_date: draft.payDate,
@@ -1713,22 +2409,19 @@
         hire_date: draft.hireDate,
         earnings,
         deductions,
-        memo: getSavedPayslip(draft.workerId, draft.payMonth)?.memo || ''
+        memo: draft.savedMemo || ''
       });
       await syncWorkerEmployeeMeta(draft.workerId, draft.employeeCode, draft.hireDate);
 
-      state.selectedWorkerId = Number(draft.workerId);
-      if (draft.empType === 'daily') {
-        state.dailyStartDate = draft.periodStart;
-        state.dailyEndDate = draft.periodEnd;
-      }
+      const nextKey = getSlipKeyFromSaved(savedRow);
+      state.selectedSlipKey = nextKey;
 
       document.getElementById('payslipEditDialog')?.close();
       renderAll();
       showToast(`'${draft.workerName}' 급여명세서를 저장했습니다.`);
 
       if (andPrint) {
-        printWorkersPayslips([draft.workerId]);
+        printWorkersPayslips([nextKey]);
       }
     } catch (err) {
       console.error('[Payslip] Save failed:', err);
@@ -1745,28 +2438,32 @@
   async function copyFromPreviousMonth() {
     if (!getAuth().hasAccess) return;
     const prevMonth = shiftMonthString(state.selectedMonth, -1);
-    const prevRows = state.payslips.filter((p) => p.pay_month === prevMonth);
+    const prevRows = state.payslips.filter(
+      (p) => p.pay_month === prevMonth && (!p.settlement_key || p.settlement_key === 'monthly')
+    );
     if (prevRows.length === 0) {
-      showToast(`${prevMonth}에 저장된 급여명세서가 없습니다.`);
+      showToast(`${prevMonth}에 저장된 정규직 급여명세서가 없습니다.`);
       return;
     }
 
+    const ot = otApp();
     const prevByWorkerId = new Map(prevRows.map((r) => [Number(r.worker_id), r]));
-    const workers = getRelevantWorkersForMonth(state.selectedMonth).filter((w) => prevByWorkerId.has(Number(w.id)));
-    if (workers.length === 0) {
-      showToast(`${prevMonth}에서 불러올 일치 근로자가 없습니다.`);
+    const currentRegularSlips = getMonthlyPayslips(state.selectedMonth, { ignoreTypeFilter: true })
+      .filter((s) => s.empType === 'regular' && prevByWorkerId.has(s.workerId));
+    if (currentRegularSlips.length === 0) {
+      showToast(`${prevMonth}에서 불러올 일치 정규직 근로자가 없습니다.`);
       return;
     }
 
-    const existingCurrent = workers.filter((w) => getSavedPayslip(w.id, state.selectedMonth));
+    const existingCurrent = currentRegularSlips.filter((s) => s.isSaved);
     let includeSaved = true;
-    if (existingCurrent.length > 0 && existingCurrent.length < workers.length) {
+    if (existingCurrent.length > 0 && existingCurrent.length < currentRegularSlips.length) {
       includeSaved = confirm(
         `${state.selectedMonth}에 이미 저장된 근로자 ${existingCurrent.length}명이 있습니다.\n확인: 전체 덮어쓰기 / 취소: 미저장 근로자만 불러오기`
       );
-    } else if (existingCurrent.length === workers.length) {
+    } else if (existingCurrent.length === currentRegularSlips.length) {
       const ok = confirm(
-        `${prevMonth}의 지급·공제 항목을 ${state.selectedMonth}의 ${workers.length}명에게 덮어쓰시겠습니까?\n(기본급과 연장근로수당은 ${state.selectedMonth} 기준으로 자동 계산됩니다.)`
+        `${prevMonth}의 지급·공제 항목을 ${state.selectedMonth}의 ${currentRegularSlips.length}명에게 덮어쓰시겠습니까?\n(기본급과 연장근로수당은 ${state.selectedMonth} 기준으로 자동 계산됩니다.)`
       );
       if (!ok) return;
     }
@@ -1774,17 +2471,15 @@
     const meta = getPayslipMeta();
     const defaultPayDate = getDefaultPayDate(state.selectedMonth, meta.default_pay_day);
     const monthBounds = getMonthBounds(state.selectedMonth);
-    const ot = otApp();
     let copiedCount = 0;
 
     try {
-      for (const worker of workers) {
-        if (!includeSaved && getSavedPayslip(worker.id, state.selectedMonth)) continue;
-        const prevSlip = prevByWorkerId.get(Number(worker.id));
-        const empType = ot?.getWorkerEmploymentType?.(worker) || 'regular';
-        const pStart = empType === 'daily' ? state.dailyStartDate : monthBounds.start;
-        const pEnd = empType === 'daily' ? state.dailyEndDate : monthBounds.end;
-        const defaults = buildDefaultItemsForWorker(worker, pStart, pEnd);
+      for (const slip of currentRegularSlips) {
+        if (!includeSaved && slip.isSaved) continue;
+        const worker = (ot?.getWorkers?.() || []).find((w) => Number(w.id) === slip.workerId);
+        if (!worker) continue;
+        const prevSlip = prevByWorkerId.get(slip.workerId);
+        const defaults = buildDefaultItemsForWorker(worker, monthBounds.start, monthBounds.end);
 
         const prevExtra = normalizeSlipItems(prevSlip.earnings).filter(
           (item) => item.id !== 'base' && item.id !== 'overtime' && item.name !== '기본급' && item.name !== '연장근로수당'
@@ -1802,8 +2497,10 @@
         await upsertPayslipRow({
           worker_id: worker.id,
           pay_month: state.selectedMonth,
-          period_start: pStart,
-          period_end: pEnd,
+          settlement_key: 'monthly',
+          settled_dates: [],
+          period_start: monthBounds.start,
+          period_end: monthBounds.end,
           pay_date: defaultPayDate,
           is_paid: existing ? Boolean(existing.is_paid) : false,
           paid_date: existing?.is_paid ? (existing.paid_date || null) : null,
@@ -1823,26 +2520,25 @@
     }
   }
 
-  function printWorkersPayslips(targetWorkerIds = null) {
+  function printWorkersPayslips(targetSlipKeys = null) {
     const ot = otApp();
     if (!ot?.triggerOvertimePrint) return;
-    const workers = getRelevantWorkersForMonth(state.selectedMonth);
-    const filterSet = Array.isArray(targetWorkerIds) ? new Set(targetWorkerIds.map(Number)) : null;
-    const targetWorkers = filterSet
-      ? workers.filter((w) => filterSet.has(Number(w.id)))
-      : workers;
+    const slips = getMonthlyPayslips(state.selectedMonth, {
+      ignoreTypeFilter: Array.isArray(targetSlipKeys)
+    });
+    const filterSet = Array.isArray(targetSlipKeys) ? new Set(targetSlipKeys) : null;
+    const targetSlips = filterSet
+      ? slips.filter((s) => filterSet.has(s.slipKey))
+      : slips;
 
-    if (targetWorkers.length === 0) {
+    if (targetSlips.length === 0) {
       showToast('출력할 급여명세서가 없습니다.');
       return;
     }
 
     const meta = getPayslipMeta();
-    const pagesHtml = targetWorkers
-      .map((worker) => {
-        const slip = buildComputedPayslip(worker, state.selectedMonth);
-        return `<div class="payslip-print-page">${renderPayslipDocumentHtml(slip, meta, { showDetails: state.showDetails })}</div>`;
-      })
+    const pagesHtml = targetSlips
+      .map((slip) => `<div class="payslip-print-page">${renderPayslipDocumentHtml(slip, meta, { showDetails: state.showDetails })}</div>`)
       .join('');
 
     ot.triggerOvertimePrint('overtime-payslip', `<div class="payslip-print-doc">${pagesHtml}</div>`);
@@ -1939,12 +2635,38 @@
     });
     document.getElementById('payslipBtnPrintAll')?.addEventListener('click', () => printWorkersPayslips(null));
     document.getElementById('payslipDetailBtnEdit')?.addEventListener('click', () => {
-      const targetId = state.detailWorkerId;
+      const targetKey = state.detailSlipKey;
       document.getElementById('payslipDetailDialog')?.close();
-      if (targetId) openEditModal(targetId);
+      if (targetKey) openEditModal(targetKey);
     });
     document.getElementById('payslipDetailBtnPrint')?.addEventListener('click', () => {
-      if (state.detailWorkerId) printWorkersPayslips([state.detailWorkerId]);
+      if (state.detailSlipKey) printWorkersPayslips([state.detailSlipKey]);
+    });
+
+    document.getElementById('payslipDailySettleSelectAll')?.addEventListener('click', () => {
+      if (!state.dailySettleDraft) return;
+      state.dailySettleDraft.selectedDates = [...state.dailySettleDraft.availableDates];
+      renderDailySettleModal();
+    });
+    document.getElementById('payslipDailySettleClearAll')?.addEventListener('click', () => {
+      if (!state.dailySettleDraft) return;
+      state.dailySettleDraft.selectedDates = [];
+      renderDailySettleModal();
+    });
+    document.getElementById('payslipDailySettleForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitDailySettleModal();
+    });
+
+    document.getElementById('payslipBtnDeleteSettlement')?.addEventListener('click', async () => {
+      if (!state.editDraft || !state.editDraft.isSaved || state.editDraft.empType !== 'daily') return;
+      const slip = findSlipByKey(state.editDraft.slipKey, state.editDraft.payMonth);
+      if (!slip) return;
+      const deleted = await confirmCancelDailySettlement(slip);
+      if (deleted) {
+        state.editDraft = null;
+        document.getElementById('payslipEditDialog')?.close();
+      }
     });
 
     document.getElementById('payslipEditIsPaid')?.addEventListener('change', (e) => {
@@ -2015,17 +2737,10 @@
       syncEditDraftItemsFromDom();
       const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === Number(state.editDraft.workerId));
       if (!worker) return;
-      const otPay = calcPeriodOvertimePay(worker, state.editDraft.periodStart, state.editDraft.periodEnd);
-      const idx = state.editDraft.earnings.findIndex((i) => i.id === 'overtime' || i.name === '연장근로수당');
-      if (idx !== -1) {
-        state.editDraft.earnings[idx] = { ...state.editDraft.earnings[idx], amount: otPay };
-      } else {
-        state.editDraft.earnings.splice(Math.min(1, state.editDraft.earnings.length), 0, {
-          id: 'overtime',
-          name: '연장근로수당',
-          amount: otPay
-        });
-      }
+      const otPay = state.editDraft.empType === 'daily'
+        ? calcDailyItemsForDates(worker, state.editDraft.settledDates).overtimePay
+        : calcPeriodOvertimePay(worker, state.editDraft.periodStart, state.editDraft.periodEnd);
+      upsertEarningItem(state.editDraft.earnings, 'overtime', '연장근로수당', otPay, 1);
       renderEditModalDynamicRows('payslipEditEarningsList', state.editDraft.earnings, 'earning');
       updateEditModalTotals();
       showToast(`연장근로수당(${formatWon(otPay)})을 다시 계산했습니다.`);
@@ -2036,7 +2751,8 @@
       syncEditDraftItemsFromDom();
       const worker = (otApp()?.getWorkers?.() || []).find((w) => Number(w.id) === Number(state.editDraft.workerId));
       if (!worker) return;
-      const defaults = buildDefaultItemsForWorker(worker, state.editDraft.periodStart, state.editDraft.periodEnd);
+      const targetDates = state.editDraft.empType === 'daily' ? state.editDraft.settledDates : null;
+      const defaults = buildDefaultItemsForWorker(worker, state.editDraft.periodStart, state.editDraft.periodEnd, targetDates);
       state.editDraft.earnings = defaults.earnings;
       state.editDraft.deductions = defaults.deductions;
       renderEditModalDynamicRows('payslipEditEarningsList', state.editDraft.earnings, 'earning');

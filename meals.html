@@ -568,9 +568,9 @@
           </div>
 
           <details id="payslipDailyPeriodBar" class="payslip-meta-details payslip-daily-period-details">
-            <summary>📅 일용직 정산 기간 설정</summary>
+            <summary>📅 일용직 정산 기간 설정 <span id="payslipDailyPeriodSummaryBadge" class="payslip-period-summary-badge"></span></summary>
             <div class="payslip-meta-body">
-              <p class="field-hint payslip-daily-period-hint">출근일수 × 일당 + 연장근로수당 기준</p>
+              <p class="field-hint payslip-daily-period-hint">미정산 일용직 근무 집계 기준 (출근일수 × 일당 + 연장근로수당)</p>
               <div class="payslip-daily-period-inputs">
                 <div class="form-group">
                   <label for="payslipDailyStartDate" class="field-label">시작일</label>
@@ -1698,7 +1698,7 @@
 
       <div id="payslipEditDailyPeriodWrap" class="payslip-edit-daily-box" hidden>
         <div class="payslip-edit-daily-head">
-          <span class="field-label">일용직 정산 기간 (출근일수 × 일당 + 연장근로수당)</span>
+          <span class="field-label">일용직 정산 기간 · 근무일 선택 (출근일수 × 일당 + 연장근로수당)</span>
           <button type="button" id="payslipBtnRecalcDaily" class="btn btn-secondary btn-xs">기간 기준 재계산</button>
         </div>
         <div class="form-row-2">
@@ -1711,6 +1711,7 @@
             <input type="date" id="payslipEditPeriodEnd" class="form-control">
           </div>
         </div>
+        <div id="payslipEditDailyDatesWrap" class="payslip-date-checklist" hidden></div>
         <p id="payslipEditDailyHint" class="field-hint"></p>
       </div>
 
@@ -1763,6 +1764,7 @@
 
       <div class="dialog-actions">
         <button type="button" id="payslipBtnResetToDefaults" class="btn btn-ghost btn-sm" style="margin-right: auto;">급여 설정 기본값 불러오기</button>
+        <button type="button" id="payslipBtnDeleteSettlement" class="btn btn-danger btn-sm" hidden>정산 삭제</button>
         <button type="button" class="btn btn-secondary" data-close-dialog="payslipEditDialog">취소</button>
         <button type="submit" id="payslipBtnSave" class="btn btn-primary">저장</button>
         <button type="button" id="payslipBtnSaveAndPrint" class="btn btn-primary">저장 후 인쇄</button>
@@ -1803,6 +1805,40 @@
       <div class="dialog-actions">
         <button type="button" class="btn btn-secondary" data-close-dialog="payslipBulkPayDialog">취소</button>
         <button type="submit" id="payslipBtnConfirmBulkPay" class="btn btn-primary">일괄 입금 처리</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 8-5. 일용직 근무일 선택 입금 정산 모달 -->
+  <dialog id="payslipDailySettleDialog" class="meals-dialog" closedby="any" aria-labelledby="payslipDailySettleDialogTitle">
+    <div class="dialog-header">
+      <h2 id="payslipDailySettleDialogTitle">💸 일용직 입금 정산 처리</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog="payslipDailySettleDialog" aria-label="닫기">✕</button>
+    </div>
+    <form id="payslipDailySettleForm" class="dialog-form">
+      <div id="payslipDailySettleBanner" class="bulk-summary-banner"></div>
+
+      <fieldset class="payslip-settle-fieldset">
+        <div class="payslip-settle-head">
+          <legend class="field-label">정산할 근무 날짜 선택</legend>
+          <div class="payslip-settle-quick-btns">
+            <button type="button" id="payslipDailySettleSelectAll" class="btn btn-ghost btn-xs">전체 선택</button>
+            <button type="button" id="payslipDailySettleClearAll" class="btn btn-ghost btn-xs">선택 해제</button>
+          </div>
+        </div>
+        <div id="payslipDailySettleDatesList" class="payslip-date-checklist"></div>
+      </fieldset>
+
+      <div class="form-group">
+        <label for="payslipDailySettlePaidDate" class="field-label">입금 날짜</label>
+        <input type="date" id="payslipDailySettlePaidDate" class="form-control" required autofocus>
+      </div>
+
+      <div id="payslipDailySettleTotals" class="sal-summary-grid" aria-live="polite"></div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="payslipDailySettleDialog">취소</button>
+        <button type="submit" id="payslipBtnConfirmDailySettle" class="btn btn-primary">✓ 입금완료 저장</button>
       </div>
     </form>
   </dialog>
