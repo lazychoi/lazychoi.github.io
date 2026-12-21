@@ -20,7 +20,7 @@
   <script src="js/nav.js" defer></script>
 
   <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/flashcards.css?v=18">
+  <link rel="stylesheet" href="css/flashcards.css?v=19">
   <!-- KaTeX for rendering LaTeX math formulas -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
@@ -86,6 +86,24 @@
               <option value="on">지금 켜기</option>
               <option value="off">끄기</option>
             </select>
+          </div>
+        </div>
+
+        <div class="exam-order-row">
+          <div class="exam-order-main">
+            <span class="exam-field-label">출제 방식</span>
+            <div class="study-order-group" role="group" aria-label="시험 출제 방식">
+              <button type="button" id="btnExamOrderSeq" class="study-order-btn active" data-exam-order="sequential">순서대로</button>
+              <button type="button" id="btnExamOrderRand" class="study-order-btn" data-exam-order="random">랜덤</button>
+              <button type="button" id="btnExamOrderSubj" class="study-order-btn" data-exam-order="subject">과목별</button>
+            </div>
+          </div>
+          <div id="examSubjectControls" class="exam-subject-controls" style="display: none;">
+            <select id="examSubjectSelect" class="exam-input exam-subject-select" aria-label="출제 과목 선택"></select>
+            <div class="study-order-group" role="group" aria-label="과목 내 출제 순서">
+              <button type="button" id="btnExamSubjSeq" class="study-order-btn active" data-subj-order="sequential">순서</button>
+              <button type="button" id="btnExamSubjRand" class="study-order-btn" data-subj-order="random">랜덤</button>
+            </div>
           </div>
         </div>
 
@@ -456,12 +474,18 @@
         <section class="guide-section">
           <h4>4️⃣ 🎯 시험 대비 암기 모드 &amp; iCloud 저장 안내</h4>
           <ul>
-            <li><b>7필드 데이터 형식:</b> <code>문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률</code> (뒤 3칸은 앱이 자동으로 계산·저장하며, 난이도는 정답률 기반으로 자동 판단합니다.)</li>
-            <li><b>설정 저장 줄(선택):</b> 첫 줄에 <code>#@ deck=이름; exam=YYYY-MM-DD; reps=10; daily=100; stage=1; cram=auto</code>를 두면 목표일·반복 횟수·하루 공부량·현재 단계가 파일에 함께 보관됩니다.</li>
-            <li><b>단계별 80% 규칙 &amp; 뒤처진 카드 우선:</b> 현재 단계(S)에서 <b>모든 카드를 1회 이상 풀고 전체의 80% 이상이 맞춘횟수 S에 도달</b>해야 다음 단계(S+1)로 진행됩니다. 뒤처진 카드가 다음 단계에서 가장 먼저 출제됩니다.</li>
-            <li><b>하루 공부량 &amp; 오답 재출제:</b> 틀린 카드는 <b>10~14장 무작위 간격</b>을 두고 다시 출제됩니다. 재출제 카드는 하루 공부량(기본 100장)에 포함되지 않으며, 재출제에서 맞혀도 맞춘횟수로 인정됩니다.</li>
+            <li><b>9필드 데이터 형식:</b> <code>문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률|최근학습일|학습단계</code> (뒤 5칸은 앱이 자동 계산·저장합니다. 기존 7필드 파일도 그대로 불러오며, 저장 시 9필드로 자동 변환됩니다.)</li>
+            <li><b>설정 및 오늘 진행 동기화 줄(<code>#@</code>):</b> 첫 줄에 목표일·반복 횟수·하루 공부량·출제 방식·과목별 단계와 함께 <b>오늘 푼 개수(<code>tdone</code>)·재출제 대기열(<code>tqueue</code>)·현재 카드(<code>tcur</code>)</b>가 저장되어, 맥에서 풀다 저장하고 아이패드에서 열면 <b>같은 날 하루 공부량이 그대로 이어집니다.</b></li>
+            <li><b>출제 방식 3종:</b>
+              <ul>
+                <li><code>순서대로</code>: 전체 과목에서 파일에 적힌 원래 순서대로 출제 (미출제 → 뒤처진 카드 우선 유지).</li>
+                <li><code>랜덤</code>: 전체 과목에서 정답률이 낮거나 오래전에 본 카드를 우선하며 무작위로 섞어 출제.</li>
+                <li><code>과목별</code>: 선택한 과목만 집중 출제하며, <b>80% 규칙과 단계도 과목별로 독립 관리</b>됩니다 (과목 내 <code>순서/랜덤</code> 선택 가능).</li>
+              </ul>
+            </li>
+            <li><b>단계별 80% 규칙 &amp; 오답 재출제:</b> 현재 단계(S)에서 <b>모든 카드를 1회 이상 풀고(<code>학습단계 ≥ S</code>) 80% 이상이 맞춘횟수 S에 도달</b>해야 다음 단계(S+1)로 진행됩니다. 틀린 카드는 <b>10~14장 무작위 간격</b> 뒤 재출제되며, 하루 공부량(기본 100장)에 포함되지 않고 맞히면 맞춘횟수로 인정됩니다.</li>
             <li><b>객관식 정답 강조:</b> 보기가 <code>①~⑩</code>, <code>1)</code>, <code>1.</code>, <code>(1)</code>, <code>A.</code> 등으로 시작하면 뒷면에서 정답 보기가 <b>빨간색 + 굵게 + ✔</b>로 강조됩니다.</li>
-            <li><b>시험 직전 모드:</b> 자동 설정 시 <b>D-3 ~ D-Day</b>에 난이도가 높거나 아직 약한 카드 위주로 집중 출제됩니다.</li>
+            <li><b>시험 직전 모드:</b> 자동 설정 시 <b>D-3 ~ D-Day</b>에 정답률이 낮거나 아직 약한 카드 위주로 집중 출제됩니다.</li>
             <li><b>iCloud Drive 사용법 (iPhone / iPad / Mac):</b>
               <ul>
                 <li><b>iPhone / iPad:</b> <code>☁️ iCloud 불러오기</code> → 파일 앱에서 iCloud Drive 파일 선택. 학습 후 <code>💾 iCloud 저장</code> → 공유 시트에서 <b>파일에 저장 → iCloud Drive</b>에 덮어쓰기.</li>
@@ -475,9 +499,9 @@
     </div>
   </dialog>
 
-  <script src="js/flashcards-exam.js?v=18"></script>
-  <script src="js/flashcards-storage.js?v=18"></script>
-  <script src="js/flashcards.js?v=18"></script>
+  <script src="js/flashcards-exam.js?v=19"></script>
+  <script src="js/flashcards-storage.js?v=19"></script>
+  <script src="js/flashcards.js?v=19"></script>
 </body>
 
 </html>

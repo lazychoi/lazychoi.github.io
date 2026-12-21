@@ -1,8 +1,9 @@
 /* ══════════════════════════════════════════════════════
    flashcards-exam.js — 시험 대비 암기 모드 코어 엔진
-   - 7필드 데이터 파싱/직렬화 (#@ 메타데이터 포함)
-   - FNV-1a 카드 해시, 목표도달률, 난이도(1~5) 산출
+   - 9필드 데이터 파싱/직렬화 (#@ 메타데이터 + 오늘 세션 동기화 포함)
+   - FNV-1a 카드 해시, 목표도달률, 정답률 기반 우선순위
    - 단계별 80% 도달 게이트 + 10~14장 무작위 오답 간격 스케줄러
+   - 출제 방식 3종: 순서대로 / 랜덤 / 과목별 (과목별 독립 단계 지원)
    - 시험 직전 모드(D-3~D-0 집중), D-day/진행 속도 분석
    - 객관식(MCQ) 감지 및 정답 보기 강조 HTML 생성
    ══════════════════════════════════════════════════════ */
@@ -17,28 +18,33 @@
     'use strict';
 
     const CIRCLED_NUMS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+    const UNCLASSIFIED_SUBJECT = '__unclassified__';
     const DEFAULT_SETTINGS = {
         deckName: '',
         targetDate: '',
         targetReps: 10,
         dailyQuota: 100,
         currentStage: 1,
-        cramMode: 'auto' // 'auto' | 'on' | 'off'
+        cramMode: 'auto', // 'auto' | 'on' | 'off'
+        orderMode: 'sequential', // 'sequential' | 'random' | 'subject'
+        subjectOrderMode: 'sequential', // 'sequential' | 'random'
+        selectedSubject: '',
+        subjectStages: {}
     };
 
     const SAMPLE_EXAM_DATA = [
-        '#@ deck=정보처리기사 샘플; exam=2027-03-07; reps=10; daily=100; stage=1; cram=auto',
-        '문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률',
-        'OSI 7계층 중 종단 간 신뢰성 있는 전송을 담당하는 전송 계층 프로토콜은?\\n① IP\\n② TCP\\n③ HTTP\\n④ ARP|②|TCP(전송 제어 프로토콜)는 연결 지향형으로 흐름 제어·오류 제어·혼잡 제어를 수행합니다. IP는 네트워크 계층, HTTP는 응용 계층, ARP는 데이터링크/네트워크 보조 프로토콜입니다.|네트워크|0|0|0%',
-        '데이터베이스 정규화 과정 중 이행적 함수 종속을 제거하는 단계는?\\n① 제1정규형(1NF)\\n② 제2정규형(2NF)\\n③ 제3정규형(3NF)\\n④ 보이스-코드 정규형(BCNF)|③|3NF는 비키 속성이 기본키에 이행적으로 종속되는 관계(A→B, B→C)를 제거합니다. 1NF=원자값, 2NF=부분 함수 종속 제거, BCNF=모든 결정자가 후보키.|데이터베이스|0|0|0%',
-        '운영체제 CPU 스케줄링 중 선점형(Preemptive) 알고리즘에 해당하는 것은?\\n1) FCFS\\n2) SJF (비선점)\\n3) Round Robin\\n4) HRN|3|Round Robin(RR)은 각 프로세스에 동일한 시간 할당량(Time Quantum)을 부여하고 초과 시 선점하여 다음 프로세스로 전환합니다.|운영체제|0|0|0%',
-        '소프트웨어 테스트 기법 중 내부 구조나 코드를 보지 않고 요구사항 명세만으로 테스트하는 기법은?\\nA. 화이트박스 테스트\\nB. 블랙박스 테스트\\nC. 단위 테스트\\nD. 정적 분석|B|블랙박스 테스트(Black-box Testing)는 입출력 값과 명세에 기반해 동등 분할, 경계값 분석, 원인-효과 그래프 등으로 검증합니다.|소프트웨어공학|0|0|0%',
-        'HTTP 상태 코드 중 요청한 리소스를 서버에서 찾을 수 없음을 의미하는 코드는?|404|404 Not Found. (참고: 200 OK, 301 영구 이동, 401 인증 필요, 403 권한 없음, 500 서버 내부 오류)|네트워크|0|0|0%',
-        'SQL에서 그룹화된 결과(GROUP BY)에 조건을 적용할 때 사용하는 절은?|HAVING|WHERE 절은 그룹화 이전 개별 행을 필터링하고, HAVING 절은 GROUP BY로 집계된 그룹에 조건을 겁니다.|데이터베이스|0|0|0%',
-        '시간 복잡도 O(n log n)을 항상 보장하는 안정 정렬(Stable Sort) 알고리즘은?\\n① 퀵 정렬(Quick Sort)\\n② 병합 정렬(Merge Sort)\\n③ 힙 정렬(Heap Sort)\\n④ 선택 정렬(Selection Sort)|②|병합 정렬은 최선·평균·최악 모두 O(n log n)이며 안정 정렬입니다. 퀵 정렬은 최악 O(n²), 힙 정렬은 불안정 정렬입니다.|알고리즘|0|0|0%',
-        'IPv4 주소 체계에서 C클래스 네트워크의 기본 서브넷 마스크는?|255.255.255.0|/24 프리픽스로, 앞 24비트가 네트워크 ID이고 뒤 8비트가 호스트 ID입니다(호스트 최대 254개).|네트워크|0|0|0%',
-        '네트워크에서 도메인 이름을 IP 주소로 변환해 주는 프로토콜/서비스는?\\n① DHCP ② DNS ③ SNMP ④ ICMP|②|DNS(Domain Name System)는 사람이 읽기 쉬운 도메인 이름을 IP 주소로 변환합니다. DHCP는 IP 자동 할당, SNMP는 망 관리, ICMP는 오류 보고/ping.|네트워크|0|0|0%',
-        '트랜잭션의 4가지 특성(ACID) 중 트랜잭션이 모두 반영되거나 전혀 반영되지 않아야 하는 특성은?|원자성 (Atomicity)|ACID = Atomicity(원자성), Consistency(일관성), Isolation(격리성), Durability(영구성).|데이터베이스|0|0|0%'
+        '#@ deck=정보처리기사 샘플; exam=2027-03-07; reps=10; daily=100; stage=1; cram=auto; order=sequential; suborder=sequential',
+        '문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률|최근학습일|학습단계',
+        'OSI 7계층 중 종단 간 신뢰성 있는 전송을 담당하는 전송 계층 프로토콜은?\\n① IP\\n② TCP\\n③ HTTP\\n④ ARP|②|TCP(전송 제어 프로토콜)는 연결 지향형으로 흐름 제어·오류 제어·혼잡 제어를 수행합니다. IP는 네트워크 계층, HTTP는 응용 계층, ARP는 데이터링크/네트워크 보조 프로토콜입니다.|네트워크|0|0|0%||0',
+        '데이터베이스 정규화 과정 중 이행적 함수 종속을 제거하는 단계는?\\n① 제1정규형(1NF)\\n② 제2정규형(2NF)\\n③ 제3정규형(3NF)\\n④ 보이스-코드 정규형(BCNF)|③|3NF는 비키 속성이 기본키에 이행적으로 종속되는 관계(A→B, B→C)를 제거합니다. 1NF=원자값, 2NF=부분 함수 종속 제거, BCNF=모든 결정자가 후보키.|데이터베이스|0|0|0%||0',
+        '운영체제 CPU 스케줄링 중 선점형(Preemptive) 알고리즘에 해당하는 것은?\\n1) FCFS\\n2) SJF (비선점)\\n3) Round Robin\\n4) HRN|3|Round Robin(RR)은 각 프로세스에 동일한 시간 할당량(Time Quantum)을 부여하고 초과 시 선점하여 다음 프로세스로 전환합니다.|운영체제|0|0|0%||0',
+        '소프트웨어 테스트 기법 중 내부 구조나 코드를 보지 않고 요구사항 명세만으로 테스트하는 기법은?\\nA. 화이트박스 테스트\\nB. 블랙박스 테스트\\nC. 단위 테스트\\nD. 정적 분석|B|블랙박스 테스트(Black-box Testing)는 입출력 값과 명세에 기반해 동등 분할, 경계값 분석, 원인-효과 그래프 등으로 검증합니다.|소프트웨어공학|0|0|0%||0',
+        'HTTP 상태 코드 중 요청한 리소스를 서버에서 찾을 수 없음을 의미하는 코드는?|404|404 Not Found. (참고: 200 OK, 301 영구 이동, 401 인증 필요, 403 권한 없음, 500 서버 내부 오류)|네트워크|0|0|0%||0',
+        'SQL에서 그룹화된 결과(GROUP BY)에 조건을 적용할 때 사용하는 절은?|HAVING|WHERE 절은 그룹화 이전 개별 행을 필터링하고, HAVING 절은 GROUP BY로 집계된 그룹에 조건을 겁니다.|데이터베이스|0|0|0%||0',
+        '시간 복잡도 O(n log n)을 항상 보장하는 안정 정렬(Stable Sort) 알고리즘은?\\n① 퀵 정렬(Quick Sort)\\n② 병합 정렬(Merge Sort)\\n③ 힙 정렬(Heap Sort)\\n④ 선택 정렬(Selection Sort)|②|병합 정렬은 최선·평균·최악 모두 O(n log n)이며 안정 정렬입니다. 퀵 정렬은 최악 O(n²), 힙 정렬은 불안정 정렬입니다.|알고리즘|0|0|0%||0',
+        'IPv4 주소 체계에서 C클래스 네트워크의 기본 서브넷 마스크는?|255.255.255.0|/24 프리픽스로, 앞 24비트가 네트워크 ID이고 뒤 8비트가 호스트 ID입니다(호스트 최대 254개).|네트워크|0|0|0%||0',
+        '네트워크에서 도메인 이름을 IP 주소로 변환해 주는 프로토콜/서비스는?\\n① DHCP ② DNS ③ SNMP ④ ICMP|②|DNS(Domain Name System)는 사람이 읽기 쉬운 도메인 이름을 IP 주소로 변환합니다. DHCP는 IP 자동 할당, SNMP는 망 관리, ICMP는 오류 보고/ping.|네트워크|0|0|0%||0',
+        '트랜잭션의 4가지 특성(ACID) 중 트랜잭션이 모두 반영되거나 전혀 반영되지 않아야 하는 특성은?|원자성 (Atomicity)|ACID = Atomicity(원자성), Consistency(일관성), Isolation(격리성), Durability(영구성).|데이터베이스|0|0|0%||0'
     ].join('\n');
 
     // ── 1. Local Date & D-Day Utilities ──
@@ -117,24 +123,46 @@
         return Math.max(min, Math.min(max, n));
     }
 
+    function normalizeSubjectStages(rawMap, targetReps) {
+        const out = {};
+        if (!rawMap || typeof rawMap !== 'object') return out;
+        Object.keys(rawMap).forEach((k) => {
+            const val = parseInt(rawMap[k], 10);
+            if (Number.isFinite(val) && val >= 1) {
+                out[k] = clampInt(val, 1, targetReps, 1);
+            }
+        });
+        return out;
+    }
+
     function normalizeSettings(input, fallback) {
         const base = Object.assign({}, DEFAULT_SETTINGS, fallback || {});
         const src = input || {};
-        const cram = ['auto', 'on', 'off'].includes(src.cramMode) ? src.cramMode : base.cramMode;
+        const cram = ['auto', 'on', 'off'].includes(src.cramMode) ? src.cramMode : (['auto', 'on', 'off'].includes(base.cramMode) ? base.cramMode : 'auto');
+        const orderMode = ['sequential', 'random', 'subject'].includes(src.orderMode) ? src.orderMode : (['sequential', 'random', 'subject'].includes(base.orderMode) ? base.orderMode : 'sequential');
+        const subjectOrderMode = ['sequential', 'random'].includes(src.subjectOrderMode) ? src.subjectOrderMode : (['sequential', 'random'].includes(base.subjectOrderMode) ? base.subjectOrderMode : 'sequential');
         const targetReps = clampInt(src.targetReps, 1, 99, clampInt(base.targetReps, 1, 99, 10));
         const dailyQuota = clampInt(src.dailyQuota, 1, 9999, clampInt(base.dailyQuota, 1, 9999, 100));
         const currentStage = clampInt(src.currentStage, 1, targetReps, clampInt(base.currentStage, 1, targetReps, 1));
+        const selectedSubject = src.selectedSubject !== undefined
+            ? String(src.selectedSubject || '').trim()
+            : String(base.selectedSubject || '').trim();
+        const rawStages = src.subjectStages !== undefined ? src.subjectStages : base.subjectStages;
         return {
             deckName: typeof src.deckName === 'string' ? src.deckName.trim() : (base.deckName || ''),
             targetDate: typeof src.targetDate === 'string' ? src.targetDate.trim() : (base.targetDate || ''),
             targetReps,
             dailyQuota,
             currentStage,
-            cramMode: cram
+            cramMode: cram,
+            orderMode,
+            subjectOrderMode,
+            selectedSubject,
+            subjectStages: normalizeSubjectStages(rawStages, targetReps)
         };
     }
 
-    // ── 3. 7-Field Parser & Serializer ──
+    // ── 3. 9-Field Parser & Serializer (with 7-Field & Legacy Compatibility) ──
     function unescapeField(str) {
         return String(str || '')
             .replace(/^[\r\n]+|\s+$/g, '')
@@ -159,6 +187,14 @@
         return /^\d+(?:\.\d+)?%$/.test(String(tok || '').trim());
     }
 
+    function isPercentOrEmptyToken(tok) {
+        return /^(?:\d+(?:\.\d+)?%)?$/.test(String(tok || '').trim());
+    }
+
+    function isDateOrEmptyToken(tok) {
+        return /^(?:\d{4}-\d{2}-\d{2})?$/.test(String(tok || '').trim());
+    }
+
     function isNonNegIntOrEmpty(tok) {
         return /^\d*$/.test(String(tok || '').trim());
     }
@@ -174,24 +210,128 @@
         return Number.isFinite(n) && n >= 0 ? n : null;
     }
 
+    function encodeSubjectKey(subj) {
+        return String(subj || '').replace(/[%,:;=\r\n]/g, (ch) => encodeURIComponent(ch));
+    }
+
+    function decodeSubjectKey(raw) {
+        try {
+            return decodeURIComponent(String(raw || ''));
+        } catch (e) {
+            return String(raw || '');
+        }
+    }
+
+    function encodeSubjectStages(subjectStages) {
+        if (!subjectStages || typeof subjectStages !== 'object') return '';
+        const entries = [];
+        Object.keys(subjectStages).forEach((subj) => {
+            const st = parseInt(subjectStages[subj], 10);
+            if (Number.isFinite(st) && st >= 1) {
+                entries.push(`${encodeSubjectKey(subj)}:${st}`);
+            }
+        });
+        return entries.join(',');
+    }
+
+    function decodeSubjectStages(raw) {
+        const out = {};
+        const s = String(raw || '').trim();
+        if (!s) return out;
+        s.split(',').forEach((part) => {
+            const colonIdx = part.lastIndexOf(':');
+            if (colonIdx === -1) return;
+            const key = decodeSubjectKey(part.slice(0, colonIdx).trim());
+            const val = parseInt(part.slice(colonIdx + 1).trim(), 10);
+            if (Number.isFinite(val) && val >= 1) {
+                out[key] = val;
+            }
+        });
+        return out;
+    }
+
     function parseMetaLine(line) {
         const body = line.trim().slice(2).trim();
-        const meta = {};
+        const settingsMeta = {};
+        const rawSession = {};
+        let hasSessionDate = false;
+
         body.split(';').forEach((pair) => {
             const eqIdx = pair.indexOf('=');
             if (eqIdx === -1) return;
             const key = pair.slice(0, eqIdx).trim().toLowerCase();
             const val = pair.slice(eqIdx + 1).trim();
-            if (key === 'deck') meta.deckName = val;
-            else if (key === 'exam') meta.targetDate = val;
-            else if (key === 'reps') meta.targetReps = clampInt(val, 1, 99, 10);
-            else if (key === 'daily') meta.dailyQuota = clampInt(val, 1, 9999, 100);
-            else if (key === 'stage') meta.currentStage = clampInt(val, 1, 99, 1);
+            if (key === 'deck') settingsMeta.deckName = val;
+            else if (key === 'exam') settingsMeta.targetDate = val;
+            else if (key === 'reps') settingsMeta.targetReps = clampInt(val, 1, 99, 10);
+            else if (key === 'daily') settingsMeta.dailyQuota = clampInt(val, 1, 9999, 100);
+            else if (key === 'stage') settingsMeta.currentStage = clampInt(val, 1, 99, 1);
             else if (key === 'cram' && ['auto', 'on', 'off'].includes(val.toLowerCase())) {
-                meta.cramMode = val.toLowerCase();
+                settingsMeta.cramMode = val.toLowerCase();
+            } else if (key === 'order' && ['sequential', 'random', 'subject'].includes(val.toLowerCase())) {
+                settingsMeta.orderMode = val.toLowerCase();
+            } else if (key === 'suborder' && ['sequential', 'random'].includes(val.toLowerCase())) {
+                settingsMeta.subjectOrderMode = val.toLowerCase();
+            } else if (key === 'subject') {
+                settingsMeta.selectedSubject = val === UNCLASSIFIED_SUBJECT ? UNCLASSIFIED_SUBJECT : decodeSubjectKey(val);
+            } else if (key === 'sstages') {
+                settingsMeta.subjectStages = decodeSubjectStages(val);
+            } else if (key === 'tdate') {
+                if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                    rawSession.tdate = val;
+                    hasSessionDate = true;
+                }
+            } else if (key === 'tdone') rawSession.tdone = parseOptionalInt(val) || 0;
+            else if (key === 'tquota') rawSession.tquota = clampInt(val, 1, 99999, 100);
+            else if (key === 'tknown') rawSession.tknown = parseOptionalInt(val) || 0;
+            else if (key === 'tunknown') rawSession.tunknown = parseOptionalInt(val) || 0;
+            else if (key === 'tretry') rawSession.tretry = parseOptionalInt(val) || 0;
+            else if (key === 'tstep') rawSession.tstep = parseOptionalInt(val) || 0;
+            else if (key === 'tqueue') {
+                const queue = [];
+                if (val) {
+                    val.split(',').forEach((entry) => {
+                        const colonIdx = entry.lastIndexOf(':');
+                        if (colonIdx === -1) return;
+                        const cardId = entry.slice(0, colonIdx).trim();
+                        const dueStep = parseOptionalInt(entry.slice(colonIdx + 1));
+                        if (cardId && dueStep !== null) {
+                            queue.push({ cardId, dueStep });
+                        }
+                    });
+                }
+                rawSession.tqueue = queue;
+            } else if (key === 'tcur') {
+                if (val) {
+                    const colonIdx = val.lastIndexOf(':');
+                    if (colonIdx !== -1) {
+                        const cardId = val.slice(0, colonIdx).trim();
+                        const flag = val.slice(colonIdx + 1).trim();
+                        if (cardId) {
+                            rawSession.tcur = { cardId, isRetry: flag === '1' };
+                        }
+                    } else {
+                        rawSession.tcur = { cardId: val, isRetry: false };
+                    }
+                } else {
+                    rawSession.tcur = null;
+                }
             }
         });
-        return meta;
+
+        const sessionMeta = hasSessionDate ? {
+            tdate: rawSession.tdate,
+            tdone: rawSession.tdone || 0,
+            tquota: rawSession.tquota || null,
+            tknown: rawSession.tknown || 0,
+            tunknown: rawSession.tunknown || 0,
+            tretry: rawSession.tretry || 0,
+            tstep: rawSession.tstep || 0,
+            tqueue: Array.isArray(rawSession.tqueue) ? rawSession.tqueue : [],
+            tcur: rawSession.tcur || null
+        } : null;
+
+        return { settingsMeta, sessionMeta };
     }
 
     function parseExamData(rawText, delimiter, fallbackSettings) {
@@ -203,6 +343,7 @@
 
         let hasMetaLine = false;
         let parsedMeta = {};
+        let sessionMeta = null;
         let firstNonEmptyHandled = false;
         const cards = [];
         const idCounts = Object.create(null);
@@ -217,7 +358,9 @@
                 firstNonEmptyHandled = true;
                 if (line.trim().startsWith('#@')) {
                     hasMetaLine = true;
-                    parsedMeta = parseMetaLine(line);
+                    const metaRes = parseMetaLine(line);
+                    parsedMeta = metaRes.settingsMeta;
+                    sessionMeta = metaRes.sessionMeta;
                     continue;
                 }
             }
@@ -239,8 +382,20 @@
             let subject = '';
             let shownCount = 0;
             let correctCount = 0;
+            let lastStudiedDate = '';
+            let lastStudiedStage = 0;
 
-            const tail4 = parts.length >= 7 ? parts.slice(-4) : null;
+            const tail5 = parts.length >= 9 ? parts.slice(-5) : null;
+            const isNew9Col = Boolean(
+                tail5 &&
+                isNonNegIntOrEmpty(tail5[0]) &&
+                isNonNegIntOrEmpty(tail5[1]) &&
+                isPercentOrEmptyToken(tail5[2]) &&
+                isDateOrEmptyToken(tail5[3]) &&
+                isNonNegIntOrEmpty(tail5[4])
+            );
+
+            const tail4 = !isNew9Col && parts.length >= 7 ? parts.slice(-4) : null;
             const isLegacyWithDiff = Boolean(
                 tail4 &&
                 isNonNegIntOrEmpty(tail4[0]) &&
@@ -249,7 +404,15 @@
                 isLegacyDiffToken(tail4[3])
             );
 
-            if (isLegacyWithDiff) {
+            if (isNew9Col) {
+                // New 9-field format: 문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률|최근학습일|학습단계
+                explanation = unescapeField(parts.slice(2, -6).join(delim));
+                subject = parts[parts.length - 6].trim();
+                shownCount = parseOptionalInt(tail5[0]) || 0;
+                correctCount = parseOptionalInt(tail5[1]) || 0;
+                lastStudiedDate = String(tail5[3] || '').trim();
+                lastStudiedStage = parseOptionalInt(tail5[4]) || 0;
+            } else if (isLegacyWithDiff) {
                 if (parts.length >= 8 && isPercentToken(tail4[2])) {
                     explanation = unescapeField(parts.slice(2, -5).join(delim));
                     subject = parts[parts.length - 5].trim();
@@ -266,7 +429,7 @@
                 shownCount = parseOptionalInt(tail4[0]) || 0;
                 correctCount = parseOptionalInt(tail4[1]) || 0;
             } else if (parts.length >= 7 && parts.slice(-3).every(isNumericOrEmptyToken)) {
-                // New 7-field format: 문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률 (pipe-safe explanation)
+                // Existing 7-field format: 문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률 (pipe-safe explanation)
                 const tail3 = parts.slice(-3);
                 explanation = unescapeField(parts.slice(2, -4).join(delim));
                 subject = parts[parts.length - 4].trim();
@@ -293,6 +456,7 @@
 
             cards.push({
                 id,
+                orderIndex: cards.length,
                 question,
                 answer,
                 explanation,
@@ -300,11 +464,22 @@
                 shownCount,
                 correctCount,
                 goalRate: 0,
-                lastSeenAt: 0
+                lastStudiedDate,
+                lastStudiedStage,
+                lastSeenSeq: 0
             });
         }
 
-        const mergedMeta = normalizeSettings(parsedMeta, baseSettings);
+        // When a file has a #@ line, prefer its settings (reset subjectStages if file didn't specify them)
+        const fallbackForMerge = hasMetaLine
+            ? Object.assign({}, baseSettings, {
+                orderMode: parsedMeta.orderMode || 'sequential',
+                subjectOrderMode: parsedMeta.subjectOrderMode || 'sequential',
+                selectedSubject: parsedMeta.selectedSubject !== undefined ? parsedMeta.selectedSubject : '',
+                subjectStages: parsedMeta.subjectStages || {}
+            })
+            : baseSettings;
+        const mergedMeta = normalizeSettings(parsedMeta, fallbackForMerge);
         const hasExplicitStage = Object.prototype.hasOwnProperty.call(parsedMeta, 'currentStage');
 
         cards.forEach((c) => {
@@ -317,19 +492,39 @@
             mergedMeta.currentStage = clampInt(mergedMeta.currentStage, 1, mergedMeta.targetReps, 1);
         }
 
+        // Reconcile per-subject stages for every subject present in deck
+        const subjectGroups = new Map();
+        cards.forEach((c) => {
+            const key = c.subject || '';
+            if (!subjectGroups.has(key)) subjectGroups.set(key, []);
+            subjectGroups.get(key).push(c);
+        });
+        const nextSubjectStages = Object.assign({}, mergedMeta.subjectStages || {});
+        subjectGroups.forEach((groupCards, subjKey) => {
+            if (!subjKey) return;
+            if (!Object.prototype.hasOwnProperty.call(nextSubjectStages, subjKey)) {
+                nextSubjectStages[subjKey] = inferMinStage(groupCards, mergedMeta.targetReps);
+            } else {
+                nextSubjectStages[subjKey] = clampInt(nextSubjectStages[subjKey], 1, mergedMeta.targetReps, 1);
+            }
+        });
+        mergedMeta.subjectStages = nextSubjectStages;
+
         return {
             meta: mergedMeta,
+            sessionMeta,
             cards,
             hasMetaLine,
             hasExplicitStage
         };
     }
 
-    function serializeExamData(cards, meta, delimiter) {
+    function serializeExamData(cards, meta, delimiter, session, now) {
         const delim = (delimiter !== undefined && delimiter !== null && String(delimiter).length > 0)
             ? String(delimiter)
             : '|';
         const m = normalizeSettings(meta, DEFAULT_SETTINGS);
+        const todayStr = getLocalDateString(now);
 
         const cleanMetaVal = (v) => String(v || '').replace(/[;\r\n]+/g, ' ').trim();
         const metaParts = [
@@ -338,32 +533,136 @@
             `reps=${m.targetReps}`,
             `daily=${m.dailyQuota}`,
             `stage=${m.currentStage}`,
-            `cram=${m.cramMode}`
+            `cram=${m.cramMode}`,
+            `order=${m.orderMode}`,
+            `suborder=${m.subjectOrderMode}`
         ];
+        if (m.selectedSubject) {
+            const encodedSubj = m.selectedSubject === UNCLASSIFIED_SUBJECT
+                ? UNCLASSIFIED_SUBJECT
+                : encodeSubjectKey(m.selectedSubject);
+            metaParts.push(`subject=${encodedSubj}`);
+        }
+        const encodedStages = encodeSubjectStages(m.subjectStages);
+        if (encodedStages) {
+            metaParts.push(`sstages=${encodedStages}`);
+        }
+
+        // Persist today's session progress in #@ so switching devices continues today's quota & retry queue
+        if (session && session.date === todayStr) {
+            const queueStr = (session.retryQueue || [])
+                .map(r => `${r.cardId}:${Math.max(0, parseInt(r.dueStep, 10) || 0)}`)
+                .join(',');
+            const curStr = session.currentItem && session.currentItem.cardId
+                ? `${session.currentItem.cardId}:${session.currentItem.isRetry ? '1' : '0'}`
+                : '';
+            metaParts.push(`tdate=${session.date}`);
+            metaParts.push(`tdone=${Math.max(0, parseInt(session.primaryCompleted, 10) || 0)}`);
+            metaParts.push(`tquota=${Math.max(1, parseInt(session.dailyQuota, 10) || m.dailyQuota)}`);
+            metaParts.push(`tknown=${Math.max(0, parseInt(session.todayKnown, 10) || 0)}`);
+            metaParts.push(`tunknown=${Math.max(0, parseInt(session.todayUnknown, 10) || 0)}`);
+            metaParts.push(`tretry=${Math.max(0, parseInt(session.retryCompleted, 10) || 0)}`);
+            metaParts.push(`tstep=${Math.max(0, parseInt(session.stepCounter, 10) || 0)}`);
+            metaParts.push(`tqueue=${queueStr}`);
+            metaParts.push(`tcur=${curStr}`);
+        }
 
         const lines = [
             `#@ ${metaParts.join('; ')}`,
-            ['문제', '정답', '해설', '과목명', '출제횟수', '맞춘횟수', '목표도달률'].join(delim)
+            ['문제', '정답', '해설', '과목명', '출제횟수', '맞춘횟수', '목표도달률', '최근학습일', '학습단계'].join(delim)
         ];
 
         (cards || []).forEach((c) => {
             const shown = Math.max(0, parseInt(c.shownCount, 10) || 0);
             const correct = Math.max(0, Math.min(shown, parseInt(c.correctCount, 10) || 0));
             const goalRate = computeGoalRate(correct, m.targetReps);
+            const lastDate = isDateOrEmptyToken(c.lastStudiedDate) ? String(c.lastStudiedDate || '').trim() : '';
+            const lastStage = Math.max(0, parseInt(c.lastStudiedStage, 10) || 0);
 
             const q = escapeField(c.question, delim, true);
             const a = escapeField(c.answer, delim, true);
-            // Explanation is pipe-safe on parse because tail 4 columns (subject + 3 stats) are right-anchored
+            // Explanation is pipe-safe on parse because tail 6 columns (subject + 5 stats) are right-anchored
             const exp = escapeField(c.explanation, delim, false);
             const subj = escapeField(c.subject, delim, true).replace(/\\n/g, ' ').trim();
 
-            lines.push([q, a, exp, subj, shown, correct, `${goalRate}%`].join(delim));
+            lines.push([q, a, exp, subj, shown, correct, `${goalRate}%`, lastDate, lastStage].join(delim));
         });
 
         return lines.join('\n');
     }
 
-    // ── 4. Stage, Pace & Final-Days Analytics ──
+    // ── 4. Subject Scoping, Stage, Pace & Final-Days Analytics ──
+    function getAvailableSubjects(cards) {
+        const list = Array.isArray(cards) ? cards : [];
+        const map = new Map();
+        let hasNamed = false;
+        let unclassifiedCount = 0;
+
+        list.forEach((c) => {
+            const subj = String(c.subject || '').trim();
+            if (!subj) {
+                unclassifiedCount++;
+                return;
+            }
+            hasNamed = true;
+            if (!map.has(subj)) {
+                map.set(subj, { key: subj, label: subj, count: 0 });
+            }
+            map.get(subj).count++;
+        });
+
+        const result = Array.from(map.values());
+        if (unclassifiedCount > 0 && hasNamed) {
+            result.push({ key: UNCLASSIFIED_SUBJECT, label: '미분류', count: unclassifiedCount });
+        }
+        return result;
+    }
+
+    function getEffectiveSubject(cards, settings) {
+        if (!settings || settings.orderMode !== 'subject') return null;
+        const subs = getAvailableSubjects(cards);
+        if (subs.length === 0) return null;
+        const desired = String(settings.selectedSubject || '').trim();
+        if (desired && subs.some(s => s.key === desired)) {
+            return desired;
+        }
+        return subs[0].key;
+    }
+
+    function matchesSubjectKey(card, subjectKey) {
+        const cardSubj = String((card && card.subject) || '').trim();
+        if (subjectKey === UNCLASSIFIED_SUBJECT) return cardSubj === '';
+        return cardSubj === subjectKey;
+    }
+
+    function getScopedCards(cards, settings) {
+        const list = Array.isArray(cards) ? cards : [];
+        const effSubj = getEffectiveSubject(list, settings);
+        if (effSubj === null) return list;
+        return list.filter(c => matchesSubjectKey(c, effSubj));
+    }
+
+    function getActiveStage(cards, settings) {
+        const reps = Math.max(1, parseInt(settings && settings.targetReps, 10) || 10);
+        const effSubj = getEffectiveSubject(cards, settings);
+        if (effSubj === null) {
+            return clampInt(settings && settings.currentStage, 1, reps, 1);
+        }
+        const stageMap = (settings && settings.subjectStages) || {};
+        if (Object.prototype.hasOwnProperty.call(stageMap, effSubj) && Number.isFinite(parseInt(stageMap[effSubj], 10))) {
+            return clampInt(stageMap[effSubj], 1, reps, 1);
+        }
+        return inferMinStage(getScopedCards(cards, settings), reps);
+    }
+
+    function getEffectiveOrder(settings) {
+        if (!settings) return 'sequential';
+        if (settings.orderMode === 'subject') {
+            return settings.subjectOrderMode === 'random' ? 'random' : 'sequential';
+        }
+        return settings.orderMode === 'random' ? 'random' : 'sequential';
+    }
+
     function inferMinStage(cards, targetReps) {
         const reps = Math.max(1, parseInt(targetReps, 10) || 10);
         if (!Array.isArray(cards) || cards.length === 0) return 1;
@@ -411,16 +710,23 @@
     }
 
     function computeDeckAnalytics(cards, settings, now) {
-        const list = Array.isArray(cards) ? cards : [];
+        const allList = Array.isArray(cards) ? cards : [];
         const s = normalizeSettings(settings, DEFAULT_SETTINGS);
-        const totalCards = list.length;
+        const availableSubjectsRaw = getAvailableSubjects(allList);
+        const activeSubject = getEffectiveSubject(allList, s);
+        const scopedList = activeSubject === null ? allList : allList.filter(c => matchesSubjectKey(c, activeSubject));
+        const activeSubjectLabel = activeSubject === null
+            ? ''
+            : (activeSubject === UNCLASSIFIED_SUBJECT ? '미분류' : activeSubject);
+
         const targetReps = s.targetReps;
         const dailyQuota = s.dailyQuota;
-        const currentStage = clampInt(s.currentStage, 1, targetReps, 1);
+        const currentStage = getActiveStage(allList, s);
         const daysLeft = computeDaysLeft(s.targetDate, now);
         const dDayLabel = formatDDay(daysLeft);
         const isFinalMode = isFinalDaysActive(s, now);
 
+        const totalCards = scopedList.length;
         const stageThresholdCount = totalCards > 0 ? Math.ceil(totalCards * 0.8) : 0;
         let reachedCurrentStageCount = 0;
         let masteredCount = 0;
@@ -430,7 +736,7 @@
         let totalCorrect = 0;
 
         const levelCounts = new Array(targetReps + 1).fill(0);
-        list.forEach((c) => {
+        scopedList.forEach((c) => {
             const correct = Math.max(0, c.correctCount || 0);
             const shown = Math.max(correct, c.shownCount || 0);
             const clampedLevel = Math.min(targetReps, correct);
@@ -441,6 +747,39 @@
             remainingSlots += Math.max(0, targetReps - correct);
             totalShown += shown;
             totalCorrect += correct;
+        });
+
+        // Whole-deck summary (for context when studying a single subject)
+        let wholeDeckMastered = 0;
+        let wholeGoalSum = 0;
+        allList.forEach((c) => {
+            const correct = Math.max(0, c.correctCount || 0);
+            if (correct >= targetReps) wholeDeckMastered++;
+            wholeGoalSum += computeGoalRate(correct, targetReps);
+        });
+        const wholeDeckTotal = allList.length;
+        const wholeDeckGoalPct = wholeDeckTotal > 0 ? Math.round(wholeGoalSum / wholeDeckTotal) : 0;
+
+        const availableSubjects = availableSubjectsRaw.map((entry) => {
+            const subCards = allList.filter(c => matchesSubjectKey(c, entry.key));
+            let subMastered = 0;
+            let subGoalSum = 0;
+            subCards.forEach((c) => {
+                const correct = Math.max(0, c.correctCount || 0);
+                if (correct >= targetReps) subMastered++;
+                subGoalSum += computeGoalRate(correct, targetReps);
+            });
+            const savedSt = s.subjectStages && Object.prototype.hasOwnProperty.call(s.subjectStages, entry.key)
+                ? clampInt(s.subjectStages[entry.key], 1, targetReps, 1)
+                : inferMinStage(subCards, targetReps);
+            return {
+                key: entry.key,
+                label: entry.label,
+                count: entry.count,
+                stage: savedSt,
+                masteredCount: subMastered,
+                overallGoalPct: subCards.length > 0 ? Math.round(subGoalSum / subCards.length) : 0
+            };
         });
 
         const reachedCurrentStagePct = totalCards > 0
@@ -458,33 +797,36 @@
             ? Math.ceil(estimatedRemainingDraws / dailyQuota)
             : 0;
 
+        const scopePrefix = activeSubjectLabel ? `[${activeSubjectLabel}] ` : '';
         let paceSummary = '';
         let paceStatus = 'neutral'; // 'good' | 'warn' | 'done' | 'neutral'
         if (totalCards === 0) {
             paceSummary = '문제를 입력하거나 iCloud에서 파일을 불러오세요.';
         } else if (remainingSlots === 0) {
-            paceSummary = `모든 카드(${totalCards}장)가 목표 ${targetReps}회 정답에 도달했습니다!`;
+            paceSummary = `${scopePrefix}모든 카드(${totalCards}장)가 목표 ${targetReps}회 정답에 도달했습니다!`;
             paceStatus = 'done';
         } else if (daysLeft === null) {
-            paceSummary = `남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장 · 현재 설정(${dailyQuota}장/일)이면 약 ${daysNeededAtCurrentQ}일 소요 (목표일을 설정하면 권장량을 계산해 드립니다)`;
+            paceSummary = `${scopePrefix}남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장 · 현재 설정(${dailyQuota}장/일)이면 약 ${daysNeededAtCurrentQ}일 소요 (목표일을 설정하면 권장량을 계산해 드립니다)`;
         } else if (daysLeft < 0) {
-            paceSummary = `목표일이 ${Math.abs(daysLeft)}일 지났습니다 · 남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장`;
+            paceSummary = `${scopePrefix}목표일이 ${Math.abs(daysLeft)}일 지났습니다 · 남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장`;
             paceStatus = 'warn';
         } else if (daysLeft === 0) {
-            paceSummary = `오늘이 시험일입니다! 남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장 · 시험 직전 모드로 핵심 약점을 점검하세요.`;
+            paceSummary = `${scopePrefix}오늘이 시험일입니다! 남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장 · 시험 직전 모드로 핵심 약점을 점검하세요.`;
             paceStatus = 'warn';
         } else {
             const diffDays = daysLeft - daysNeededAtCurrentQ;
             if (diffDays >= 0) {
-                paceSummary = `남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장 · 권장 하루 ${recommendedDaily.toLocaleString()}장 · 현재 설정(${dailyQuota}장/일)이면 목표일 ${diffDays === 0 ? '당일' : diffDays + '일 전'} 완료 예상`;
+                paceSummary = `${scopePrefix}남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장 · 권장 하루 ${recommendedDaily.toLocaleString()}장 · 현재 설정(${dailyQuota}장/일)이면 목표일 ${diffDays === 0 ? '당일' : diffDays + '일 전'} 완료 예상`;
                 paceStatus = 'good';
             } else {
-                paceSummary = `남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장 · 권장 하루 ${recommendedDaily.toLocaleString()}장 · 현재 설정(${dailyQuota}장/일)이면 ${Math.abs(diffDays)}일 부족`;
+                paceSummary = `${scopePrefix}남은 예상 출제 ${estimatedRemainingDraws.toLocaleString()}장 · 권장 하루 ${recommendedDaily.toLocaleString()}장 · 현재 설정(${dailyQuota}장/일)이면 ${Math.abs(diffDays)}일 부족`;
                 paceStatus = 'warn';
             }
         }
 
-        const focusPoolCount = isFinalMode ? getFinalModePool(list, s).length : 0;
+        const focusPoolCount = isFinalMode
+            ? getFinalModePool(scopedList, Object.assign({}, s, { currentStage })).length
+            : 0;
 
         return {
             totalCards,
@@ -506,7 +848,13 @@
             daysNeededAtCurrentQ,
             paceSummary,
             paceStatus,
-            focusPoolCount
+            focusPoolCount,
+            activeSubject,
+            activeSubjectLabel,
+            availableSubjects,
+            wholeDeckTotal,
+            wholeDeckMastered,
+            wholeDeckGoalPct
         };
     }
 
@@ -532,7 +880,6 @@
             todayUnknown: 0,
             dailyQuota: s.dailyQuota,
             cramActive: isFinalDaysActive(s, now),
-            stageSeenIds: [],
             retryQueue: [],
             lastStepByCard: {},
             tieBreakByCard: seedTieBreaks(cards, rng),
@@ -544,22 +891,107 @@
         return session;
     }
 
+    function hydrateSessionFromMeta(cards, settings, sessionMeta, now, rng) {
+        const todayStr = getLocalDateString(now);
+        if (!sessionMeta || !sessionMeta.tdate || sessionMeta.tdate !== todayStr) {
+            return null;
+        }
+        if (!Array.isArray(cards) || cards.length === 0) {
+            return null;
+        }
+        const s = normalizeSettings(settings, DEFAULT_SETTINGS);
+        const allCardMap = new Map();
+        cards.forEach(c => allCardMap.set(c.id, c));
+
+        const retryQueue = (sessionMeta.tqueue || [])
+            .filter(r => r && allCardMap.has(r.cardId))
+            .map(r => ({ cardId: r.cardId, dueStep: Math.max(0, parseInt(r.dueStep, 10) || 0) }));
+
+        const lastStepByCard = {};
+        retryQueue.forEach((r) => {
+            lastStepByCard[r.cardId] = Math.max(0, r.dueStep - 12);
+        });
+
+        const session = {
+            date: todayStr,
+            deckSignature: computeDeckSignature(cards),
+            stepCounter: Math.max(0, parseInt(sessionMeta.tstep, 10) || 0),
+            primaryCompleted: Math.max(0, parseInt(sessionMeta.tdone, 10) || 0),
+            retryCompleted: Math.max(0, parseInt(sessionMeta.tretry, 10) || 0),
+            todayKnown: Math.max(0, parseInt(sessionMeta.tknown, 10) || 0),
+            todayUnknown: Math.max(0, parseInt(sessionMeta.tunknown, 10) || 0),
+            dailyQuota: Math.max(1, parseInt(sessionMeta.tquota, 10) || s.dailyQuota),
+            cramActive: isFinalDaysActive(s, now),
+            retryQueue,
+            lastStepByCard,
+            tieBreakByCard: seedTieBreaks(cards, rng),
+            currentItem: null,
+            stageJustAdvancedTo: null,
+            extraSessionsCompleted: 0
+        };
+
+        const scopedIds = new Set(getScopedCards(cards, s).map(c => c.id));
+        const activeStage = getActiveStage(cards, s);
+
+        if (sessionMeta.tcur && sessionMeta.tcur.cardId && scopedIds.has(sessionMeta.tcur.cardId)) {
+            const curCard = allCardMap.get(sessionMeta.tcur.cardId);
+            if (sessionMeta.tcur.isRetry) {
+                session.retryQueue = session.retryQueue.filter(r => r.cardId !== curCard.id);
+                session.currentItem = { cardId: curCard.id, isRetry: true };
+            } else if (
+                session.primaryCompleted < session.dailyQuota &&
+                (session.cramActive || (curCard.correctCount || 0) < activeStage)
+            ) {
+                session.currentItem = { cardId: curCard.id, isRetry: false };
+            }
+        }
+
+        if (!session.currentItem) {
+            session.currentItem = pickNextItem(cards, s, session, rng);
+        }
+
+        return session;
+    }
+
     function checkAndAdvanceStage(cards, settings, session, rng) {
         if (!Array.isArray(cards) || cards.length === 0) return false;
         const targetReps = Math.max(1, parseInt(settings.targetReps, 10) || 10);
-        if (settings.currentStage >= targetReps) return false;
+        const scoped = getScopedCards(cards, settings);
+        if (scoped.length === 0) return false;
 
-        const seenSet = new Set(session.stageSeenIds || []);
-        const allSeen = cards.every(c => (c.correctCount || 0) >= settings.currentStage || seenSet.has(c.id));
+        const activeStage = getActiveStage(cards, settings);
+        if (activeStage >= targetReps) return false;
+
+        const allSeen = scoped.every(
+            c => (c.correctCount || 0) >= activeStage || (c.lastStudiedStage || 0) >= activeStage
+        );
         if (!allSeen) return false;
 
-        const reachedCount = cards.filter(c => (c.correctCount || 0) >= settings.currentStage).length;
-        const threshold = Math.ceil(cards.length * 0.8);
+        const reachedCount = scoped.filter(c => (c.correctCount || 0) >= activeStage).length;
+        const threshold = Math.ceil(scoped.length * 0.8);
         if (reachedCount >= threshold) {
-            settings.currentStage += 1;
-            session.stageSeenIds = [];
-            session.tieBreakByCard = seedTieBreaks(cards, rng);
-            session.stageJustAdvancedTo = settings.currentStage;
+            const nextStage = activeStage + 1;
+            const effSubj = getEffectiveSubject(cards, settings);
+            if (effSubj === null) {
+                settings.currentStage = nextStage;
+            } else {
+                settings.subjectStages = Object.assign({}, settings.subjectStages || {}, {
+                    [effSubj]: nextStage
+                });
+                // Advance whole-deck stage too if entire deck satisfies its current stage gate
+                const deckStage = clampInt(settings.currentStage, 1, targetReps, 1);
+                const deckAllSeen = cards.every(
+                    c => (c.correctCount || 0) >= deckStage || (c.lastStudiedStage || 0) >= deckStage
+                );
+                const deckReached = cards.filter(c => (c.correctCount || 0) >= deckStage).length;
+                if (deckStage < targetReps && deckAllSeen && deckReached >= Math.ceil(cards.length * 0.8)) {
+                    settings.currentStage = deckStage + 1;
+                }
+            }
+            if (session) {
+                session.tieBreakByCard = seedTieBreaks(cards, rng);
+                session.stageJustAdvancedTo = nextStage;
+            }
             return true;
         }
         return false;
@@ -569,15 +1001,22 @@
         if (!Array.isArray(cards) || cards.length === 0) return null;
         checkAndAdvanceStage(cards, settings, session, rng);
 
-        const cardMap = new Map();
-        cards.forEach(c => cardMap.set(c.id, c));
+        const allCardMap = new Map();
+        cards.forEach(c => allCardMap.set(c.id, c));
 
-        // Clean up any retry entries for cards no longer in deck
-        session.retryQueue = (session.retryQueue || []).filter(item => cardMap.has(item.cardId));
+        // Clean up retry entries only for cards removed from the whole deck (keep other subjects' retries intact!)
+        session.retryQueue = (session.retryQueue || []).filter(item => allCardMap.has(item.cardId));
 
-        // 1. Due retries first (10~14 card spacing satisfied)
+        const scoped = getScopedCards(cards, settings);
+        if (scoped.length === 0) return null;
+        const scopedMap = new Map();
+        scoped.forEach(c => scopedMap.set(c.id, c));
+        const activeStage = getActiveStage(cards, settings);
+        const effectiveOrder = getEffectiveOrder(settings);
+
+        // 1. Due retries within active scope (10~14 card spacing satisfied)
         const dueRetries = session.retryQueue
-            .filter(item => item.dueStep <= session.stepCounter)
+            .filter(item => scopedMap.has(item.cardId) && item.dueStep <= session.stepCounter)
             .sort((a, b) => a.dueStep - b.dueStep);
         if (dueRetries.length > 0) {
             const chosen = dueRetries[0];
@@ -592,11 +1031,13 @@
             let basePool = [];
 
             if (session.cramActive) {
-                basePool = getFinalModePool(cards, settings).filter(c => !retryingIds.has(c.id));
+                basePool = getFinalModePool(scoped, Object.assign({}, settings, { currentStage: activeStage }))
+                    .filter(c => !retryingIds.has(c.id));
             } else {
-                basePool = cards.filter(c => (c.correctCount || 0) < settings.currentStage && !retryingIds.has(c.id));
-                if (basePool.length === 0 && settings.currentStage >= settings.targetReps && session.retryQueue.length === 0) {
-                    return null; // 100% mastered
+                basePool = scoped.filter(c => (c.correctCount || 0) < activeStage && !retryingIds.has(c.id));
+                const scopedRetries = session.retryQueue.filter(item => scopedMap.has(item.cardId));
+                if (basePool.length === 0 && activeStage >= settings.targetReps && scopedRetries.length === 0) {
+                    return null; // Scoped cards 100% mastered
                 }
             }
 
@@ -607,8 +1048,6 @@
                     return last === undefined || (session.stepCounter - last) > 10;
                 });
                 const candidates = cooledDown.length > 0 ? cooledDown : basePool;
-
-                const seenSet = new Set(session.stageSeenIds || []);
                 const tieMap = session.tieBreakByCard || {};
 
                 candidates.sort((a, b) => {
@@ -623,18 +1062,26 @@
                         if (accDelta !== 0) return accDelta;
                         const corrDelta = (a.correctCount || 0) - (b.correctCount || 0);
                         if (corrDelta !== 0) return corrDelta;
+                        if (effectiveOrder === 'sequential') {
+                            return (a.orderIndex || 0) - (b.orderIndex || 0);
+                        }
                         return (tieMap[a.id] || 0) - (tieMap[b.id] || 0);
                     } else {
-                        // Normal exam mode: unseen in current stage first, then lagging cards first, then lower accuracy
-                        const sA = seenSet.has(a.id) ? 1 : 0;
-                        const sB = seenSet.has(b.id) ? 1 : 0;
-                        if (sA !== sB) return sA - sB;
+                        // Unseen in activeStage first (persisted via card.lastStudiedStage), then lagging cards first
+                        const seenA = (a.lastStudiedStage || 0) >= activeStage ? 1 : 0;
+                        const seenB = (b.lastStudiedStage || 0) >= activeStage ? 1 : 0;
+                        if (seenA !== seenB) return seenA - seenB;
                         const corrDelta = (a.correctCount || 0) - (b.correctCount || 0);
                         if (corrDelta !== 0) return corrDelta;
+                        if (effectiveOrder === 'sequential') {
+                            return (a.orderIndex || 0) - (b.orderIndex || 0);
+                        }
                         const accDelta = computeSmoothedAccuracy(a.shownCount, a.correctCount) - computeSmoothedAccuracy(b.shownCount, b.correctCount);
                         if (accDelta !== 0) return accDelta;
-                        const seenAtDelta = (a.lastSeenAt || 0) - (b.lastSeenAt || 0);
-                        if (seenAtDelta !== 0) return seenAtDelta;
+                        const dateCmp = String(a.lastStudiedDate || '').localeCompare(String(b.lastStudiedDate || ''));
+                        if (dateCmp !== 0) return dateCmp;
+                        const seenSeqDelta = (a.lastSeenSeq || 0) - (b.lastSeenSeq || 0);
+                        if (seenSeqDelta !== 0) return seenSeqDelta;
                         return (tieMap[a.id] || 0) - (tieMap[b.id] || 0);
                     }
                 });
@@ -643,17 +1090,34 @@
             }
         }
 
-        // 3. Quota met or all remaining cards are in retry queue: drain remaining retries
-        if (session.retryQueue.length > 0) {
-            session.retryQueue.sort((a, b) => a.dueStep - b.dueStep);
-            const nextRetry = session.retryQueue.shift();
+        // 3. Quota met or all remaining cards are in retry queue: drain remaining retries in active scope
+        const scopedRetries = session.retryQueue
+            .filter(item => scopedMap.has(item.cardId))
+            .sort((a, b) => a.dueStep - b.dueStep);
+        if (scopedRetries.length > 0) {
+            const nextRetry = scopedRetries[0];
+            const idx = session.retryQueue.indexOf(nextRetry);
+            if (idx !== -1) session.retryQueue.splice(idx, 1);
             return { cardId: nextRetry.cardId, isRetry: true };
         }
 
         return null;
     }
 
-    function gradeCurrentItem(cards, settings, session, result, rng) {
+    function reselectCurrentItem(cards, settings, session, rng) {
+        if (!session) return null;
+        if (session.currentItem && session.currentItem.isRetry) {
+            const exists = (session.retryQueue || []).some(r => r.cardId === session.currentItem.cardId);
+            if (!exists) {
+                session.retryQueue = session.retryQueue || [];
+                session.retryQueue.push({ cardId: session.currentItem.cardId, dueStep: session.stepCounter });
+            }
+        }
+        session.currentItem = pickNextItem(cards, settings, session, rng);
+        return session.currentItem;
+    }
+
+    function gradeCurrentItem(cards, settings, session, result, rng, now) {
         if (!session || !session.currentItem) {
             return { undoSnapshot: null, nextItem: null, stageAdvancedTo: null };
         }
@@ -665,6 +1129,7 @@
         }
 
         const rand = typeof rng === 'function' ? rng : Math.random;
+        const activeStage = getActiveStage(cards, settings);
 
         // Exact snapshot for 1-click Undo
         const undoSnapshot = {
@@ -673,21 +1138,22 @@
                 shownCount: card.shownCount,
                 correctCount: card.correctCount,
                 goalRate: card.goalRate,
-                lastSeenAt: card.lastSeenAt
+                lastStudiedDate: card.lastStudiedDate || '',
+                lastStudiedStage: card.lastStudiedStage || 0,
+                lastSeenSeq: card.lastSeenSeq || 0
             },
             currentStage: settings.currentStage,
+            subjectStages: JSON.parse(JSON.stringify(settings.subjectStages || {})),
             session: JSON.parse(JSON.stringify(session))
         };
 
         session.stageJustAdvancedTo = null;
 
         card.shownCount = (card.shownCount || 0) + 1;
-        card.lastSeenAt = Date.now();
+        card.lastStudiedDate = now ? getLocalDateString(now) : (session.date || getLocalDateString());
+        card.lastStudiedStage = Math.max(card.lastStudiedStage || 0, activeStage);
+        card.lastSeenSeq = session.stepCounter + 1;
         session.lastStepByCard[card.id] = session.stepCounter;
-
-        if (!session.stageSeenIds.includes(card.id)) {
-            session.stageSeenIds.push(card.id);
-        }
 
         if (item.isRetry) {
             session.retryCompleted += 1;
@@ -715,7 +1181,7 @@
         card.goalRate = computeGoalRate(card.correctCount, settings.targetReps);
 
         const advanced = checkAndAdvanceStage(cards, settings, session, rand);
-        const stageAdvTo = advanced ? settings.currentStage : null;
+        const stageAdvTo = advanced ? getActiveStage(cards, settings) : null;
         session.currentItem = pickNextItem(cards, settings, session, rand);
 
         return {
@@ -732,9 +1198,14 @@
             card.shownCount = snapshot.cardStats.shownCount;
             card.correctCount = snapshot.cardStats.correctCount;
             card.goalRate = snapshot.cardStats.goalRate;
-            card.lastSeenAt = snapshot.cardStats.lastSeenAt;
+            card.lastStudiedDate = snapshot.cardStats.lastStudiedDate || '';
+            card.lastStudiedStage = snapshot.cardStats.lastStudiedStage || 0;
+            card.lastSeenSeq = snapshot.cardStats.lastSeenSeq || 0;
         }
         settings.currentStage = snapshot.currentStage;
+        if (snapshot.subjectStages && typeof snapshot.subjectStages === 'object') {
+            settings.subjectStages = JSON.parse(JSON.stringify(snapshot.subjectStages));
+        }
         return JSON.parse(JSON.stringify(snapshot.session));
     }
 
@@ -937,6 +1408,7 @@
     }
 
     return {
+        UNCLASSIFIED_SUBJECT,
         DEFAULT_SETTINGS,
         SAMPLE_EXAM_DATA,
         getLocalDateString,
@@ -949,13 +1421,20 @@
         normalizeSettings,
         parseExamData,
         serializeExamData,
+        getAvailableSubjects,
+        getEffectiveSubject,
+        getScopedCards,
+        getActiveStage,
+        getEffectiveOrder,
         inferMinStage,
         isFinalDaysActive,
         getFinalModePool,
         computeDeckAnalytics,
         createSession,
+        hydrateSessionFromMeta,
         checkAndAdvanceStage,
         pickNextItem,
+        reselectCurrentItem,
         gradeCurrentItem,
         applyUndoSnapshot,
         parseMcqQuestion,

@@ -41,15 +41,20 @@ let examSettings = {
     targetReps: 10,
     dailyQuota: 100,
     currentStage: 1,
-    cramMode: 'auto'
+    cramMode: 'auto',
+    orderMode: 'sequential',
+    subjectOrderMode: 'sequential',
+    selectedSubject: '',
+    subjectStages: {}
 };
 let examSession = null;
 let examUndoStack = [];
 let examStageToastTimer = null;
 let lastRecommendedQuota = 0;
+let preferFileSession = false;
 
 const NORMAL_TEXTAREA_PLACEHOLDER = '여기에 학습할 데이터를 붙여넣으세요. (한 줄에 카드 1개)\n\n예시:\n광합성|식물이 빛에너지를 이용해 양분을 스스로 만드는 과정\n미토콘드리아|세포 호흡을 통해 에너지를 생산하는 세포 소기관\n기회비용|하나를 선택함으로써 포기해야 하는 다른 대안의 최대 가치';
-const EXAM_TEXTAREA_PLACEHOLDER = '7필드 형식 데이터를 붙여넣거나 iCloud에서 불러오세요. (문제|정답|해설|과목명만 입력해도 됩니다)\n\n예시:\n#@ deck=식물보호기사; exam=2027-03-07; reps=10; daily=100; stage=1; cram=auto\n문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률\n전송 계층 프로토콜은?\\n① IP\\n② TCP\\n③ HTTP\\n④ ARP|②|TCP/UDP가 전송 계층입니다.|네트워크|0|0|0%';
+const EXAM_TEXTAREA_PLACEHOLDER = '9필드 형식 데이터를 붙여넣거나 iCloud에서 불러오세요. (기존 7필드나 문제|정답|해설|과목명만 입력해도 됩니다)\n\n예시:\n#@ deck=식물보호기사; exam=2027-03-07; reps=10; daily=100; stage=1; cram=auto; order=sequential\n문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률|최근학습일|학습단계\n전송 계층 프로토콜은?\\n① IP\\n② TCP\\n③ HTTP\\n④ ARP|②|TCP/UDP가 전송 계층입니다.|네트워크|0|0|0%||0';
 
 // 1. Initial Setup on Page Load
 window.addEventListener('DOMContentLoaded', () => {
@@ -997,10 +1002,26 @@ function parsePastedData() {
                 safeSaveStorage(STORAGE_KEYS.DECK_NAME, currentDeckName);
             }
             safeSaveStorage(STORAGE_KEYS.EXAM_SETTINGS, JSON.stringify(examSettings));
+
+            const hydrated = window.FlashcardsExam.hydrateSessionFromMeta(examCards, examSettings, result.sessionMeta);
+            const localResumable = getResumableExamSession();
+            if (preferFileSession) {
+                examSession = hydrated;
+                if (examSession) {
+                    safeSaveStorage(STORAGE_KEYS.EXAM_SESSION, JSON.stringify(examSession));
+                } else {
+                    localStorage.removeItem(STORAGE_KEYS.EXAM_SESSION);
+                }
+            } else if (!localResumable && hydrated) {
+                examSession = hydrated;
+                safeSaveStorage(STORAGE_KEYS.EXAM_SESSION, JSON.stringify(examSession));
+            }
             syncExamSettingInputsFromState();
         } else {
             examSettings.currentStage = result.meta.currentStage;
+            examSettings.subjectStages = result.meta.subjectStages;
         }
+        preferFileSession = false;
         parsedCards = examCards.map(c => ({ question: c.question, answer: c.answer }));
         renderExamDashboard();
         updateStartButtonCount();
@@ -1042,18 +1063,22 @@ function updateStartButtonCount() {
     if (btn) {
         if (studyMode === 'exam' && window.FlashcardsExam) {
             const resumable = getResumableExamSession();
+            const effSubj = window.FlashcardsExam.getEffectiveSubject(examCards, examSettings);
+            const subjPrefix = effSubj
+                ? `[${effSubj === window.FlashcardsExam.UNCLASSIFIED_SUBJECT ? '미분류' : effSubj}] `
+                : '';
             if (count === 0) {
                 btn.textContent = '🎯 시험 학습 시작하기 (0개)';
             } else if (resumable && resumable.currentItem) {
-                btn.textContent = `▶️ 오늘 학습 이어하기 (${resumable.primaryCompleted}/${resumable.dailyQuota}장)`;
+                btn.textContent = `▶️ ${subjPrefix}오늘 학습 이어하기 (${resumable.primaryCompleted}/${resumable.dailyQuota}장)`;
             } else if (resumable && !resumable.currentItem) {
-                btn.textContent = `✅ 오늘 목표 완료! (추가 학습 / 현황 보기)`;
+                btn.textContent = `✅ ${subjPrefix}오늘 목표 완료! (추가 학습 / 현황 보기)`;
             } else {
                 const isCram = window.FlashcardsExam.isFinalDaysActive(examSettings);
                 const todayCount = examSettings.dailyQuota;
                 btn.textContent = isCram
-                    ? `🔥 시험 직전 집중 학습 시작 (${todayCount}장)`
-                    : `🎯 시험 학습 시작하기 (오늘 ${todayCount}장)`;
+                    ? `🔥 ${subjPrefix}시험 직전 집중 학습 시작 (${todayCount}장)`
+                    : `🎯 ${subjPrefix}시험 학습 시작하기 (오늘 ${todayCount}장)`;
             }
         } else {
             btn.textContent = `⚡ 학습 시작하기 (${count}개)`;
@@ -2071,6 +2096,12 @@ function initExamEventListeners() {
     const dailyQuotaInput = document.getElementById('examDailyQuota');
     const cramModeSelect = document.getElementById('examCramMode');
     const btnApplyRec = document.getElementById('btnApplyRecommendedQuota');
+    const btnOrderSeq = document.getElementById('btnExamOrderSeq');
+    const btnOrderRand = document.getElementById('btnExamOrderRand');
+    const btnOrderSubj = document.getElementById('btnExamOrderSubj');
+    const subjectSelect = document.getElementById('examSubjectSelect');
+    const btnSubjSeq = document.getElementById('btnExamSubjSeq');
+    const btnSubjRand = document.getElementById('btnExamSubjRand');
     const btnLoadExam = document.getElementById('btnLoadExamFile');
     const examFileInput = document.getElementById('examFileInput');
     const btnSaveExam = document.getElementById('btnSaveExamFile');
@@ -2078,16 +2109,26 @@ function initExamEventListeners() {
     const btnInsertSample = document.getElementById('btnInsertExamSample');
     const btnContinueExtra = document.getElementById('btnExamContinueExtra');
 
-    const onSettingsChange = () => {
+    const onSettingsChange = (options) => {
         if (!window.FlashcardsExam) return;
+        const opts = options || {};
         examSettings = window.FlashcardsExam.normalizeSettings({
             deckName: currentDeckName || examSettings.deckName,
             targetDate: targetDateInput ? targetDateInput.value : examSettings.targetDate,
             targetReps: targetRepsInput ? targetRepsInput.value : examSettings.targetReps,
             dailyQuota: dailyQuotaInput ? dailyQuotaInput.value : examSettings.dailyQuota,
             currentStage: examSettings.currentStage,
-            cramMode: cramModeSelect ? cramModeSelect.value : examSettings.cramMode
+            cramMode: cramModeSelect ? cramModeSelect.value : examSettings.cramMode,
+            orderMode: opts.orderMode !== undefined ? opts.orderMode : examSettings.orderMode,
+            subjectOrderMode: opts.subjectOrderMode !== undefined ? opts.subjectOrderMode : examSettings.subjectOrderMode,
+            selectedSubject: opts.selectedSubject !== undefined ? opts.selectedSubject : examSettings.selectedSubject,
+            subjectStages: examSettings.subjectStages
         }, examSettings);
+
+        if (examSettings.orderMode === 'subject' && examCards.length > 0) {
+            const eff = window.FlashcardsExam.getEffectiveSubject(examCards, examSettings);
+            if (eff !== null) examSettings.selectedSubject = eff;
+        }
 
         if (examCards.length > 0) {
             examCards.forEach((c) => {
@@ -2098,19 +2139,30 @@ function initExamEventListeners() {
             if (examSession && examSession.date === todayStr && examSession.deckSignature === deckSig) {
                 examSession.dailyQuota = examSettings.dailyQuota;
                 examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
+                if (opts.reselectItem) {
+                    window.FlashcardsExam.reselectCurrentItem(examCards, examSettings, examSession);
+                }
             }
             syncExamTextareaFromState();
         } else {
             safeSaveStorage(STORAGE_KEYS.EXAM_SETTINGS, JSON.stringify(examSettings));
         }
+        syncExamSettingInputsFromState();
         renderExamDashboard();
         updateStartButtonCount();
     };
 
-    if (targetDateInput) targetDateInput.addEventListener('change', onSettingsChange);
-    if (targetRepsInput) targetRepsInput.addEventListener('change', onSettingsChange);
-    if (dailyQuotaInput) dailyQuotaInput.addEventListener('change', onSettingsChange);
-    if (cramModeSelect) cramModeSelect.addEventListener('change', onSettingsChange);
+    if (targetDateInput) targetDateInput.addEventListener('change', () => onSettingsChange());
+    if (targetRepsInput) targetRepsInput.addEventListener('change', () => onSettingsChange());
+    if (dailyQuotaInput) dailyQuotaInput.addEventListener('change', () => onSettingsChange());
+    if (cramModeSelect) cramModeSelect.addEventListener('change', () => onSettingsChange());
+
+    if (btnOrderSeq) btnOrderSeq.addEventListener('click', () => onSettingsChange({ orderMode: 'sequential', reselectItem: true }));
+    if (btnOrderRand) btnOrderRand.addEventListener('click', () => onSettingsChange({ orderMode: 'random', reselectItem: true }));
+    if (btnOrderSubj) btnOrderSubj.addEventListener('click', () => onSettingsChange({ orderMode: 'subject', reselectItem: true }));
+    if (subjectSelect) subjectSelect.addEventListener('change', () => onSettingsChange({ selectedSubject: subjectSelect.value, reselectItem: true }));
+    if (btnSubjSeq) btnSubjSeq.addEventListener('click', () => onSettingsChange({ subjectOrderMode: 'sequential', reselectItem: true }));
+    if (btnSubjRand) btnSubjRand.addEventListener('click', () => onSettingsChange({ subjectOrderMode: 'random', reselectItem: true }));
 
     if (btnApplyRec) {
         btnApplyRec.addEventListener('click', () => {
@@ -2154,6 +2206,7 @@ function initExamEventListeners() {
                 safeSaveStorage(STORAGE_KEYS.DATA, dataInput.value);
                 examSession = null;
                 examUndoStack = [];
+                preferFileSession = true;
                 localStorage.removeItem(STORAGE_KEYS.EXAM_SESSION);
                 if (window.FlashcardsStorage) window.FlashcardsStorage.markDirty();
                 parsePastedData();
@@ -2174,26 +2227,43 @@ function syncExamSettingInputsFromState() {
     const targetRepsInput = document.getElementById('examTargetReps');
     const dailyQuotaInput = document.getElementById('examDailyQuota');
     const cramModeSelect = document.getElementById('examCramMode');
+    const btnOrderSeq = document.getElementById('btnExamOrderSeq');
+    const btnOrderRand = document.getElementById('btnExamOrderRand');
+    const btnOrderSubj = document.getElementById('btnExamOrderSubj');
+    const subjControls = document.getElementById('examSubjectControls');
+    const btnSubjSeq = document.getElementById('btnExamSubjSeq');
+    const btnSubjRand = document.getElementById('btnExamSubjRand');
 
     if (targetDateInput) targetDateInput.value = examSettings.targetDate || '';
     if (targetRepsInput) targetRepsInput.value = String(examSettings.targetReps || 10);
     if (dailyQuotaInput) dailyQuotaInput.value = String(examSettings.dailyQuota || 100);
     if (cramModeSelect) cramModeSelect.value = examSettings.cramMode || 'auto';
+
+    const orderMode = examSettings.orderMode || 'sequential';
+    if (btnOrderSeq) btnOrderSeq.classList.toggle('active', orderMode === 'sequential');
+    if (btnOrderRand) btnOrderRand.classList.toggle('active', orderMode === 'random');
+    if (btnOrderSubj) btnOrderSubj.classList.toggle('active', orderMode === 'subject');
+    if (subjControls) subjControls.style.display = orderMode === 'subject' ? 'flex' : 'none';
+
+    const subOrder = examSettings.subjectOrderMode || 'sequential';
+    if (btnSubjSeq) btnSubjSeq.classList.toggle('active', subOrder === 'sequential');
+    if (btnSubjRand) btnSubjRand.classList.toggle('active', subOrder === 'random');
 }
 
 function syncExamTextareaFromState() {
     if (!window.FlashcardsExam) return;
     const delimiter = getActiveDelimiter() || '|';
     examSettings.deckName = currentDeckName || examSettings.deckName || '';
-    const serialized = window.FlashcardsExam.serializeExamData(examCards, examSettings, delimiter);
+    const activeSession = getResumableExamSession();
+    const serialized = window.FlashcardsExam.serializeExamData(examCards, examSettings, delimiter, activeSession);
     const dataInput = document.getElementById('dataInput');
     if (dataInput) {
         dataInput.value = serialized;
     }
     safeSaveStorage(STORAGE_KEYS.DATA, serialized);
     safeSaveStorage(STORAGE_KEYS.EXAM_SETTINGS, JSON.stringify(examSettings));
-    if (examSession) {
-        safeSaveStorage(STORAGE_KEYS.EXAM_SESSION, JSON.stringify(examSession));
+    if (activeSession) {
+        safeSaveStorage(STORAGE_KEYS.EXAM_SESSION, JSON.stringify(activeSession));
     }
     if (window.FlashcardsStorage) {
         window.FlashcardsStorage.markDirty();
@@ -2233,15 +2303,16 @@ function handleExamFileLoaded(payload) {
         safeSaveStorage(STORAGE_KEYS.DATA, payload.text);
     }
 
-    examSession = null;
     examUndoStack = [];
-    localStorage.removeItem(STORAGE_KEYS.EXAM_SESSION);
+    preferFileSession = true;
 
     parsePastedData();
     if (window.FlashcardsStorage) {
         window.FlashcardsStorage.markClean(payload.filename);
     }
-    updateExamSaveStatus(`불러옴: ${payload.filename}${payload.hasHandle ? ' (직접 저장 연결됨)' : ''}`);
+    const resumed = getResumableExamSession();
+    const resumeNote = resumed ? ` · 오늘 ${resumed.primaryCompleted}/${resumed.dailyQuota}장 이어하기` : '';
+    updateExamSaveStatus(`불러옴: ${payload.filename}${payload.hasHandle ? ' (직접 저장 연결됨)' : ''}${resumeNote}`);
 }
 
 async function handleSaveExamFile() {
@@ -2253,7 +2324,8 @@ async function handleSaveExamFile() {
 
     const delimiter = getActiveDelimiter() || '|';
     examSettings.deckName = currentDeckName || examSettings.deckName || 'exam_cards';
-    const serialized = window.FlashcardsExam.serializeExamData(examCards, examSettings, delimiter);
+    const activeSession = getResumableExamSession();
+    const serialized = window.FlashcardsExam.serializeExamData(examCards, examSettings, delimiter, activeSession);
     const suggestedName = examSettings.deckName || 'exam_cards';
 
     try {
@@ -2334,7 +2406,31 @@ function renderExamDashboard() {
 
     const stageBadge = document.getElementById('examStageBadge');
     if (stageBadge) {
-        stageBadge.textContent = `단계 ${analytics.currentStage}/${analytics.targetReps} · 도달 ${analytics.reachedCurrentStageCount}/${analytics.totalCards} (${analytics.reachedCurrentStagePct}% · 목표 80%)`;
+        const prefix = analytics.activeSubjectLabel ? `[${analytics.activeSubjectLabel}] ` : '';
+        stageBadge.textContent = `${prefix}단계 ${analytics.currentStage}/${analytics.targetReps} · 도달 ${analytics.reachedCurrentStageCount}/${analytics.totalCards} (${analytics.reachedCurrentStagePct}% · 목표 80%)`;
+    }
+
+    // Populate subject selector dropdown when available
+    const subjectSelect = document.getElementById('examSubjectSelect');
+    const subjControls = document.getElementById('examSubjectControls');
+    if (subjControls) {
+        subjControls.style.display = examSettings.orderMode === 'subject' ? 'flex' : 'none';
+    }
+    if (subjectSelect) {
+        const subs = analytics.availableSubjects || [];
+        if (subs.length === 0) {
+            subjectSelect.innerHTML = '<option value="">과목 없음</option>';
+            subjectSelect.disabled = true;
+        } else {
+            subjectSelect.disabled = false;
+            subjectSelect.innerHTML = subs.map((s) =>
+                `<option value="${escapeHtml(s.key)}">${escapeHtml(s.label)} (${s.count}장 · ${s.stage}단계 ${s.overallGoalPct}%)</option>`
+            ).join('');
+            const targetKey = analytics.activeSubject || examSettings.selectedSubject || subs[0].key;
+            if (subs.some(s => s.key === targetKey)) {
+                subjectSelect.value = targetKey;
+            }
+        }
     }
 
     const todayBadge = document.getElementById('examTodayBadge');
@@ -2374,7 +2470,11 @@ function renderExamDashboard() {
     const masteryLabel = document.getElementById('examMasteryLabel');
     if (masteryBar) masteryBar.style.width = `${analytics.overallGoalPct}%`;
     if (masteryLabel) {
-        masteryLabel.textContent = `${analytics.overallGoalPct}% (목표 도달 ${analytics.masteredCount} / ${analytics.totalCards}장)`;
+        if (analytics.activeSubjectLabel && analytics.wholeDeckTotal > analytics.totalCards) {
+            masteryLabel.textContent = `${analytics.overallGoalPct}% (${analytics.activeSubjectLabel} 완료 ${analytics.masteredCount}/${analytics.totalCards}장 · 전체 ${analytics.wholeDeckGoalPct}%)`;
+        } else {
+            masteryLabel.textContent = `${analytics.overallGoalPct}% (목표 도달 ${analytics.masteredCount} / ${analytics.totalCards}장)`;
+        }
     }
 
     const levelDist = document.getElementById('examLevelDist');
@@ -2408,6 +2508,7 @@ function startExamStudy(isExtra) {
         examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
         examSession.extraSessionsCompleted = (examSession.extraSessionsCompleted || 0) + 1;
         examSession.currentItem = window.FlashcardsExam.pickNextItem(examCards, examSettings, examSession);
+        syncExamTextareaFromState();
     } else if (existing && existing.currentItem) {
         examSession = existing;
         examSession.dailyQuota = examSettings.dailyQuota;
@@ -2489,9 +2590,10 @@ function renderCurrentExamCard() {
         banner.style.display = 'flex';
         const dDayCls = analytics.daysLeft === null ? 'is-unset' : (analytics.daysLeft <= 3 ? 'is-urgent' : (analytics.daysLeft <= 7 ? 'is-soon' : ''));
         const retryWait = examSession.retryQueue ? examSession.retryQueue.length : 0;
+        const stagePrefix = analytics.activeSubjectLabel ? `[${analytics.activeSubjectLabel}] ` : '';
         banner.innerHTML = `
             <span class="exam-dday-badge ${dDayCls}">${escapeHtml(analytics.dDayLabel)}</span>
-            <span class="exam-banner-chip">단계 ${analytics.currentStage}/${analytics.targetReps} (${analytics.reachedCurrentStagePct}%)</span>
+            <span class="exam-banner-chip">${escapeHtml(stagePrefix)}단계 ${analytics.currentStage}/${analytics.targetReps} (${analytics.reachedCurrentStagePct}%)</span>
             <span class="exam-banner-chip">맞춤 ${examSession.todayKnown} · 틀림 ${examSession.todayUnknown}</span>
             ${retryWait > 0 ? `<span class="exam-banner-chip is-retry">재출제 대기 ${retryWait}</span>` : ''}
             ${examSession.cramActive ? `<span class="exam-cram-chip">🔥 시험 직전</span>` : ''}
@@ -2689,10 +2791,11 @@ function showExamStats() {
     if (examExtras) examExtras.style.display = 'flex';
     if (examStatsSummary) {
         const dDayCls = analytics.daysLeft === null ? 'is-unset' : (analytics.daysLeft <= 3 ? 'is-urgent' : (analytics.daysLeft <= 7 ? 'is-soon' : ''));
+        const stagePrefix = analytics.activeSubjectLabel ? `[${analytics.activeSubjectLabel}] ` : '';
         examStatsSummary.innerHTML = `
             <span class="exam-dday-badge ${dDayCls}">${escapeHtml(analytics.dDayLabel)}</span>
-            <span class="exam-stat-badge">단계 ${analytics.currentStage}/${analytics.targetReps} (${analytics.reachedCurrentStagePct}%)</span>
-            <span class="exam-stat-badge is-today">전체 도달률 ${analytics.overallGoalPct}%</span>
+            <span class="exam-stat-badge">${escapeHtml(stagePrefix)}단계 ${analytics.currentStage}/${analytics.targetReps} (${analytics.reachedCurrentStagePct}%)</span>
+            <span class="exam-stat-badge is-today">${analytics.activeSubjectLabel ? `${escapeHtml(analytics.activeSubjectLabel)} ` : '전체 '}도달률 ${analytics.overallGoalPct}%</span>
         `;
     }
     if (examStatsPace) {
@@ -2700,9 +2803,12 @@ function showExamStats() {
         examStatsPace.className = 'exam-pace-box ' + (analytics.paceStatus === 'good' ? 'is-good' : (analytics.paceStatus === 'warn' ? 'is-warn' : (analytics.paceStatus === 'done' ? 'is-done' : '')));
     }
     if (examStatsMastery) {
+        const wholeNote = analytics.activeSubjectLabel && analytics.wholeDeckTotal > analytics.totalCards
+            ? ` (전체 ${analytics.wholeDeckGoalPct}%)`
+            : '';
         examStatsMastery.innerHTML = `
             <div class="exam-mastery-track"><div class="exam-mastery-fill" style="width:${analytics.overallGoalPct}%"></div></div>
-            <div class="exam-mastery-hint">목표 도달 카드: ${analytics.masteredCount} / ${analytics.totalCards}장 · 잊지 말고 아래 버튼으로 iCloud에 저장하세요!</div>
+            <div class="exam-mastery-hint">목표 도달 카드: ${analytics.masteredCount} / ${analytics.totalCards}장${wholeNote} · 잊지 말고 아래 버튼으로 iCloud에 저장하세요!</div>
         `;
     }
 
