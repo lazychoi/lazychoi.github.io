@@ -25,8 +25,31 @@ const STORAGE_KEYS = {
     DECK_NAME: 'flashcards_deck_name',
     IMAGES_MAP: 'flashcards_images_map',
     FRONT_SIDE_MODE: 'flashcards_front_side_mode',
-    BACK_DISPLAY_MODE: 'flashcards_back_display_mode'
+    BACK_DISPLAY_MODE: 'flashcards_back_display_mode',
+    STUDY_MODE: 'flashcards_study_mode',
+    EXAM_SETTINGS: 'flashcards_exam_settings',
+    EXAM_SESSION: 'flashcards_exam_session',
+    EXAM_DECK_META: 'flashcards_exam_deck_meta'
 };
+
+// Exam Mode State
+let studyMode = 'normal'; // 'normal' or 'exam'
+let examCards = [];
+let examSettings = {
+    deckName: '',
+    targetDate: '',
+    targetReps: 10,
+    dailyQuota: 100,
+    currentStage: 1,
+    cramMode: 'auto'
+};
+let examSession = null;
+let examUndoStack = [];
+let examStageToastTimer = null;
+let lastRecommendedQuota = 0;
+
+const NORMAL_TEXTAREA_PLACEHOLDER = '여기에 학습할 데이터를 붙여넣으세요. (한 줄에 카드 1개)\n\n예시:\n광합성|식물이 빛에너지를 이용해 양분을 스스로 만드는 과정\n미토콘드리아|세포 호흡을 통해 에너지를 생산하는 세포 소기관\n기회비용|하나를 선택함으로써 포기해야 하는 다른 대안의 최대 가치';
+const EXAM_TEXTAREA_PLACEHOLDER = '7필드 형식 데이터를 붙여넣거나 iCloud에서 불러오세요. (문제|정답|해설|과목명만 입력해도 됩니다)\n\n예시:\n#@ deck=식물보호기사; exam=2027-03-07; reps=10; daily=100; stage=1; cram=auto\n문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률\n전송 계층 프로토콜은?\\n① IP\\n② TCP\\n③ HTTP\\n④ ARP|②|TCP/UDP가 전송 계층입니다.|네트워크|0|0|0%';
 
 // 1. Initial Setup on Page Load
 window.addEventListener('DOMContentLoaded', () => {
@@ -66,6 +89,22 @@ window.addEventListener('DOMContentLoaded', () => {
     const savedImagesMap = localStorage.getItem(STORAGE_KEYS.IMAGES_MAP);
     const savedFrontSideMode = localStorage.getItem(STORAGE_KEYS.FRONT_SIDE_MODE);
     const savedBackDisplayMode = localStorage.getItem(STORAGE_KEYS.BACK_DISPLAY_MODE);
+    const savedStudyMode = localStorage.getItem(STORAGE_KEYS.STUDY_MODE);
+    const savedExamSettings = localStorage.getItem(STORAGE_KEYS.EXAM_SETTINGS);
+    const savedExamSession = localStorage.getItem(STORAGE_KEYS.EXAM_SESSION);
+
+    if (savedExamSettings && window.FlashcardsExam) {
+        try {
+            examSettings = window.FlashcardsExam.normalizeSettings(JSON.parse(savedExamSettings), window.FlashcardsExam.DEFAULT_SETTINGS);
+        } catch (e) {}
+    }
+    if (savedExamSession) {
+        try {
+            examSession = JSON.parse(savedExamSession) || null;
+        } catch (e) {
+            examSession = null;
+        }
+    }
 
     if (savedDelimiterType && delimiterSelect) {
         delimiterSelect.value = savedDelimiterType;
@@ -96,7 +135,19 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     updateCustomDelimiterVisibility();
+    syncExamSettingInputsFromState();
+    setStudyMode(savedStudyMode === 'exam' ? 'exam' : 'normal', true);
     parsePastedData();
+
+    // Study Mode Toggle & Exam Setting Listeners
+    const btnModeNormal = document.getElementById('btnModeNormal');
+    const btnModeExam = document.getElementById('btnModeExam');
+    if (btnModeNormal && btnModeExam) {
+        btnModeNormal.addEventListener('click', () => setStudyMode('normal'));
+        btnModeExam.addEventListener('click', () => setStudyMode('exam'));
+    }
+
+    initExamEventListeners();
 
     // Study Order, Chunk Size, Front Side & Back Display Mode Event Listeners
     if (btnOrderSequential && btnOrderRandom) {
@@ -240,9 +291,17 @@ window.addEventListener('DOMContentLoaded', () => {
                 dataInput.value = '';
                 currentDeckName = '';
                 currentImagesMap = {};
+                examCards = [];
+                examSession = null;
+                examUndoStack = [];
                 localStorage.removeItem(STORAGE_KEYS.DATA);
                 localStorage.removeItem(STORAGE_KEYS.DECK_NAME);
                 localStorage.removeItem(STORAGE_KEYS.IMAGES_MAP);
+                localStorage.removeItem(STORAGE_KEYS.EXAM_SESSION);
+                if (window.FlashcardsStorage) {
+                    window.FlashcardsStorage.clearHandle();
+                }
+                updateExamSaveStatus();
                 parsePastedData();
                 dataInput.focus();
             }
@@ -257,6 +316,10 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnFlip').addEventListener('click', flipCard);
     document.getElementById('btnUnknown').addEventListener('click', () => markCard('unknown'));
     document.getElementById('btnKnown').addEventListener('click', () => markCard('known'));
+    const btnUndoExam = document.getElementById('btnUndoExam');
+    if (btnUndoExam) {
+        btnUndoExam.addEventListener('click', undoExamGrade);
+    }
     
     const btnNextChunk = document.getElementById('btnNextChunk');
     if (btnNextChunk) {
@@ -924,6 +987,26 @@ function parsePastedData() {
     const rawText = dataInput ? dataInput.value : '';
     const delimiter = getActiveDelimiter();
 
+    if (studyMode === 'exam' && window.FlashcardsExam) {
+        const result = window.FlashcardsExam.parseExamData(rawText, delimiter || '|', examSettings);
+        examCards = result.cards;
+        if (result.hasMetaLine) {
+            examSettings = window.FlashcardsExam.normalizeSettings(result.meta, examSettings);
+            if (examSettings.deckName) {
+                currentDeckName = examSettings.deckName;
+                safeSaveStorage(STORAGE_KEYS.DECK_NAME, currentDeckName);
+            }
+            safeSaveStorage(STORAGE_KEYS.EXAM_SETTINGS, JSON.stringify(examSettings));
+            syncExamSettingInputsFromState();
+        } else {
+            examSettings.currentStage = result.meta.currentStage;
+        }
+        parsedCards = examCards.map(c => ({ question: c.question, answer: c.answer }));
+        renderExamDashboard();
+        updateStartButtonCount();
+        return;
+    }
+
     parsedCards = [];
 
     if (rawText.trim() && delimiter.length > 0) {
@@ -949,7 +1032,7 @@ function parsePastedData() {
 }
 
 function updateStartButtonCount() {
-    const count = parsedCards.length;
+    const count = studyMode === 'exam' ? examCards.length : parsedCards.length;
     const badge = document.getElementById('parsedCountBadge');
     if (badge) {
         badge.textContent = `${count}개 카드`;
@@ -957,7 +1040,24 @@ function updateStartButtonCount() {
 
     const btn = document.getElementById('btnStartStudy');
     if (btn) {
-        btn.textContent = `⚡ 학습 시작하기 (${count}개)`;
+        if (studyMode === 'exam' && window.FlashcardsExam) {
+            const resumable = getResumableExamSession();
+            if (count === 0) {
+                btn.textContent = '🎯 시험 학습 시작하기 (0개)';
+            } else if (resumable && resumable.currentItem) {
+                btn.textContent = `▶️ 오늘 학습 이어하기 (${resumable.primaryCompleted}/${resumable.dailyQuota}장)`;
+            } else if (resumable && !resumable.currentItem) {
+                btn.textContent = `✅ 오늘 목표 완료! (추가 학습 / 현황 보기)`;
+            } else {
+                const isCram = window.FlashcardsExam.isFinalDaysActive(examSettings);
+                const todayCount = examSettings.dailyQuota;
+                btn.textContent = isCram
+                    ? `🔥 시험 직전 집중 학습 시작 (${todayCount}장)`
+                    : `🎯 시험 학습 시작하기 (오늘 ${todayCount}장)`;
+            }
+        } else {
+            btn.textContent = `⚡ 학습 시작하기 (${count}개)`;
+        }
         btn.disabled = count === 0;
 
         if (count === 0) {
@@ -1077,6 +1177,11 @@ function isChunkStudyMode() {
 
 function startStudy() {
     parsePastedData();
+    if (studyMode === 'exam' && window.FlashcardsExam) {
+        if (examCards.length === 0) return;
+        startExamStudy(false);
+        return;
+    }
     if (parsedCards.length === 0) return;
 
     const chunkSizeSelect = document.getElementById('chunkSizeSelect');
@@ -1154,10 +1259,43 @@ function backToList() {
     document.getElementById('selectionView').style.display = 'block';
     document.getElementById('studyView').style.display = 'none';
     document.getElementById('statsView').style.display = 'none';
+    const toast = document.getElementById('examStageToast');
+    if (toast) toast.style.display = 'none';
+    if (studyMode === 'exam') {
+        renderExamDashboard();
+        updateStartButtonCount();
+    }
 }
 
 // 4. Render Current Flashcard
 function renderCurrentCard() {
+    if (studyMode === 'exam' && window.FlashcardsExam) {
+        renderCurrentExamCard();
+        return;
+    }
+
+    // Ensure normal mode UI state is restored cleanly
+    const flashcardReset = document.getElementById('flashcard');
+    if (flashcardReset) flashcardReset.classList.remove('is-exam-card');
+    const examBanner = document.getElementById('examStudyBanner');
+    if (examBanner) examBanner.style.display = 'none';
+    const examToast = document.getElementById('examStageToast');
+    if (examToast) examToast.style.display = 'none';
+    const frontMeta = document.getElementById('examCardFrontMeta');
+    if (frontMeta) frontMeta.style.display = 'none';
+    const backMeta = document.getElementById('examCardBackMeta');
+    if (backMeta) backMeta.style.display = 'none';
+    const btnPrevEl = document.getElementById('btnPrev');
+    const btnNextEl = document.getElementById('btnNext');
+    const btnUndoEl = document.getElementById('btnUndoExam');
+    if (btnPrevEl) btnPrevEl.style.display = '';
+    if (btnNextEl) btnNextEl.style.display = '';
+    if (btnUndoEl) btnUndoEl.style.display = 'none';
+    const shortcutTips = document.getElementById('shortcutTipsText');
+    if (shortcutTips) {
+        shortcutTips.innerHTML = '단축키: <kbd>Space</kbd> 뒤집기 | <kbd>←</kbd> 이전 | <kbd>→</kbd> 다음 | <kbd>1</kbd> 틀림 | <kbd>2</kbd> 맞춤 | <kbd>Esc</kbd> 대시보드';
+    }
+
     if (studyList.length === 0 || currentIndex >= studyList.length) {
         showStats();
         return;
@@ -1385,6 +1523,7 @@ function flipCard() {
 // Next / Prev Card Navigation
 function nextCard() {
     if (isAnimating) return;
+    if (studyMode === 'exam') return;
     if (currentIndex < studyList.length - 1) {
         transitionCard('next', () => {
             currentIndex++;
@@ -1398,6 +1537,7 @@ function nextCard() {
 
 function prevCard() {
     if (isAnimating) return;
+    if (studyMode === 'exam') return;
     if (currentIndex > 0) {
         transitionCard('prev', () => {
             currentIndex--;
@@ -1409,6 +1549,10 @@ function prevCard() {
 // Mark card as Known/Unknown
 function markCard(state) {
     if (isAnimating) return;
+    if (studyMode === 'exam' && window.FlashcardsExam) {
+        markExamCard(state);
+        return;
+    }
     const prevState = cardStates[currentIndex];
     
     // Update stats count
@@ -1434,6 +1578,20 @@ function markCard(state) {
 
 // 6. Show Study Statistics Summary
 function showStats() {
+    if (studyMode === 'exam' && window.FlashcardsExam) {
+        showExamStats();
+        return;
+    }
+
+    const examExtras = document.getElementById('examStatsExtras');
+    if (examExtras) examExtras.style.display = 'none';
+    const btnSaveExamStats = document.getElementById('btnSaveExamFromStats');
+    if (btnSaveExamStats) btnSaveExamStats.style.display = 'none';
+    const btnContinueExtra = document.getElementById('btnExamContinueExtra');
+    if (btnContinueExtra) btnContinueExtra.style.display = 'none';
+    const btnRestartNormal = document.getElementById('btnRestart');
+    if (btnRestartNormal) btnRestartNormal.style.display = '';
+
     document.getElementById('selectionView').style.display = 'none';
     document.getElementById('studyView').style.display = 'none';
     document.getElementById('statsView').style.display = 'block';
@@ -1841,6 +1999,16 @@ function handleKeyboardShortcuts(e) {
     // Only capture shortcuts when Study View is actively displayed
     const studyView = document.getElementById('studyView');
     if (studyView && studyView.style.display === 'block') {
+        if (studyMode === 'exam') {
+            if (e.code === 'KeyZ') {
+                e.preventDefault();
+                undoExamGrade();
+                return;
+            }
+            if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+                return;
+            }
+        }
         switch (e.code) {
             case 'Space':
                 e.preventDefault();
@@ -1866,4 +2034,690 @@ function handleKeyboardShortcuts(e) {
                 break;
         }
     }
+}
+
+// 9. Exam-Prep Mode Controller (uses window.FlashcardsExam & window.FlashcardsStorage)
+function setStudyMode(mode, skipParse) {
+    studyMode = mode === 'exam' ? 'exam' : 'normal';
+    safeSaveStorage(STORAGE_KEYS.STUDY_MODE, studyMode);
+
+    const btnNormal = document.getElementById('btnModeNormal');
+    const btnExam = document.getElementById('btnModeExam');
+    if (btnNormal) btnNormal.classList.toggle('active', studyMode === 'normal');
+    if (btnExam) btnExam.classList.toggle('active', studyMode === 'exam');
+
+    const normalControls = document.getElementById('normalMethodControls');
+    const examSection = document.getElementById('examConfigSection');
+    const quickMeta = document.getElementById('examQuickMeta');
+    if (normalControls) normalControls.style.display = studyMode === 'exam' ? 'none' : '';
+    if (examSection) examSection.style.display = studyMode === 'exam' ? 'block' : 'none';
+    if (quickMeta) quickMeta.style.display = studyMode === 'exam' ? 'flex' : 'none';
+
+    const dataInput = document.getElementById('dataInput');
+    if (dataInput) {
+        dataInput.placeholder = studyMode === 'exam' ? EXAM_TEXTAREA_PLACEHOLDER : NORMAL_TEXTAREA_PLACEHOLDER;
+    }
+
+    if (!skipParse) {
+        parsePastedData();
+    } else if (studyMode === 'exam') {
+        renderExamDashboard();
+    }
+}
+
+function initExamEventListeners() {
+    const targetDateInput = document.getElementById('examTargetDate');
+    const targetRepsInput = document.getElementById('examTargetReps');
+    const dailyQuotaInput = document.getElementById('examDailyQuota');
+    const cramModeSelect = document.getElementById('examCramMode');
+    const btnApplyRec = document.getElementById('btnApplyRecommendedQuota');
+    const btnLoadExam = document.getElementById('btnLoadExamFile');
+    const examFileInput = document.getElementById('examFileInput');
+    const btnSaveExam = document.getElementById('btnSaveExamFile');
+    const btnSaveExamStats = document.getElementById('btnSaveExamFromStats');
+    const btnInsertSample = document.getElementById('btnInsertExamSample');
+    const btnContinueExtra = document.getElementById('btnExamContinueExtra');
+
+    const onSettingsChange = () => {
+        if (!window.FlashcardsExam) return;
+        examSettings = window.FlashcardsExam.normalizeSettings({
+            deckName: currentDeckName || examSettings.deckName,
+            targetDate: targetDateInput ? targetDateInput.value : examSettings.targetDate,
+            targetReps: targetRepsInput ? targetRepsInput.value : examSettings.targetReps,
+            dailyQuota: dailyQuotaInput ? dailyQuotaInput.value : examSettings.dailyQuota,
+            currentStage: examSettings.currentStage,
+            cramMode: cramModeSelect ? cramModeSelect.value : examSettings.cramMode
+        }, examSettings);
+
+        if (examCards.length > 0) {
+            examCards.forEach((c) => {
+                c.goalRate = window.FlashcardsExam.computeGoalRate(c.correctCount, examSettings.targetReps);
+            });
+            const todayStr = window.FlashcardsExam.getLocalDateString();
+            const deckSig = window.FlashcardsExam.computeDeckSignature(examCards);
+            if (examSession && examSession.date === todayStr && examSession.deckSignature === deckSig) {
+                examSession.dailyQuota = examSettings.dailyQuota;
+                examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
+            }
+            syncExamTextareaFromState();
+        } else {
+            safeSaveStorage(STORAGE_KEYS.EXAM_SETTINGS, JSON.stringify(examSettings));
+        }
+        renderExamDashboard();
+        updateStartButtonCount();
+    };
+
+    if (targetDateInput) targetDateInput.addEventListener('change', onSettingsChange);
+    if (targetRepsInput) targetRepsInput.addEventListener('change', onSettingsChange);
+    if (dailyQuotaInput) dailyQuotaInput.addEventListener('change', onSettingsChange);
+    if (cramModeSelect) cramModeSelect.addEventListener('change', onSettingsChange);
+
+    if (btnApplyRec) {
+        btnApplyRec.addEventListener('click', () => {
+            if (lastRecommendedQuota > 0 && dailyQuotaInput) {
+                dailyQuotaInput.value = String(lastRecommendedQuota);
+                onSettingsChange();
+            }
+        });
+    }
+
+    if (btnLoadExam && examFileInput) {
+        btnLoadExam.addEventListener('click', () => {
+            if (!window.FlashcardsStorage) return;
+            window.FlashcardsStorage.loadExamFile(examFileInput, handleExamFileLoaded);
+        });
+        examFileInput.addEventListener('change', (e) => {
+            if (!window.FlashcardsStorage) return;
+            window.FlashcardsStorage.handleFallbackFileChange(e, handleExamFileLoaded);
+        });
+    }
+
+    if (btnSaveExam) {
+        btnSaveExam.addEventListener('click', handleSaveExamFile);
+    }
+    if (btnSaveExamStats) {
+        btnSaveExamStats.addEventListener('click', handleSaveExamFile);
+    }
+
+    if (btnInsertSample) {
+        btnInsertSample.addEventListener('click', () => {
+            if (!window.FlashcardsExam) return;
+            const delimiterSelect = document.getElementById('delimiterSelect');
+            if (delimiterSelect && delimiterSelect.value !== '|') {
+                delimiterSelect.value = '|';
+                localStorage.setItem(STORAGE_KEYS.DELIMITER_TYPE, '|');
+                updateCustomDelimiterVisibility();
+            }
+            const dataInput = document.getElementById('dataInput');
+            if (dataInput) {
+                dataInput.value = window.FlashcardsExam.SAMPLE_EXAM_DATA;
+                safeSaveStorage(STORAGE_KEYS.DATA, dataInput.value);
+                examSession = null;
+                examUndoStack = [];
+                localStorage.removeItem(STORAGE_KEYS.EXAM_SESSION);
+                if (window.FlashcardsStorage) window.FlashcardsStorage.markDirty();
+                parsePastedData();
+                updateExamSaveStatus();
+            }
+        });
+    }
+
+    if (btnContinueExtra) {
+        btnContinueExtra.addEventListener('click', () => {
+            startExamStudy(true);
+        });
+    }
+}
+
+function syncExamSettingInputsFromState() {
+    const targetDateInput = document.getElementById('examTargetDate');
+    const targetRepsInput = document.getElementById('examTargetReps');
+    const dailyQuotaInput = document.getElementById('examDailyQuota');
+    const cramModeSelect = document.getElementById('examCramMode');
+
+    if (targetDateInput) targetDateInput.value = examSettings.targetDate || '';
+    if (targetRepsInput) targetRepsInput.value = String(examSettings.targetReps || 10);
+    if (dailyQuotaInput) dailyQuotaInput.value = String(examSettings.dailyQuota || 100);
+    if (cramModeSelect) cramModeSelect.value = examSettings.cramMode || 'auto';
+}
+
+function syncExamTextareaFromState() {
+    if (!window.FlashcardsExam) return;
+    const delimiter = getActiveDelimiter() || '|';
+    examSettings.deckName = currentDeckName || examSettings.deckName || '';
+    const serialized = window.FlashcardsExam.serializeExamData(examCards, examSettings, delimiter);
+    const dataInput = document.getElementById('dataInput');
+    if (dataInput) {
+        dataInput.value = serialized;
+    }
+    safeSaveStorage(STORAGE_KEYS.DATA, serialized);
+    safeSaveStorage(STORAGE_KEYS.EXAM_SETTINGS, JSON.stringify(examSettings));
+    if (examSession) {
+        safeSaveStorage(STORAGE_KEYS.EXAM_SESSION, JSON.stringify(examSession));
+    }
+    if (window.FlashcardsStorage) {
+        window.FlashcardsStorage.markDirty();
+    }
+    updateExamSaveStatus();
+}
+
+function getResumableExamSession() {
+    if (!window.FlashcardsExam || !examSession || examCards.length === 0) return null;
+    const todayStr = window.FlashcardsExam.getLocalDateString();
+    const deckSig = window.FlashcardsExam.computeDeckSignature(examCards);
+    if (examSession.date === todayStr && examSession.deckSignature === deckSig) {
+        return examSession;
+    }
+    return null;
+}
+
+function handleExamFileLoaded(payload) {
+    if (!payload || !payload.text) return;
+    const delimiterSelect = document.getElementById('delimiterSelect');
+    if (!getActiveDelimiter() && delimiterSelect) {
+        delimiterSelect.value = '|';
+        localStorage.setItem(STORAGE_KEYS.DELIMITER_TYPE, '|');
+        updateCustomDelimiterVisibility();
+    }
+
+    const baseName = String(payload.filename || '').replace(/\.(?:txt|csv)$/i, '').trim();
+    currentDeckName = baseName;
+    examSettings.deckName = baseName;
+    currentImagesMap = {};
+    safeSaveStorage(STORAGE_KEYS.DECK_NAME, currentDeckName);
+    localStorage.removeItem(STORAGE_KEYS.IMAGES_MAP);
+
+    const dataInput = document.getElementById('dataInput');
+    if (dataInput) {
+        dataInput.value = payload.text;
+        safeSaveStorage(STORAGE_KEYS.DATA, payload.text);
+    }
+
+    examSession = null;
+    examUndoStack = [];
+    localStorage.removeItem(STORAGE_KEYS.EXAM_SESSION);
+
+    parsePastedData();
+    if (window.FlashcardsStorage) {
+        window.FlashcardsStorage.markClean(payload.filename);
+    }
+    updateExamSaveStatus(`불러옴: ${payload.filename}${payload.hasHandle ? ' (직접 저장 연결됨)' : ''}`);
+}
+
+async function handleSaveExamFile() {
+    if (!window.FlashcardsExam || !window.FlashcardsStorage) return;
+    if (examCards.length === 0) {
+        alert('저장할 시험 대비 카드가 없습니다.');
+        return;
+    }
+
+    const delimiter = getActiveDelimiter() || '|';
+    examSettings.deckName = currentDeckName || examSettings.deckName || 'exam_cards';
+    const serialized = window.FlashcardsExam.serializeExamData(examCards, examSettings, delimiter);
+    const suggestedName = examSettings.deckName || 'exam_cards';
+
+    try {
+        const res = await window.FlashcardsStorage.saveExamFile(serialized, suggestedName);
+        if (!res || res.method === 'cancelled') {
+            return;
+        }
+        if (res.method === 'handle' || res.method === 'picker') {
+            updateExamSaveStatus(`✅ 저장됨: ${res.filename}`);
+        } else if (res.method === 'share') {
+            updateExamSaveStatus(`☁️ 공유 시트 완료: ${res.filename} (파일 앱에서 iCloud 저장)`);
+        } else {
+            updateExamSaveStatus(`⬇️ 다운로드됨: ${res.filename} (iCloud 폴더로 이동하세요)`);
+        }
+    } catch (err) {
+        console.error('Failed to save exam file:', err);
+        alert('파일 저장 중 오류가 발생했습니다: ' + err.message);
+    }
+}
+
+function updateExamSaveStatus(customMessage) {
+    const el = document.getElementById('examSaveStatus');
+    if (!el) return;
+    if (customMessage) {
+        el.textContent = customMessage;
+        el.classList.remove('is-dirty');
+        return;
+    }
+    if (!window.FlashcardsStorage) {
+        el.textContent = '로컬 자동 저장됨';
+        return;
+    }
+    const st = window.FlashcardsStorage.getStatus();
+    if (st.hasUnsavedChanges) {
+        el.innerHTML = `<span class="unsaved-dot"></span>저장되지 않은 변경사항${st.activeFileName ? ` (${escapeHtml(st.activeFileName)})` : ''}`;
+        el.classList.add('is-dirty');
+    } else if (st.activeFileName) {
+        el.textContent = `연결됨: ${st.activeFileName}${st.hasHandle ? ' (덮어쓰기 가능)' : ''}`;
+        el.classList.remove('is-dirty');
+    } else {
+        el.textContent = '로컬 자동 저장됨';
+        el.classList.remove('is-dirty');
+    }
+}
+
+function applyDDayBadgeStyle(el, daysLeft, label) {
+    if (!el) return;
+    el.textContent = label;
+    el.classList.remove('is-soon', 'is-urgent', 'is-unset');
+    if (daysLeft === null || daysLeft === undefined) {
+        el.classList.add('is-unset');
+    } else if (daysLeft <= 3) {
+        el.classList.add('is-urgent');
+    } else if (daysLeft <= 7) {
+        el.classList.add('is-soon');
+    }
+}
+
+function renderExamDashboard() {
+    if (!window.FlashcardsExam) return;
+    const analytics = window.FlashcardsExam.computeDeckAnalytics(examCards, examSettings);
+    const resumable = getResumableExamSession();
+
+    const dDayBadge = document.getElementById('examDDayBadge');
+    const quickDDay = document.getElementById('examQuickDDay');
+    applyDDayBadgeStyle(dDayBadge, analytics.daysLeft, analytics.dDayLabel);
+    applyDDayBadgeStyle(quickDDay, analytics.daysLeft, analytics.dDayLabel);
+
+    const cramBadge = document.getElementById('examCramBadge');
+    const quickCram = document.getElementById('examQuickCramBadge');
+    if (cramBadge) {
+        cramBadge.style.display = analytics.isFinalMode ? 'inline-flex' : 'none';
+        cramBadge.textContent = `🔥 시험 직전 집중 (${analytics.focusPoolCount}장)`;
+    }
+    if (quickCram) {
+        quickCram.style.display = analytics.isFinalMode ? 'inline-flex' : 'none';
+    }
+
+    const stageBadge = document.getElementById('examStageBadge');
+    if (stageBadge) {
+        stageBadge.textContent = `단계 ${analytics.currentStage}/${analytics.targetReps} · 도달 ${analytics.reachedCurrentStageCount}/${analytics.totalCards} (${analytics.reachedCurrentStagePct}% · 목표 80%)`;
+    }
+
+    const todayBadge = document.getElementById('examTodayBadge');
+    if (todayBadge) {
+        const done = resumable ? resumable.primaryCompleted : 0;
+        const quota = resumable ? resumable.dailyQuota : analytics.dailyQuota;
+        const retries = resumable ? resumable.retryQueue.length : 0;
+        todayBadge.textContent = retries > 0
+            ? `오늘 ${done}/${quota} (+복습 대기 ${retries})`
+            : `오늘 ${done}/${quota}`;
+    }
+
+    const paceText = document.getElementById('examPaceText');
+    if (paceText) {
+        paceText.textContent = analytics.paceSummary;
+        paceText.classList.remove('is-good', 'is-warn', 'is-done');
+        if (analytics.paceStatus === 'good') paceText.classList.add('is-good');
+        else if (analytics.paceStatus === 'warn') paceText.classList.add('is-warn');
+        else if (analytics.paceStatus === 'done') paceText.classList.add('is-done');
+    }
+
+    const btnApplyRec = document.getElementById('btnApplyRecommendedQuota');
+    lastRecommendedQuota = analytics.recommendedDaily;
+    if (btnApplyRec) {
+        const showRec = analytics.totalCards > 0
+            && analytics.daysLeft !== null
+            && analytics.daysLeft > 0
+            && analytics.recommendedDaily > 0
+            && analytics.recommendedDaily !== analytics.dailyQuota;
+        btnApplyRec.style.display = showRec ? 'inline-flex' : 'none';
+        if (showRec) {
+            btnApplyRec.textContent = `권장 ${analytics.recommendedDaily}장 적용`;
+        }
+    }
+
+    const masteryBar = document.getElementById('examMasteryBar');
+    const masteryLabel = document.getElementById('examMasteryLabel');
+    if (masteryBar) masteryBar.style.width = `${analytics.overallGoalPct}%`;
+    if (masteryLabel) {
+        masteryLabel.textContent = `${analytics.overallGoalPct}% (목표 도달 ${analytics.masteredCount} / ${analytics.totalCards}장)`;
+    }
+
+    const levelDist = document.getElementById('examLevelDist');
+    if (levelDist) {
+        if (analytics.totalCards === 0) {
+            levelDist.innerHTML = '';
+        } else {
+            const dist = analytics.levelDistribution;
+            const maxVal = Math.max(1, ...dist);
+            const bars = dist.map((cnt, lvl) => {
+                const h = Math.round((cnt / maxVal) * 100);
+                const isTarget = lvl >= analytics.targetReps;
+                const isCurrent = lvl === analytics.currentStage;
+                const cls = isTarget ? 'is-mastered' : (isCurrent ? 'is-current' : '');
+                return `<div class="exam-dist-col ${cls}" title="정답 ${lvl}회: ${cnt}장"><div class="exam-dist-bar-wrap"><div class="exam-dist-bar" style="height:${cnt > 0 ? Math.max(8, h) : 0}%"></div></div><span class="exam-dist-lbl">${lvl}</span></div>`;
+            }).join('');
+            levelDist.innerHTML = `<div class="exam-dist-title">정답 횟수별 분포 (0~${analytics.targetReps}회)</div><div class="exam-dist-bars">${bars}</div>`;
+        }
+    }
+
+    updateExamSaveStatus();
+}
+
+function startExamStudy(isExtra) {
+    if (!window.FlashcardsExam || examCards.length === 0) return;
+
+    const existing = getResumableExamSession();
+    if (isExtra && existing) {
+        examSession = existing;
+        examSession.dailyQuota += examSettings.dailyQuota;
+        examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
+        examSession.extraSessionsCompleted = (examSession.extraSessionsCompleted || 0) + 1;
+        examSession.currentItem = window.FlashcardsExam.pickNextItem(examCards, examSettings, examSession);
+    } else if (existing && existing.currentItem) {
+        examSession = existing;
+        examSession.dailyQuota = examSettings.dailyQuota;
+        examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
+    } else if (existing && !existing.currentItem) {
+        examSession = existing;
+        showExamStats();
+        return;
+    } else {
+        examSession = window.FlashcardsExam.createSession(examCards, examSettings);
+        examUndoStack = [];
+    }
+
+    safeSaveStorage(STORAGE_KEYS.EXAM_SESSION, JSON.stringify(examSession));
+
+    const deckTitleEl = document.getElementById('studyDeckTitle');
+    if (deckTitleEl) {
+        deckTitleEl.textContent = currentDeckName || examSettings.deckName || '시험 대비';
+        deckTitleEl.style.display = 'block';
+    }
+
+    isAnimating = false;
+    const flashcard = document.getElementById('flashcard');
+    if (flashcard) {
+        flashcard.classList.remove('animate-slide-out-left', 'animate-slide-out-right', 'animate-slide-in-left', 'animate-slide-in-right');
+    }
+
+    document.getElementById('selectionView').style.display = 'none';
+    document.getElementById('studyView').style.display = 'block';
+    document.getElementById('statsView').style.display = 'none';
+
+    renderCurrentExamCard();
+}
+
+function showExamStageToast(newStage) {
+    const toast = document.getElementById('examStageToast');
+    if (!toast) return;
+    toast.textContent = `🎉 80% 도달! 단계 ${newStage}/${examSettings.targetReps}로 진입했습니다 (뒤처진 카드부터 우선 출제)`;
+    toast.style.display = 'block';
+    if (examStageToastTimer) clearTimeout(examStageToastTimer);
+    examStageToastTimer = setTimeout(() => {
+        toast.style.display = 'none';
+    }, 4000);
+}
+
+function renderCurrentExamCard() {
+    if (!window.FlashcardsExam || !examSession || !examSession.currentItem) {
+        showExamStats();
+        return;
+    }
+
+    const item = examSession.currentItem;
+    const card = examCards.find(c => c.id === item.cardId);
+    if (!card) {
+        examSession.currentItem = window.FlashcardsExam.pickNextItem(examCards, examSettings, examSession);
+        if (!examSession.currentItem) {
+            showExamStats();
+            return;
+        }
+        renderCurrentExamCard();
+        return;
+    }
+
+    const analytics = window.FlashcardsExam.computeDeckAnalytics(examCards, examSettings);
+
+    // Header & Progress
+    const progressEl = document.getElementById('progressText');
+    if (progressEl) {
+        progressEl.textContent = item.isRetry
+            ? `🔁 복습 · ${examSession.primaryCompleted}/${examSession.dailyQuota}`
+            : `${examSession.primaryCompleted + 1} / ${examSession.dailyQuota}`;
+    }
+    const progressPct = Math.min(100, (examSession.primaryCompleted / Math.max(1, examSession.dailyQuota)) * 100);
+    document.getElementById('progressBarFill').style.width = `${progressPct}%`;
+
+    // Exam Study Banner
+    const banner = document.getElementById('examStudyBanner');
+    if (banner) {
+        banner.style.display = 'flex';
+        const dDayCls = analytics.daysLeft === null ? 'is-unset' : (analytics.daysLeft <= 3 ? 'is-urgent' : (analytics.daysLeft <= 7 ? 'is-soon' : ''));
+        const retryWait = examSession.retryQueue ? examSession.retryQueue.length : 0;
+        banner.innerHTML = `
+            <span class="exam-dday-badge ${dDayCls}">${escapeHtml(analytics.dDayLabel)}</span>
+            <span class="exam-banner-chip">단계 ${analytics.currentStage}/${analytics.targetReps} (${analytics.reachedCurrentStagePct}%)</span>
+            <span class="exam-banner-chip">맞춤 ${examSession.todayKnown} · 틀림 ${examSession.todayUnknown}</span>
+            ${retryWait > 0 ? `<span class="exam-banner-chip is-retry">재출제 대기 ${retryWait}</span>` : ''}
+            ${examSession.cramActive ? `<span class="exam-cram-chip">🔥 시험 직전</span>` : ''}
+        `;
+    }
+
+    // Reset flip
+    const cardInner = document.getElementById('cardInner');
+    if (cardInner) cardInner.classList.remove('flipped');
+
+    const flashcardEl = document.getElementById('flashcard');
+    const studyViewEl = document.getElementById('studyView');
+    const cardBackEl = document.querySelector('#cardInner .card-back');
+    const isImageCard = hasRichContent(card.question) || hasRichContent(card.answer) || hasRichContent(card.explanation);
+
+    if (flashcardEl) {
+        flashcardEl.classList.add('is-exam-card');
+        flashcardEl.classList.toggle('has-image-card', isImageCard);
+        flashcardEl.classList.remove('no-back-answer');
+    }
+    if (studyViewEl) studyViewEl.classList.toggle('study-has-image', isImageCard);
+    if (cardBackEl) {
+        cardBackEl.classList.remove('card-back-only-2', 'card-back-image-only');
+    }
+
+    // Meta chips on Front & Back (left: stats, right: subject name on same row)
+    const leftPills = `
+        ${item.isRetry ? '<span class="exam-meta-pill is-retry">🔁 복습 재출제</span>' : ''}
+        <span class="exam-meta-pill">출제 ${card.shownCount}</span>
+        <span class="exam-meta-pill">맞춤 ${card.correctCount}/${examSettings.targetReps} (${card.goalRate}%)</span>
+    `;
+    const subjectPill = card.subject
+        ? `<span class="exam-meta-pill is-subject">${escapeHtml(card.subject)}</span>`
+        : '';
+    const metaHtml = `<div class="exam-card-meta-left">${leftPills}</div>${subjectPill}`;
+    const frontMeta = document.getElementById('examCardFrontMeta');
+    const backMeta = document.getElementById('examCardBackMeta');
+    if (frontMeta) {
+        frontMeta.style.display = 'flex';
+        frontMeta.innerHTML = metaHtml;
+    }
+    if (backMeta) {
+        backMeta.style.display = 'flex';
+        backMeta.innerHTML = metaHtml;
+    }
+
+    // Front Face: Question (no MCQ answer highlight)
+    const frontTitle = document.getElementById('cardFrontTitle');
+    const frontSentence = document.getElementById('cardFrontSentence');
+    if (frontTitle) {
+        frontTitle.innerHTML = window.FlashcardsExam.renderExamQuestionHtml(
+            card.question,
+            card.answer,
+            false,
+            renderMarkdownAndMath,
+            renderInlineMarkdownAndHtml
+        );
+        renderKaTeXInElement(frontTitle);
+    }
+    if (frontSentence) {
+        frontSentence.style.display = 'none';
+        frontSentence.innerHTML = '';
+    }
+
+    // Back Face: Question (MCQ correct option highlighted in red + bold + ✔) + Answer + Explanation
+    const backHeader = document.getElementById('cardBackHeader');
+    const backTerm = document.getElementById('cardBackTerm');
+    const backSentence = document.getElementById('cardBackSentence');
+    const meaningDiv = document.getElementById('cardBackMeaning');
+
+    if (backHeader) {
+        backHeader.style.display = 'block';
+        backHeader.style.borderBottom = '';
+    }
+    if (backTerm) {
+        backTerm.innerHTML = window.FlashcardsExam.renderExamQuestionHtml(
+            card.question,
+            card.answer,
+            true,
+            renderMarkdownAndMath,
+            renderInlineMarkdownAndHtml
+        );
+        renderKaTeXInElement(backTerm);
+    }
+    if (backSentence) {
+        backSentence.style.display = 'none';
+        backSentence.innerHTML = '';
+    }
+
+    if (meaningDiv) {
+        meaningDiv.style.display = '';
+        const answerHtml = card.answer
+            ? `<div class="exam-back-answer"><span class="exam-section-tag is-answer">정답</span><div class="exam-answer-content">${renderInlineMarkdownAndHtml(card.answer)}</div></div>`
+            : '';
+        const explanationHtml = card.explanation
+            ? `<div class="exam-back-explanation"><span class="exam-section-tag is-exp">해설</span><div class="exam-exp-content">${renderMarkdownAndMath(card.explanation)}</div></div>`
+            : '';
+        meaningDiv.innerHTML = answerHtml + explanationHtml;
+        renderKaTeXInElement(meaningDiv);
+    }
+
+    // Navigation buttons: hide Prev/Next, show Undo
+    const btnPrevEl = document.getElementById('btnPrev');
+    const btnNextEl = document.getElementById('btnNext');
+    const btnUndoEl = document.getElementById('btnUndoExam');
+    if (btnPrevEl) btnPrevEl.style.display = 'none';
+    if (btnNextEl) btnNextEl.style.display = 'none';
+    if (btnUndoEl) {
+        btnUndoEl.style.display = 'inline-flex';
+        btnUndoEl.disabled = examUndoStack.length === 0;
+    }
+
+    const shortcutTips = document.getElementById('shortcutTipsText');
+    if (shortcutTips) {
+        shortcutTips.innerHTML = '단축키: <kbd>Space</kbd> 뒤집기 | <kbd>1</kbd> 틀림 | <kbd>2</kbd> 맞춤 | <kbd>Z</kbd> 되돌리기 | <kbd>Esc</kbd> 대시보드';
+    }
+}
+
+function markExamCard(result) {
+    if (!window.FlashcardsExam || !examSession || !examSession.currentItem) return;
+
+    const outcome = window.FlashcardsExam.gradeCurrentItem(examCards, examSettings, examSession, result);
+    if (outcome.undoSnapshot) {
+        examUndoStack.push(outcome.undoSnapshot);
+        if (examUndoStack.length > 20) examUndoStack.shift();
+    }
+
+    syncExamTextareaFromState();
+
+    if (outcome.stageAdvancedTo) {
+        showExamStageToast(outcome.stageAdvancedTo);
+    }
+
+    if (outcome.nextItem) {
+        transitionCard('next', () => {
+            renderCurrentExamCard();
+        });
+    } else {
+        showExamStats();
+    }
+}
+
+function undoExamGrade() {
+    if (isAnimating || !window.FlashcardsExam || examUndoStack.length === 0) return;
+    const snapshot = examUndoStack.pop();
+    examSession = window.FlashcardsExam.applyUndoSnapshot(examCards, examSettings, snapshot);
+    syncExamTextareaFromState();
+
+    const studyView = document.getElementById('studyView');
+    if (studyView && studyView.style.display !== 'block') {
+        document.getElementById('selectionView').style.display = 'none';
+        document.getElementById('statsView').style.display = 'none';
+        studyView.style.display = 'block';
+    }
+    renderCurrentExamCard();
+}
+
+function showExamStats() {
+    if (!window.FlashcardsExam) return;
+    const analytics = window.FlashcardsExam.computeDeckAnalytics(examCards, examSettings);
+    const totalDone = examSession ? (examSession.todayKnown + examSession.todayUnknown) : 0;
+    const known = examSession ? examSession.todayKnown : 0;
+    const unknown = examSession ? examSession.todayUnknown : 0;
+    const retriesDone = examSession ? examSession.retryCompleted : 0;
+
+    document.getElementById('selectionView').style.display = 'none';
+    document.getElementById('studyView').style.display = 'none';
+    document.getElementById('statsView').style.display = 'block';
+
+    document.getElementById('statTotal').textContent = totalDone;
+    document.getElementById('statKnown').textContent = known;
+    document.getElementById('statUnknown').textContent = unknown;
+
+    const statsTitle = document.getElementById('statsTitle');
+    const statsSubtitle = document.getElementById('statsSubtitle');
+    if (analytics.masteredCount === analytics.totalCards && analytics.totalCards > 0) {
+        if (statsTitle) statsTitle.textContent = '🏆 모든 카드 목표 도달 완료!';
+        if (statsSubtitle) {
+            statsSubtitle.textContent = `전체 ${analytics.totalCards}장 모두 목표 ${analytics.targetReps}회 정답을 달성했습니다.`;
+            statsSubtitle.className = 'stats-subtitle is-success';
+        }
+    } else {
+        if (statsTitle) statsTitle.textContent = '🎉 오늘의 시험 대비 학습 완료!';
+        if (statsSubtitle) {
+            statsSubtitle.textContent = `오늘 출제 ${examSession ? examSession.primaryCompleted : 0}장 + 오답 복습 ${retriesDone}장 완료 (총 ${totalDone}회 풀이)`;
+            statsSubtitle.className = 'stats-subtitle is-success';
+        }
+    }
+
+    const examExtras = document.getElementById('examStatsExtras');
+    const examStatsSummary = document.getElementById('examStatsSummary');
+    const examStatsPace = document.getElementById('examStatsPace');
+    const examStatsMastery = document.getElementById('examStatsMastery');
+
+    if (examExtras) examExtras.style.display = 'flex';
+    if (examStatsSummary) {
+        const dDayCls = analytics.daysLeft === null ? 'is-unset' : (analytics.daysLeft <= 3 ? 'is-urgent' : (analytics.daysLeft <= 7 ? 'is-soon' : ''));
+        examStatsSummary.innerHTML = `
+            <span class="exam-dday-badge ${dDayCls}">${escapeHtml(analytics.dDayLabel)}</span>
+            <span class="exam-stat-badge">단계 ${analytics.currentStage}/${analytics.targetReps} (${analytics.reachedCurrentStagePct}%)</span>
+            <span class="exam-stat-badge is-today">전체 도달률 ${analytics.overallGoalPct}%</span>
+        `;
+    }
+    if (examStatsPace) {
+        examStatsPace.textContent = analytics.paceSummary;
+        examStatsPace.className = 'exam-pace-box ' + (analytics.paceStatus === 'good' ? 'is-good' : (analytics.paceStatus === 'warn' ? 'is-warn' : (analytics.paceStatus === 'done' ? 'is-done' : '')));
+    }
+    if (examStatsMastery) {
+        examStatsMastery.innerHTML = `
+            <div class="exam-mastery-track"><div class="exam-mastery-fill" style="width:${analytics.overallGoalPct}%"></div></div>
+            <div class="exam-mastery-hint">목표 도달 카드: ${analytics.masteredCount} / ${analytics.totalCards}장 · 잊지 말고 아래 버튼으로 iCloud에 저장하세요!</div>
+        `;
+    }
+
+    const btnSaveExamStats = document.getElementById('btnSaveExamFromStats');
+    const btnContinueExtra = document.getElementById('btnExamContinueExtra');
+    const btnNextChunk = document.getElementById('btnNextChunk');
+    const btnRestart = document.getElementById('btnRestart');
+    const btnFailed = document.getElementById('btnStudyFailed');
+
+    if (btnSaveExamStats) btnSaveExamStats.style.display = 'inline-flex';
+    if (btnContinueExtra) {
+        btnContinueExtra.style.display = (analytics.masteredCount < analytics.totalCards || analytics.isFinalMode) ? 'inline-flex' : 'none';
+        btnContinueExtra.textContent = `➕ 오늘 ${examSettings.dailyQuota}장 더 풀기`;
+    }
+    if (btnNextChunk) btnNextChunk.style.display = 'none';
+    if (btnRestart) btnRestart.style.display = 'none';
+    if (btnFailed) btnFailed.style.display = 'none';
 }
