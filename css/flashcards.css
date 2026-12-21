@@ -662,29 +662,43 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 14px;
+  min-height: 68px;
+  margin-bottom: 8px;
+  flex-wrap: nowrap;
 }
 
 .main-controls {
   display: flex;
+  align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .study-feedback-controls {
   display: flex;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 8px;
-  padding: 16px;
-  background: rgba(0, 0, 0, 0.02);
-  border: 1px solid var(--glass-border);
-  border-radius: 16px;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-top: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  min-width: 0;
 }
 
 .feedback-btn {
-  flex: 1;
-  max-width: 180px;
+  flex: 1 1 0;
+  min-width: 130px;
+  max-width: 240px;
+  min-height: 68px;
+  padding: 14px 20px;
+  font-size: 18px;
+  font-weight: 700;
+  border-radius: 14px;
 }
 
 .shortcut-tips {
@@ -804,7 +818,7 @@
 
 #studyView.study-has-image .study-feedback-controls {
   margin-top: 0;
-  padding: 6px 12px;
+  padding: 0;
 }
 
 #studyView.study-has-image .shortcut-tips {
@@ -1333,6 +1347,7 @@
   .study-controls {
     flex-direction: column;
     align-items: stretch;
+    min-height: 0;
   }
 
   .main-controls {
@@ -1340,7 +1355,19 @@
   }
 
   .study-feedback-controls {
-    padding: 10px;
+    justify-content: center;
+    padding: 4px 0 0;
+  }
+
+  .feedback-btn {
+    max-width: none;
+    min-height: 54px;
+    font-size: 16.5px;
+  }
+
+  .exam-dist-count {
+    font-size: 9.5px;
+    letter-spacing: -0.4px;
   }
 }
 
@@ -1577,6 +1604,14 @@
   flex-wrap: wrap;
 }
 
+.mode-switcher-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
 /* 설정 패널 */
 .exam-config-section {
   background: rgba(255, 255, 255, 0.72);
@@ -1655,11 +1690,13 @@
   flex-wrap: nowrap;
 }
 
-.exam-subject-controls {
-  display: flex;
+.exam-subject-filter {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  padding-left: 14px;
+  border-left: 1px solid rgba(0, 0, 0, 0.1);
+  flex-wrap: nowrap;
 }
 
 .exam-subject-select {
@@ -1667,6 +1704,58 @@
   min-width: 190px;
   max-width: 300px;
   font-size: 13px;
+}
+
+/* 카드 편집 모달 */
+.edit-card-dialog {
+  width: min(92vw, 640px);
+  max-width: 640px;
+}
+
+.edit-card-form {
+  gap: 12px !important;
+}
+
+.edit-card-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.edit-card-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.edit-card-textarea.is-compact {
+  min-height: 48px;
+}
+
+.edit-card-textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.edit-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 22px;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(248, 250, 252, 0.9);
+  flex-shrink: 0;
 }
 
 .exam-unit {
@@ -1840,8 +1929,8 @@
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  height: 46px;
-  padding: 4px 6px 2px;
+  height: 72px;
+  padding: 6px 6px 4px;
   background: rgba(15, 23, 42, 0.03);
   border-radius: 10px;
   border: 1px solid rgba(0, 0, 0, 0.05);
@@ -1862,8 +1951,24 @@
   width: 100%;
   flex: 1;
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.exam-dist-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.exam-dist-count.is-zero {
+  opacity: 0.5;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .exam-dist-bar {
@@ -2255,8 +2360,10 @@
     justify-content: space-between;
   }
 
-  .exam-subject-controls {
+  .exam-subject-filter {
     width: 100%;
+    padding-left: 0;
+    border-left: none;
     justify-content: space-between;
   }
 
@@ -2264,6 +2371,14 @@
     flex: 1 1 auto;
     min-width: 0;
     max-width: none;
+  }
+
+  .edit-card-footer {
+    padding: 10px 14px;
+  }
+
+  .edit-card-footer .btn {
+    flex: 1 1 auto;
   }
 
   .exam-storage-bar {

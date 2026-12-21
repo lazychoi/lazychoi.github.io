@@ -109,7 +109,9 @@
     }
 
     async function saveExamFile(content, suggestedFilename) {
-        const filename = ensureTxtFilename(suggestedFilename || state.activeFileName || 'exam_cards');
+        const filename = state.activeFileName
+            ? state.activeFileName
+            : ensureTxtFilename(suggestedFilename || 'exam_cards');
         const textContent = String(content || '');
 
         // Tier 1: Direct overwrite via stored FileSystemFileHandle (macOS Chrome/Edge)
@@ -131,9 +133,10 @@
         // Tier 2: Web Share API on iPhone/iPad (native "파일에 저장 → iCloud Drive")
         if (isAppleTouchDevice() && typeof navigator.share === 'function') {
             try {
-                const file = new File([textContent], filename, { type: 'text/plain;charset=utf-8' });
-                if (!navigator.canShare || navigator.canShare({ files: [file] })) {
-                    await navigator.share({ files: [file], title: filename });
+                const file = new File([textContent], filename, { type: 'text/plain' });
+                const shareData = { files: [file] };
+                if (!navigator.canShare || navigator.canShare(shareData)) {
+                    await navigator.share(shareData);
                     state.activeFileName = filename;
                     state.lastSavedAt = Date.now();
                     state.hasUnsavedChanges = false;

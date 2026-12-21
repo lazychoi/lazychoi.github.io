@@ -18,6 +18,7 @@
     'use strict';
 
     const CIRCLED_NUMS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+    const CIRCLED_LETTERS = ['ⓐ', 'ⓑ', 'ⓒ', 'ⓓ', 'ⓔ', 'ⓕ', 'ⓖ', 'ⓗ', 'ⓘ', 'ⓙ'];
     const UNCLASSIFIED_SUBJECT = '__unclassified__';
     const DEFAULT_SETTINGS = {
         deckName: '',
@@ -26,9 +27,8 @@
         dailyQuota: 100,
         currentStage: 1,
         cramMode: 'auto', // 'auto' | 'on' | 'off'
-        orderMode: 'sequential', // 'sequential' | 'random' | 'subject'
-        subjectOrderMode: 'sequential', // 'sequential' | 'random'
-        selectedSubject: '',
+        orderMode: 'sequential', // 'sequential' | 'random'
+        selectedSubject: '', // '' = 전체 과목
         subjectStages: {}
     };
 
@@ -139,8 +139,12 @@
         const base = Object.assign({}, DEFAULT_SETTINGS, fallback || {});
         const src = input || {};
         const cram = ['auto', 'on', 'off'].includes(src.cramMode) ? src.cramMode : (['auto', 'on', 'off'].includes(base.cramMode) ? base.cramMode : 'auto');
-        const orderMode = ['sequential', 'random', 'subject'].includes(src.orderMode) ? src.orderMode : (['sequential', 'random', 'subject'].includes(base.orderMode) ? base.orderMode : 'sequential');
-        const subjectOrderMode = ['sequential', 'random'].includes(src.subjectOrderMode) ? src.subjectOrderMode : (['sequential', 'random'].includes(base.subjectOrderMode) ? base.subjectOrderMode : 'sequential');
+        let orderMode = base.orderMode === 'random' ? 'random' : 'sequential';
+        if (src.orderMode === 'random' || src.orderMode === 'sequential') {
+            orderMode = src.orderMode;
+        } else if (src.orderMode === 'subject') {
+            orderMode = src.subjectOrderMode === 'random' ? 'random' : 'sequential';
+        }
         const targetReps = clampInt(src.targetReps, 1, 99, clampInt(base.targetReps, 1, 99, 10));
         const dailyQuota = clampInt(src.dailyQuota, 1, 9999, clampInt(base.dailyQuota, 1, 9999, 100));
         const currentStage = clampInt(src.currentStage, 1, targetReps, clampInt(base.currentStage, 1, targetReps, 1));
@@ -156,7 +160,6 @@
             currentStage,
             cramMode: cram,
             orderMode,
-            subjectOrderMode,
             selectedSubject,
             subjectStages: normalizeSubjectStages(rawStages, targetReps)
         };
@@ -255,6 +258,8 @@
         const settingsMeta = {};
         const rawSession = {};
         let hasSessionDate = false;
+        let rawOrder = '';
+        let rawSubOrder = '';
 
         body.split(';').forEach((pair) => {
             const eqIdx = pair.indexOf('=');
@@ -269,9 +274,9 @@
             else if (key === 'cram' && ['auto', 'on', 'off'].includes(val.toLowerCase())) {
                 settingsMeta.cramMode = val.toLowerCase();
             } else if (key === 'order' && ['sequential', 'random', 'subject'].includes(val.toLowerCase())) {
-                settingsMeta.orderMode = val.toLowerCase();
+                rawOrder = val.toLowerCase();
             } else if (key === 'suborder' && ['sequential', 'random'].includes(val.toLowerCase())) {
-                settingsMeta.subjectOrderMode = val.toLowerCase();
+                rawSubOrder = val.toLowerCase();
             } else if (key === 'subject') {
                 settingsMeta.selectedSubject = val === UNCLASSIFIED_SUBJECT ? UNCLASSIFIED_SUBJECT : decodeSubjectKey(val);
             } else if (key === 'sstages') {
@@ -318,6 +323,12 @@
                 }
             }
         });
+
+        if (rawOrder === 'subject') {
+            settingsMeta.orderMode = rawSubOrder === 'random' ? 'random' : 'sequential';
+        } else if (rawOrder === 'sequential' || rawOrder === 'random') {
+            settingsMeta.orderMode = rawOrder;
+        }
 
         const sessionMeta = hasSessionDate ? {
             tdate: rawSession.tdate,
@@ -474,7 +485,6 @@
         const fallbackForMerge = hasMetaLine
             ? Object.assign({}, baseSettings, {
                 orderMode: parsedMeta.orderMode || 'sequential',
-                subjectOrderMode: parsedMeta.subjectOrderMode || 'sequential',
                 selectedSubject: parsedMeta.selectedSubject !== undefined ? parsedMeta.selectedSubject : '',
                 subjectStages: parsedMeta.subjectStages || {}
             })
@@ -534,8 +544,7 @@
             `daily=${m.dailyQuota}`,
             `stage=${m.currentStage}`,
             `cram=${m.cramMode}`,
-            `order=${m.orderMode}`,
-            `suborder=${m.subjectOrderMode}`
+            `order=${m.orderMode}`
         ];
         if (m.selectedSubject) {
             const encodedSubj = m.selectedSubject === UNCLASSIFIED_SUBJECT
@@ -619,14 +628,11 @@
     }
 
     function getEffectiveSubject(cards, settings) {
-        if (!settings || settings.orderMode !== 'subject') return null;
+        const desired = String((settings && settings.selectedSubject) || '').trim();
+        if (!desired) return null; // '' = 전체 과목
         const subs = getAvailableSubjects(cards);
         if (subs.length === 0) return null;
-        const desired = String(settings.selectedSubject || '').trim();
-        if (desired && subs.some(s => s.key === desired)) {
-            return desired;
-        }
-        return subs[0].key;
+        return subs.some(s => s.key === desired) ? desired : null;
     }
 
     function matchesSubjectKey(card, subjectKey) {
@@ -656,11 +662,7 @@
     }
 
     function getEffectiveOrder(settings) {
-        if (!settings) return 'sequential';
-        if (settings.orderMode === 'subject') {
-            return settings.subjectOrderMode === 'random' ? 'random' : 'sequential';
-        }
-        return settings.orderMode === 'random' ? 'random' : 'sequential';
+        return settings && settings.orderMode === 'random' ? 'random' : 'sequential';
     }
 
     function inferMinStage(cards, targetReps) {
@@ -1209,6 +1211,52 @@
         return JSON.parse(JSON.stringify(snapshot.session));
     }
 
+    function updateCardContent(cards, session, cardId, updates) {
+        if (!Array.isArray(cards) || !cardId) return null;
+        const card = cards.find(c => c.id === cardId);
+        if (!card) return null;
+
+        const src = updates || {};
+        const normStr = (v) => String(v !== undefined && v !== null ? v : '').replace(/\r\n?/g, '\n').trim();
+        if (src.question !== undefined) card.question = normStr(src.question);
+        if (src.answer !== undefined) card.answer = normStr(src.answer);
+        if (src.explanation !== undefined) card.explanation = normStr(src.explanation);
+        if (src.subject !== undefined) card.subject = normStr(src.subject).replace(/\n+/g, ' ');
+
+        const baseId = hashCardId(card.question, card.answer);
+        const existingIds = new Set(cards.filter(c => c !== card).map(c => c.id));
+        let newId = baseId;
+        let suffix = 2;
+        while (existingIds.has(newId)) {
+            newId = `${baseId}_${suffix}`;
+            suffix++;
+        }
+
+        if (newId !== cardId) {
+            card.id = newId;
+            if (session) {
+                if (session.currentItem && session.currentItem.cardId === cardId) {
+                    session.currentItem.cardId = newId;
+                }
+                if (Array.isArray(session.retryQueue)) {
+                    session.retryQueue.forEach((r) => {
+                        if (r.cardId === cardId) r.cardId = newId;
+                    });
+                }
+                if (session.lastStepByCard && Object.prototype.hasOwnProperty.call(session.lastStepByCard, cardId)) {
+                    session.lastStepByCard[newId] = session.lastStepByCard[cardId];
+                    delete session.lastStepByCard[cardId];
+                }
+                if (session.tieBreakByCard && Object.prototype.hasOwnProperty.call(session.tieBreakByCard, cardId)) {
+                    session.tieBreakByCard[newId] = session.tieBreakByCard[cardId];
+                    delete session.tieBreakByCard[cardId];
+                }
+                session.deckSignature = computeDeckSignature(cards);
+            }
+        }
+        return card;
+    }
+
     // ── 6. MCQ Detection & Rendering Helpers ──
     function markerToIndex(marker) {
         const clean = String(marker || '').trim();
@@ -1216,6 +1264,9 @@
 
         const circledIdx = CIRCLED_NUMS.indexOf(clean);
         if (circledIdx !== -1) return circledIdx + 1;
+
+        const circledLetterIdx = CIRCLED_LETTERS.indexOf(clean);
+        if (circledLetterIdx !== -1) return circledLetterIdx + 1;
 
         const numMatch = clean.match(/^[(\[]?(\d{1,2})[).\]번]?$/);
         if (numMatch) {
@@ -1235,12 +1286,17 @@
         if (!raw) return new Set();
         const indices = new Set();
 
-        // 1. Circled numbers anywhere in a short answer
-        const circledMatches = raw.match(/[①②③④⑤⑥⑦⑧⑨⑩]/g);
+        // 1. Circled numbers or circled letters anywhere in a short answer
+        const circledMatches = raw.match(/[①②③④⑤⑥⑦⑧⑨⑩ⓐⓑⓒⓓⓔⓕⓖⓗⓘⓙ]/g);
         if (circledMatches && raw.length <= 60) {
             circledMatches.forEach((ch) => {
                 const idx = CIRCLED_NUMS.indexOf(ch);
-                if (idx !== -1) indices.add(idx + 1);
+                if (idx !== -1) {
+                    indices.add(idx + 1);
+                } else {
+                    const lIdx = CIRCLED_LETTERS.indexOf(ch);
+                    if (lIdx !== -1) indices.add(lIdx + 1);
+                }
             });
             if (indices.size > 0) return indices;
         }
@@ -1256,8 +1312,8 @@
             if (indices.size > 0) return indices;
         }
 
-        // 3. Leading marker with text (e.g. "② TCP", "2) TCP", "B. 블랙박스")
-        const leadingMatch = raw.match(/^\s*([①②③④⑤⑥⑦⑧⑨⑩]|[(\[]?(?:10|[1-9])[).\]번]|[(\[]?[A-Ja-j][).\]])(?:\s+|$)/);
+        // 3. Leading marker with text (e.g. "② TCP", "ⓐ ribavirin", "2) TCP", "B. 블랙박스")
+        const leadingMatch = raw.match(/^\s*([①②③④⑤⑥⑦⑧⑨⑩ⓐⓑⓒⓓⓔⓕⓖⓗⓘⓙ]|[(\[]?(?:10|[1-9])[).\]번]|[(\[]?[A-Ja-j][).\]])(?:\s+|$)/);
         if (leadingMatch) {
             const idx = markerToIndex(leadingMatch[1]);
             if (idx !== null) indices.add(idx);
@@ -1267,7 +1323,7 @@
     }
 
     function splitInlineCircledOptions(line) {
-        const circledRegex = /[①②③④⑤⑥⑦⑧⑨⑩]/g;
+        const circledRegex = /[①②③④⑤⑥⑦⑧⑨⑩ⓐⓑⓒⓓⓔⓕⓖⓗⓘⓙ]/g;
         const matches = [];
         let m;
         while ((m = circledRegex.exec(line)) !== null) {
@@ -1283,7 +1339,7 @@
             items.push({
                 marker: matches[i].ch,
                 text: line.slice(start, end).trim(),
-                index: CIRCLED_NUMS.indexOf(matches[i].ch) + 1,
+                index: markerToIndex(matches[i].ch),
                 isCorrect: false
             });
         }
@@ -1291,9 +1347,9 @@
     }
 
     function matchOptionLine(line) {
-        const circled = line.match(/^\s*([①②③④⑤⑥⑦⑧⑨⑩])\s*(.*)$/);
+        const circled = line.match(/^\s*([①②③④⑤⑥⑦⑧⑨⑩ⓐⓑⓒⓓⓔⓕⓖⓗⓘⓙ])\s*(.*)$/);
         if (circled) {
-            return { marker: circled[1], text: circled[2].trim(), index: CIRCLED_NUMS.indexOf(circled[1]) + 1 };
+            return { marker: circled[1], text: circled[2].trim(), index: markerToIndex(circled[1]) };
         }
         const numbered = line.match(/^\s*([(\[]?(?:10|[1-9])[).\]])\s+(.*)$/);
         if (numbered) {
@@ -1437,6 +1493,7 @@
         reselectCurrentItem,
         gradeCurrentItem,
         applyUndoSnapshot,
+        updateCardContent,
         parseMcqQuestion,
         renderExamQuestionHtml
     };
