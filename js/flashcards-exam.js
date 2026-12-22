@@ -1463,6 +1463,40 @@
         return `${stemHtml}<ul class="exam-mcq-list">${optionsHtml}</ul>`;
     }
 
+    // ── 7. Card Search Helpers ──
+    function stripHtmlForSearch(str) {
+        return String(str || '')
+            .replace(/<[^>]+>/g, '')
+            .replace(/\r\n?/g, ' ')
+            .replace(/\\n/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+    }
+
+    function searchExamCards(cards, query, subjectKey) {
+        if (!Array.isArray(cards) || cards.length === 0) return [];
+        const rawQuery = String(query || '').trim().toLowerCase();
+        if (!rawQuery) return [];
+        const terms = rawQuery.split(/\s+/).filter(Boolean);
+        if (terms.length === 0) return [];
+
+        const filterSubj = String(subjectKey || '').trim();
+        const pool = filterSubj
+            ? cards.filter(c => matchesSubjectKey(c, filterSubj))
+            : cards;
+
+        return pool.filter((card) => {
+            const fields = [card.question, card.answer, card.explanation, card.subject];
+            const stripped = fields.map(stripHtmlForSearch).join(' ');
+            const rawCombined = fields
+                .map(f => String(f || '').replace(/\r\n?/g, ' ').replace(/\\n/g, ' ').toLowerCase())
+                .join(' ');
+            const haystack = `${stripped} ${rawCombined}`;
+            return terms.every(term => haystack.includes(term));
+        });
+    }
+
     return {
         UNCLASSIFIED_SUBJECT,
         DEFAULT_SETTINGS,
@@ -1495,6 +1529,8 @@
         applyUndoSnapshot,
         updateCardContent,
         parseMcqQuestion,
-        renderExamQuestionHtml
+        renderExamQuestionHtml,
+        stripHtmlForSearch,
+        searchExamCards
     };
 }));

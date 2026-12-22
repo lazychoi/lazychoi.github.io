@@ -20,7 +20,7 @@
   <script src="js/nav.js" defer></script>
 
   <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/flashcards.css?v=22">
+  <link rel="stylesheet" href="css/flashcards.css?v=23">
   <!-- KaTeX for rendering LaTeX math formulas -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
@@ -132,6 +132,7 @@
               <button type="button" id="btnLoadExamFile" class="btn btn-secondary btn-mini">☁️ iCloud 불러오기</button>
               <input type="file" id="examFileInput" accept=".txt,.csv,text/plain,text/csv" style="display: none;">
               <button type="button" id="btnSaveExamFile" class="btn btn-primary btn-mini">💾 iCloud 저장</button>
+              <button type="button" id="btnSearchExamCards" class="btn btn-secondary btn-mini" disabled>🔍 카드 검색</button>
             </div>
             <span id="examSaveStatus" class="exam-save-status">파일을 불러와 학습을 시작하세요</span>
           </div>
@@ -272,6 +273,7 @@
           <button id="btnFlip" class="btn btn-secondary">🔄 뒤집기</button>
           <button id="btnNext" class="btn btn-secondary">다음 ▶</button>
           <button id="btnEditCard" class="btn btn-secondary" type="button">✏️ 편집</button>
+          <button id="btnSearchExamInStudy" class="btn btn-secondary" type="button" style="display: none;">🔍 검색</button>
           <button id="btnSaveExamInStudy" class="btn btn-secondary" type="button" style="display: none;">💾 저장</button>
         </div>
         
@@ -316,7 +318,12 @@
 
         <div class="result-actions">
           <button id="btnSaveExamFromStats" class="btn btn-primary" style="display: none;">☁️ iCloud에 저장하기</button>
-          <button id="btnExamContinueExtra" class="btn btn-success" style="display: none;">➕ 오늘 추가 학습하기</button>
+          <div id="examExtraControls" class="exam-extra-controls" style="display: none;">
+            <label for="examExtraCountInput" class="exam-extra-label">오늘</label>
+            <input type="number" id="examExtraCountInput" class="exam-input exam-extra-input" min="1" max="9999" inputmode="numeric" value="100" aria-label="추가 학습할 카드 개수">
+            <span class="exam-extra-unit">장</span>
+            <button type="button" id="btnExamContinueExtra" class="btn btn-success">➕ 더 풀기</button>
+          </div>
           <button id="btnNextChunk" class="btn btn-primary" style="display: none;">➡️ 다음 학습하기</button>
           <button id="btnRestart" class="btn btn-primary">🔄 다시 학습하기</button>
           <button id="btnStudyFailed" class="btn btn-danger" style="display: none;">❌ 틀린 것만 복습</button>
@@ -326,6 +333,33 @@
     </div>
 
   </div>
+
+  <!-- 카드 검색 모달 (시험 대비) -->
+  <dialog id="searchCardsModal" class="guide-dialog search-cards-dialog" closedby="any" aria-labelledby="searchCardsModalTitle">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="searchCardsModalTitle">🔍 카드 검색</h3>
+        <button type="button" class="modal-close" id="btnCloseSearchCards" aria-label="닫기">&times;</button>
+      </div>
+      <div class="search-cards-bar">
+        <div class="search-cards-input-wrap">
+          <input type="search" id="examSearchInput" class="exam-input search-cards-input" placeholder="검색할 단어를 입력하세요 (문제·정답·해설·과목명)" autocomplete="off">
+          <select id="examSearchSubjectFilter" class="exam-input search-cards-subject" aria-label="검색 과목 필터">
+            <option value="">전체 과목</option>
+          </select>
+        </div>
+        <div id="examSearchMeta" class="search-cards-meta"></div>
+      </div>
+      <div id="examSearchResults" class="modal-body search-cards-results"></div>
+      <div class="edit-card-footer search-cards-footer">
+        <span id="examSearchSaveHint" class="exam-save-status"></span>
+        <div class="search-cards-footer-actions">
+          <button type="button" id="btnSaveExamFromSearch" class="btn btn-primary btn-mini">💾 iCloud 저장</button>
+          <button type="button" id="btnDoneSearchCards" class="btn btn-secondary btn-mini">닫기</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
 
   <!-- 카드 편집 모달 -->
   <dialog id="editCardModal" class="guide-dialog edit-card-dialog" closedby="any" aria-labelledby="editCardModalTitle">
@@ -534,6 +568,7 @@
               </ul>
             </li>
             <li><b>항상 초기화 시작 &amp; 카드 편집:</b> 페이지를 열 때마다 빈 초기화 상태로 시작합니다. 학습 화면의 <code>✏️ 편집</code> 버튼으로 문제·정답·해설·과목명을 수정하고(상단 서식 툴바로 <code>&lt;b&gt;진하게&lt;/b&gt;</code>, <code>&lt;u&gt;밑줄&lt;/u&gt;</code>, <code>$수식$</code> 적용 가능), <code>적용</code>으로 반영한 뒤 <code>💾 저장</code> 또는 <code>💾 iCloud 저장</code>으로 파일에 한 번에 저장하세요.</li>
+            <li><b>🔍 카드 검색 및 편집:</b> 대시보드의 <code>🔍 카드 검색</code> 또는 학습 화면의 <code>🔍 검색</code> 버튼으로 특정 단어를 포함한 카드를 찾아(문제·정답·해설·과목명 검색, 복수 단어 AND 조건 지원) 바로 확인하고 <code>✏️ 편집</code>으로 수정할 수 있습니다.</li>
             <li><b>단계별 80% 규칙 &amp; 오답 재출제:</b> 현재 단계(S)에서 <b>모든 카드를 1회 이상 풀고(<code>학습단계 ≥ S</code>) 80% 이상이 맞춘횟수 S에 도달</b>해야 다음 단계(S+1)로 진행됩니다. 틀린 카드는 <b>10~14장 무작위 간격</b> 뒤 재출제되며, 하루 공부량(기본 100장)에 포함되지 않고 맞히면 맞춘횟수로 인정됩니다.</li>
             <li><b>객관식 정답 강조:</b> 보기가 <code>①~⑩</code>, <code>ⓐ~ⓙ</code>, <code>1)</code>, <code>1.</code>, <code>(1)</code>, <code>A.</code> 등으로 시작하면 뒷면에서 정답 보기가 <b>빨간색 + 굵게 + ✔</b>로 강조됩니다(중복 정답 박스는 생략).</li>
             <li><b>시험 직전 모드:</b> 자동 설정 시 <b>D-3 ~ D-Day</b>에 정답률이 낮거나 아직 약한 카드 위주로 집중 출제됩니다.</li>
@@ -550,9 +585,9 @@
     </div>
   </dialog>
 
-  <script src="js/flashcards-exam.js?v=22"></script>
-  <script src="js/flashcards-storage.js?v=22"></script>
-  <script src="js/flashcards.js?v=22"></script>
+  <script src="js/flashcards-exam.js?v=23"></script>
+  <script src="js/flashcards-storage.js?v=23"></script>
+  <script src="js/flashcards.js?v=23"></script>
 </body>
 
 </html>

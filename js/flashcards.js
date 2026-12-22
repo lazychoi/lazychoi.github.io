@@ -51,6 +51,9 @@ let examUndoStack = [];
 let examStageToastTimer = null;
 let lastRecommendedQuota = 0;
 let wasFlippedBeforeEdit = false;
+let editingCardContext = null;
+let examSearchDebounceTimer = null;
+let examSearchVisibleLimit = 100;
 
 const NORMAL_TEXTAREA_PLACEHOLDER = '여기에 학습할 데이터를 붙여넣으세요. (한 줄에 카드 1개)\n\n예시:\n광합성|식물이 빛에너지를 이용해 양분을 스스로 만드는 과정\n미토콘드리아|세포 호흡을 통해 에너지를 생산하는 세포 소기관\n기회비용|하나를 선택함으로써 포기해야 하는 다른 대안의 최대 가치';
 const EXAM_TEXTAREA_PLACEHOLDER = '9필드 형식 데이터를 붙여넣거나 iCloud에서 불러오세요. (기존 7필드나 문제|정답|해설|과목명만 입력해도 됩니다)\n\n예시:\n#@ deck=식물보호기사; exam=2027-03-07; reps=10; daily=100; stage=1; cram=auto; order=sequential\n문제|정답|해설|과목명|출제횟수|맞춘횟수|목표도달률|최근학습일|학습단계\n전송 계층 프로토콜은?\\n① IP\\n② TCP\\n③ HTTP\\n④ ARP|②|TCP/UDP가 전송 계층입니다.|네트워크|0|0|0%||0';
@@ -322,11 +325,20 @@ window.addEventListener('DOMContentLoaded', () => {
     if (btnEditCard) {
         btnEditCard.addEventListener('click', openEditCardModal);
     }
+    const btnSearchExamCards = document.getElementById('btnSearchExamCards');
+    if (btnSearchExamCards) {
+        btnSearchExamCards.addEventListener('click', openSearchCardsModal);
+    }
+    const btnSearchExamInStudy = document.getElementById('btnSearchExamInStudy');
+    if (btnSearchExamInStudy) {
+        btnSearchExamInStudy.addEventListener('click', openSearchCardsModal);
+    }
     const btnSaveExamInStudy = document.getElementById('btnSaveExamInStudy');
     if (btnSaveExamInStudy) {
         btnSaveExamInStudy.addEventListener('click', handleSaveExamFile);
     }
     initEditCardModalListeners();
+    initSearchCardsModalListeners();
     
     const btnNextChunk = document.getElementById('btnNextChunk');
     if (btnNextChunk) {
@@ -1032,6 +1044,11 @@ function updateStartButtonCount() {
         badge.textContent = `${count}개 카드`;
     }
 
+    const btnSearchExamCards = document.getElementById('btnSearchExamCards');
+    if (btnSearchExamCards) {
+        btnSearchExamCards.disabled = examCards.length === 0;
+    }
+
     const btn = document.getElementById('btnStartStudy');
     if (btn) {
         if (studyMode === 'exam' && window.FlashcardsExam) {
@@ -1287,10 +1304,12 @@ function renderCurrentCard() {
     const btnPrevEl = document.getElementById('btnPrev');
     const btnNextEl = document.getElementById('btnNext');
     const btnUndoEl = document.getElementById('btnUndoExam');
+    const btnSearchStudyEl = document.getElementById('btnSearchExamInStudy');
     const btnSaveStudyEl = document.getElementById('btnSaveExamInStudy');
     if (btnPrevEl) btnPrevEl.style.display = '';
     if (btnNextEl) btnNextEl.style.display = '';
     if (btnUndoEl) btnUndoEl.style.display = 'none';
+    if (btnSearchStudyEl) btnSearchStudyEl.style.display = 'none';
     if (btnSaveStudyEl) btnSaveStudyEl.style.display = 'none';
 
     if (studyList.length === 0 || currentIndex >= studyList.length) {
@@ -1599,8 +1618,10 @@ function showStats() {
     if (examExtras) examExtras.style.display = 'none';
     const btnSaveExamStats = document.getElementById('btnSaveExamFromStats');
     if (btnSaveExamStats) btnSaveExamStats.style.display = 'none';
-    const btnContinueExtra = document.getElementById('btnExamContinueExtra');
-    if (btnContinueExtra) btnContinueExtra.style.display = 'none';
+    const examExtraControls = document.getElementById('examExtraControls');
+    if (examExtraControls) examExtraControls.style.display = 'none';
+    const btnBackFromStats = document.getElementById('btnBackFromStats');
+    if (btnBackFromStats) btnBackFromStats.textContent = '데이터 입력으로 돌아가기';
     const btnRestartNormal = document.getElementById('btnRestart');
     if (btnRestartNormal) btnRestartNormal.style.display = '';
 
@@ -2008,6 +2029,8 @@ function handleKeyboardShortcuts(e) {
     if (isAnimating) return;
     const guideModal = document.getElementById('guideModal');
     if (guideModal && guideModal.open) return;
+    const searchCardsModal = document.getElementById('searchCardsModal');
+    if (searchCardsModal && searchCardsModal.open) return;
     const editCardModal = document.getElementById('editCardModal');
     if (editCardModal && editCardModal.open) return;
     const targetTag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
@@ -2101,6 +2124,7 @@ function initExamEventListeners() {
     const btnSaveExam = document.getElementById('btnSaveExamFile');
     const btnSaveExamStats = document.getElementById('btnSaveExamFromStats');
     const btnContinueExtra = document.getElementById('btnExamContinueExtra');
+    const extraCountInput = document.getElementById('examExtraCountInput');
 
     const onSettingsChange = (options) => {
         if (!window.FlashcardsExam) return;
@@ -2124,7 +2148,9 @@ function initExamEventListeners() {
             const todayStr = window.FlashcardsExam.getLocalDateString();
             const deckSig = window.FlashcardsExam.computeDeckSignature(examCards);
             if (examSession && examSession.date === todayStr && examSession.deckSignature === deckSig) {
-                examSession.dailyQuota = examSettings.dailyQuota;
+                if (opts.dailyQuotaChanged) {
+                    examSession.dailyQuota = examSettings.dailyQuota;
+                }
                 examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
                 if (opts.reselectItem) {
                     window.FlashcardsExam.reselectCurrentItem(examCards, examSettings, examSession);
@@ -2139,7 +2165,7 @@ function initExamEventListeners() {
 
     if (targetDateInput) targetDateInput.addEventListener('change', () => onSettingsChange());
     if (targetRepsInput) targetRepsInput.addEventListener('change', () => onSettingsChange());
-    if (dailyQuotaInput) dailyQuotaInput.addEventListener('change', () => onSettingsChange());
+    if (dailyQuotaInput) dailyQuotaInput.addEventListener('change', () => onSettingsChange({ dailyQuotaChanged: true }));
     if (cramModeSelect) cramModeSelect.addEventListener('change', () => onSettingsChange());
 
     if (btnOrderSeq) btnOrderSeq.addEventListener('click', () => onSettingsChange({ orderMode: 'sequential', reselectItem: true }));
@@ -2150,7 +2176,7 @@ function initExamEventListeners() {
         btnApplyRec.addEventListener('click', () => {
             if (lastRecommendedQuota > 0 && dailyQuotaInput) {
                 dailyQuotaInput.value = String(lastRecommendedQuota);
-                onSettingsChange();
+                onSettingsChange({ dailyQuotaChanged: true });
             }
         });
     }
@@ -2173,9 +2199,29 @@ function initExamEventListeners() {
         btnSaveExamStats.addEventListener('click', handleSaveExamFile);
     }
 
+    if (extraCountInput && btnContinueExtra) {
+        extraCountInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                btnContinueExtra.click();
+            }
+        });
+    }
+
     if (btnContinueExtra) {
         btnContinueExtra.addEventListener('click', () => {
-            startExamStudy(true);
+            const rawVal = extraCountInput ? parseInt(extraCountInput.value, 10) : examSettings.dailyQuota;
+            if (!Number.isFinite(rawVal) || rawVal < 1) {
+                alert('1 이상의 숫자를 입력해 주세요.');
+                if (extraCountInput) {
+                    extraCountInput.focus();
+                    extraCountInput.select();
+                }
+                return;
+            }
+            const clampedCount = Math.min(9999, rawVal);
+            if (extraCountInput) extraCountInput.value = String(clampedCount);
+            startExamStudy(true, clampedCount);
         });
     }
 }
@@ -2290,11 +2336,16 @@ async function handleSaveExamFile() {
 
 function updateExamSaveStatus(customMessage) {
     const el = document.getElementById('examSaveStatus');
+    const searchHintEl = document.getElementById('examSearchSaveHint');
     const studySaveBtn = document.getElementById('btnSaveExamInStudy');
     if (customMessage) {
         if (el) {
             el.textContent = customMessage;
             el.classList.remove('is-dirty');
+        }
+        if (searchHintEl) {
+            searchHintEl.textContent = customMessage;
+            searchHintEl.classList.remove('is-dirty');
         }
         if (studySaveBtn) {
             studySaveBtn.classList.remove('has-unsaved');
@@ -2303,6 +2354,7 @@ function updateExamSaveStatus(customMessage) {
     }
     if (!window.FlashcardsStorage) {
         if (el) el.textContent = '파일을 불러와 학습을 시작하세요';
+        if (searchHintEl) searchHintEl.textContent = '';
         if (studySaveBtn) studySaveBtn.classList.remove('has-unsaved');
         return;
     }
@@ -2310,17 +2362,21 @@ function updateExamSaveStatus(customMessage) {
     if (studySaveBtn) {
         studySaveBtn.classList.toggle('has-unsaved', Boolean(st && st.hasUnsavedChanges));
     }
-    if (!el) return;
-    if (st.hasUnsavedChanges) {
-        el.innerHTML = `<span class="unsaved-dot"></span>저장되지 않은 변경사항${st.activeFileName ? ` (${escapeHtml(st.activeFileName)})` : ''}`;
-        el.classList.add('is-dirty');
-    } else if (st.activeFileName) {
-        el.textContent = `연결됨: ${st.activeFileName}${st.hasHandle ? ' (덮어쓰기 가능)' : ''}`;
-        el.classList.remove('is-dirty');
-    } else {
-        el.textContent = '파일을 불러와 학습을 시작하세요';
-        el.classList.remove('is-dirty');
-    }
+    const applyStatusTo = (node, includeDefault) => {
+        if (!node) return;
+        if (st.hasUnsavedChanges) {
+            node.innerHTML = `<span class="unsaved-dot"></span>저장되지 않은 변경사항${st.activeFileName ? ` (${escapeHtml(st.activeFileName)})` : ''}`;
+            node.classList.add('is-dirty');
+        } else if (st.activeFileName) {
+            node.textContent = `연결됨: ${st.activeFileName}${st.hasHandle ? ' (덮어쓰기 가능)' : ''}`;
+            node.classList.remove('is-dirty');
+        } else {
+            node.textContent = includeDefault ? '파일을 불러와 학습을 시작하세요' : '';
+            node.classList.remove('is-dirty');
+        }
+    };
+    applyStatusTo(el, true);
+    applyStatusTo(searchHintEl, false);
 }
 
 function applyDDayBadgeStyle(el, daysLeft, label) {
@@ -2441,20 +2497,20 @@ function renderExamDashboard() {
     updateExamSaveStatus();
 }
 
-function startExamStudy(isExtra) {
+function startExamStudy(isExtra, extraCount) {
     if (!window.FlashcardsExam || examCards.length === 0) return;
 
     const existing = getResumableExamSession();
     if (isExtra && existing) {
         examSession = existing;
-        examSession.dailyQuota += examSettings.dailyQuota;
+        const addCount = (Number.isFinite(extraCount) && extraCount >= 1) ? extraCount : examSettings.dailyQuota;
+        examSession.dailyQuota = Math.max(examSession.dailyQuota, examSession.primaryCompleted) + addCount;
         examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
         examSession.extraSessionsCompleted = (examSession.extraSessionsCompleted || 0) + 1;
         examSession.currentItem = window.FlashcardsExam.pickNextItem(examCards, examSettings, examSession);
         syncExamTextareaFromState();
     } else if (existing && existing.currentItem) {
         examSession = existing;
-        examSession.dailyQuota = examSettings.dailyQuota;
         examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
     } else if (existing && !existing.currentItem) {
         examSession = existing;
@@ -2652,12 +2708,16 @@ function renderCurrentExamCard() {
     const btnPrevEl = document.getElementById('btnPrev');
     const btnNextEl = document.getElementById('btnNext');
     const btnUndoEl = document.getElementById('btnUndoExam');
+    const btnSearchStudyEl = document.getElementById('btnSearchExamInStudy');
     const btnSaveStudyEl = document.getElementById('btnSaveExamInStudy');
     if (btnPrevEl) btnPrevEl.style.display = 'none';
     if (btnNextEl) btnNextEl.style.display = 'none';
     if (btnUndoEl) {
         btnUndoEl.style.display = 'inline-flex';
         btnUndoEl.disabled = examUndoStack.length === 0;
+    }
+    if (btnSearchStudyEl) {
+        btnSearchStudyEl.style.display = 'inline-flex';
     }
     if (btnSaveStudyEl) {
         btnSaveStudyEl.style.display = 'inline-flex';
@@ -2930,9 +2990,44 @@ function initEditCardModalListeners() {
 }
 
 function openEditCardModal() {
+    if (studyMode === 'exam' && window.FlashcardsExam && examSession && examSession.currentItem) {
+        openEditCardModalForExamCard(examSession.currentItem.cardId, 'study-exam');
+        return;
+    }
     const modal = document.getElementById('editCardModal');
     if (!modal) return;
+    if (!(studyList.length > 0 && currentIndex < studyList.length)) return;
+
+    editingCardContext = { source: 'study-normal', index: currentIndex };
     wasFlippedBeforeEdit = isCardFlipped();
+
+    const subjWrap = document.getElementById('editSubjectWrap');
+    const expWrap = document.getElementById('editExplanationWrap');
+    const qInput = document.getElementById('editCardQuestion');
+    const aInput = document.getElementById('editCardAnswer');
+    const qLabel = document.getElementById('editCardQuestionLabel');
+    const aLabel = document.getElementById('editCardAnswerLabel');
+    const card = studyList[currentIndex];
+
+    if (subjWrap) subjWrap.style.display = 'none';
+    if (expWrap) expWrap.style.display = 'none';
+    if (qLabel) qLabel.textContent = '1면 (질문)';
+    if (aLabel) aLabel.textContent = '2면 (답변)';
+    if (qInput) qInput.value = card.question || '';
+    if (aInput) aInput.value = card.answer || '';
+
+    showEditCardDialog(modal, qInput);
+}
+
+function openEditCardModalForExamCard(cardId, source) {
+    if (!window.FlashcardsExam || !cardId) return;
+    const modal = document.getElementById('editCardModal');
+    if (!modal) return;
+    const card = examCards.find(c => c.id === cardId);
+    if (!card) return;
+
+    editingCardContext = { source: source || 'search-exam', cardId: card.id };
+    wasFlippedBeforeEdit = source === 'study-exam' ? isCardFlipped() : false;
 
     const subjWrap = document.getElementById('editSubjectWrap');
     const expWrap = document.getElementById('editExplanationWrap');
@@ -2943,29 +3038,19 @@ function openEditCardModal() {
     const qLabel = document.getElementById('editCardQuestionLabel');
     const aLabel = document.getElementById('editCardAnswerLabel');
 
-    if (studyMode === 'exam' && window.FlashcardsExam && examSession && examSession.currentItem) {
-        const card = examCards.find(c => c.id === examSession.currentItem.cardId);
-        if (!card) return;
-        if (subjWrap) subjWrap.style.display = 'flex';
-        if (expWrap) expWrap.style.display = 'flex';
-        if (qLabel) qLabel.textContent = '문제';
-        if (aLabel) aLabel.textContent = '정답';
-        if (subjInput) subjInput.value = card.subject || '';
-        if (qInput) qInput.value = card.question || '';
-        if (aInput) aInput.value = card.answer || '';
-        if (expInput) expInput.value = card.explanation || '';
-    } else if (studyList.length > 0 && currentIndex < studyList.length) {
-        const card = studyList[currentIndex];
-        if (subjWrap) subjWrap.style.display = 'none';
-        if (expWrap) expWrap.style.display = 'none';
-        if (qLabel) qLabel.textContent = '1면 (질문)';
-        if (aLabel) aLabel.textContent = '2면 (답변)';
-        if (qInput) qInput.value = card.question || '';
-        if (aInput) aInput.value = card.answer || '';
-    } else {
-        return;
-    }
+    if (subjWrap) subjWrap.style.display = 'flex';
+    if (expWrap) expWrap.style.display = 'flex';
+    if (qLabel) qLabel.textContent = '문제';
+    if (aLabel) aLabel.textContent = '정답';
+    if (subjInput) subjInput.value = card.subject || '';
+    if (qInput) qInput.value = card.question || '';
+    if (aInput) aInput.value = card.answer || '';
+    if (expInput) expInput.value = card.explanation || '';
 
+    showEditCardDialog(modal, qInput);
+}
+
+function showEditCardDialog(modal, qInput) {
     if (typeof modal.showModal === 'function') {
         modal.showModal();
     } else {
@@ -2988,12 +3073,39 @@ function openEditCardModal() {
 function closeEditCardModal() {
     const modal = document.getElementById('editCardModal');
     pendingFormatSelection = null;
+    editingCardContext = null;
     if (!modal) return;
     if (typeof modal.close === 'function') {
         modal.close();
     } else {
         modal.removeAttribute('open');
     }
+}
+
+function remapExamUndoCardId(oldId, newId) {
+    if (!oldId || !newId || oldId === newId || !Array.isArray(examUndoStack)) return;
+    examUndoStack.forEach((snap) => {
+        if (!snap) return;
+        if (snap.cardId === oldId) snap.cardId = newId;
+        const s = snap.session;
+        if (!s) return;
+        if (s.currentItem && s.currentItem.cardId === oldId) {
+            s.currentItem.cardId = newId;
+        }
+        if (Array.isArray(s.retryQueue)) {
+            s.retryQueue.forEach((r) => {
+                if (r && r.cardId === oldId) r.cardId = newId;
+            });
+        }
+        if (s.lastStepByCard && Object.prototype.hasOwnProperty.call(s.lastStepByCard, oldId)) {
+            s.lastStepByCard[newId] = s.lastStepByCard[oldId];
+            delete s.lastStepByCard[oldId];
+        }
+        if (s.tieBreakByCard && Object.prototype.hasOwnProperty.call(s.tieBreakByCard, oldId)) {
+            s.tieBreakByCard[newId] = s.tieBreakByCard[oldId];
+            delete s.tieBreakByCard[oldId];
+        }
+    });
 }
 
 function applyEditCard() {
@@ -3009,30 +3121,63 @@ function applyEditCard() {
         return;
     }
 
-    if (studyMode === 'exam' && window.FlashcardsExam && examSession && examSession.currentItem) {
+    const ctx = editingCardContext;
+    if (ctx && (ctx.source === 'study-exam' || ctx.source === 'search-exam') && window.FlashcardsExam) {
+        const oldId = ctx.cardId;
+        const source = ctx.source;
         const newExp = expInput ? expInput.value.trim() : '';
         const newSubj = subjInput ? subjInput.value.trim() : '';
-        const updated = window.FlashcardsExam.updateCardContent(examCards, examSession, examSession.currentItem.cardId, {
+        const updated = window.FlashcardsExam.updateCardContent(examCards, examSession, oldId, {
             question: newQ,
             answer: newA,
             explanation: newExp,
             subject: newSubj
         });
         if (!updated) return;
+        if (updated.id !== oldId) {
+            remapExamUndoCardId(oldId, updated.id);
+        }
         markExamDirty();
         closeEditCardModal();
-        renderCurrentExamCard();
-        if (wasFlippedBeforeEdit) {
-            const cardInner = document.getElementById('cardInner');
-            if (cardInner) cardInner.classList.add('flipped');
-            updateFeedbackControlsVisibility();
+
+        if (source === 'search-exam') {
+            populateSearchSubjectFilter();
+            renderExamSearchResults();
+            renderExamDashboard();
+            updateStartButtonCount();
+            const studyView = document.getElementById('studyView');
+            if (
+                studyView &&
+                studyView.style.display === 'block' &&
+                examSession &&
+                examSession.currentItem &&
+                examSession.currentItem.cardId === updated.id
+            ) {
+                const flippedNow = isCardFlipped();
+                renderCurrentExamCard();
+                if (flippedNow) {
+                    const cardInner = document.getElementById('cardInner');
+                    if (cardInner) cardInner.classList.add('flipped');
+                    updateFeedbackControlsVisibility();
+                }
+            }
+        } else {
+            renderCurrentExamCard();
+            if (wasFlippedBeforeEdit) {
+                const cardInner = document.getElementById('cardInner');
+                if (cardInner) cardInner.classList.add('flipped');
+                updateFeedbackControlsVisibility();
+            }
         }
     } else if (studyList.length > 0 && currentIndex < studyList.length) {
-        studyList[currentIndex].question = newQ;
-        studyList[currentIndex].answer = newA;
-        if (currentChunkCards[currentIndex]) {
-            currentChunkCards[currentIndex].question = newQ;
-            currentChunkCards[currentIndex].answer = newA;
+        const idx = (ctx && ctx.source === 'study-normal') ? ctx.index : currentIndex;
+        if (studyList[idx]) {
+            studyList[idx].question = newQ;
+            studyList[idx].answer = newA;
+        }
+        if (currentChunkCards[idx]) {
+            currentChunkCards[idx].question = newQ;
+            currentChunkCards[idx].answer = newA;
         }
         closeEditCardModal();
         renderCurrentCard();
@@ -3042,6 +3187,250 @@ function applyEditCard() {
             updateFeedbackControlsVisibility();
         }
     }
+}
+
+// 11. Card Search Modal Controller (Exam Mode)
+function initSearchCardsModalListeners() {
+    const modal = document.getElementById('searchCardsModal');
+    const btnClose = document.getElementById('btnCloseSearchCards');
+    const btnDone = document.getElementById('btnDoneSearchCards');
+    const btnSave = document.getElementById('btnSaveExamFromSearch');
+    const searchInput = document.getElementById('examSearchInput');
+    const subjectFilter = document.getElementById('examSearchSubjectFilter');
+    const resultsEl = document.getElementById('examSearchResults');
+
+    if (btnClose) btnClose.addEventListener('click', closeSearchCardsModal);
+    if (btnDone) btnDone.addEventListener('click', closeSearchCardsModal);
+    if (btnSave) btnSave.addEventListener('click', handleSaveExamFile);
+
+    if (searchInput) {
+        searchInput.addEventListener('input', () => {
+            if (examSearchDebounceTimer) clearTimeout(examSearchDebounceTimer);
+            examSearchDebounceTimer = setTimeout(() => {
+                examSearchVisibleLimit = 100;
+                renderExamSearchResults();
+            }, 120);
+        });
+    }
+
+    if (subjectFilter) {
+        subjectFilter.addEventListener('change', () => {
+            examSearchVisibleLimit = 100;
+            renderExamSearchResults();
+        });
+    }
+
+    if (resultsEl) {
+        resultsEl.addEventListener('click', (event) => {
+            const editBtn = event.target.closest('.btn-search-edit-card');
+            if (editBtn) {
+                const cardId = editBtn.getAttribute('data-card-id');
+                if (cardId) openEditCardModalForExamCard(cardId, 'search-exam');
+                return;
+            }
+            const loadMoreBtn = event.target.closest('#btnSearchLoadMore');
+            if (loadMoreBtn) {
+                examSearchVisibleLimit += 100;
+                renderExamSearchResults();
+            }
+        });
+    }
+
+    if (modal && typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+        modal.addEventListener('click', (event) => {
+            if (event.target !== modal) return;
+            const rect = modal.getBoundingClientRect();
+            const isInside = (
+                rect.top <= event.clientY &&
+                event.clientY <= rect.top + rect.height &&
+                rect.left <= event.clientX &&
+                event.clientX <= rect.left + rect.width
+            );
+            if (!isInside) closeSearchCardsModal();
+        });
+    }
+}
+
+function populateSearchSubjectFilter() {
+    const select = document.getElementById('examSearchSubjectFilter');
+    if (!select || !window.FlashcardsExam) return;
+    const prevValue = select.value;
+    const subs = window.FlashcardsExam.getAvailableSubjects(examCards);
+    const allOpt = `<option value="">전체 과목 (${examCards.length}장)</option>`;
+    const subOpts = subs.map((s) =>
+        `<option value="${escapeHtml(s.key)}">${escapeHtml(s.label)} (${s.count}장)</option>`
+    ).join('');
+    select.innerHTML = allOpt + subOpts;
+    select.value = subs.some(s => s.key === prevValue) ? prevValue : '';
+}
+
+function openSearchCardsModal() {
+    if (!window.FlashcardsExam || examCards.length === 0) return;
+    const modal = document.getElementById('searchCardsModal');
+    if (!modal) return;
+    const searchInput = document.getElementById('examSearchInput');
+
+    examSearchVisibleLimit = 100;
+    populateSearchSubjectFilter();
+    updateExamSaveStatus();
+
+    if (typeof modal.showModal === 'function') {
+        modal.showModal();
+    } else {
+        modal.setAttribute('open', '');
+    }
+
+    renderExamSearchResults();
+    if (searchInput) {
+        searchInput.focus();
+        searchInput.select();
+    }
+}
+
+function closeSearchCardsModal() {
+    const modal = document.getElementById('searchCardsModal');
+    if (!modal) return;
+    if (typeof modal.close === 'function') {
+        modal.close();
+    } else {
+        modal.removeAttribute('open');
+    }
+}
+
+function escapeRegExp(str) {
+    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function highlightTermsInElement(rootEl, terms) {
+    if (!rootEl || !Array.isArray(terms) || terms.length === 0) return;
+    const uniqueSorted = Array.from(new Set(terms.map(t => t.toLowerCase()).filter(Boolean)))
+        .sort((a, b) => b.length - a.length);
+    if (uniqueSorted.length === 0) return;
+
+    const regex = new RegExp(`(${uniqueSorted.map(escapeRegExp).join('|')})`, 'gi');
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+            const parent = node.parentElement;
+            if (!parent) return NodeFilter.FILTER_REJECT;
+            if (parent.closest('.katex, mark, script, style')) return NodeFilter.FILTER_REJECT;
+            if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_SKIP;
+            return NodeFilter.FILTER_ACCEPT;
+        }
+    });
+
+    const textNodes = [];
+    let current;
+    while ((current = walker.nextNode())) {
+        textNodes.push(current);
+    }
+
+    textNodes.forEach((node) => {
+        const text = node.nodeValue;
+        regex.lastIndex = 0;
+        if (!regex.test(text)) return;
+        regex.lastIndex = 0;
+
+        const frag = document.createDocumentFragment();
+        let lastIdx = 0;
+        let match;
+        while ((match = regex.exec(text)) !== null) {
+            if (match.index > lastIdx) {
+                frag.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+            }
+            const mark = document.createElement('mark');
+            mark.className = 'search-hl';
+            mark.textContent = match[0];
+            frag.appendChild(mark);
+            lastIdx = regex.lastIndex;
+            if (match[0].length === 0) regex.lastIndex++;
+        }
+        if (lastIdx < text.length) {
+            frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+        }
+        if (node.parentNode) {
+            node.parentNode.replaceChild(frag, node);
+        }
+    });
+}
+
+function renderExamSearchResults() {
+    if (!window.FlashcardsExam) return;
+    const searchInput = document.getElementById('examSearchInput');
+    const subjectFilter = document.getElementById('examSearchSubjectFilter');
+    const metaEl = document.getElementById('examSearchMeta');
+    const resultsEl = document.getElementById('examSearchResults');
+    if (!resultsEl) return;
+
+    const query = searchInput ? searchInput.value.trim() : '';
+    const subjectKey = subjectFilter ? subjectFilter.value : '';
+
+    if (!query) {
+        if (metaEl) metaEl.textContent = `전체 ${examCards.length}장`;
+        resultsEl.innerHTML = `<div class="search-empty-state">검색할 단어를 입력하세요.<br>문제·정답·해설·과목명에서 검색하며, 공백으로 여러 단어를 입력하면 모두 포함된 카드를 찾습니다.</div>`;
+        return;
+    }
+
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = window.FlashcardsExam.searchExamCards(examCards, query, subjectKey);
+
+    if (metaEl) {
+        metaEl.textContent = `검색 결과 ${matches.length}건 / 전체 ${examCards.length}장`;
+    }
+
+    if (matches.length === 0) {
+        resultsEl.innerHTML = `<div class="search-empty-state">‘<b>${escapeHtml(query)}</b>’을(를) 포함한 카드가 없습니다.</div>`;
+        return;
+    }
+
+    const shownMatches = matches.slice(0, examSearchVisibleLimit);
+    const cardsHtml = shownMatches.map((card) => {
+        const mcqCheck = window.FlashcardsExam.parseMcqQuestion(card.question, card.answer);
+        const hasHighlightedChoice = mcqCheck.isMcq && mcqCheck.options.some(o => o.isCorrect);
+        const questionHtml = window.FlashcardsExam.renderExamQuestionHtml(
+            card.question,
+            card.answer,
+            true,
+            renderMarkdownAndMath,
+            renderInlineMarkdownAndHtml
+        );
+        const answerHtml = (!hasHighlightedChoice && card.answer)
+            ? `<div class="exam-back-answer"><span class="exam-section-tag is-answer">정답</span><div class="exam-answer-content">${renderInlineMarkdownAndHtml(card.answer)}</div></div>`
+            : '';
+        const explanationHtml = card.explanation
+            ? `<div class="exam-back-explanation"><span class="exam-section-tag is-exp">해설</span><div class="exam-exp-content">${renderMarkdownAndMath(card.explanation)}</div></div>`
+            : '';
+        const subjectPill = card.subject
+            ? `<span class="exam-meta-pill is-subject">${escapeHtml(card.subject)}</span>`
+            : '';
+        const goalRate = window.FlashcardsExam.computeGoalRate(card.correctCount, examSettings.targetReps);
+
+        return `
+            <article class="search-result-card">
+                <div class="search-result-header">
+                    <div class="search-result-meta">
+                        <span class="search-result-num">#${(card.orderIndex || 0) + 1}</span>
+                        ${subjectPill}
+                        <span class="exam-meta-pill">출제 ${card.shownCount} · 맞춤 ${card.correctCount}/${examSettings.targetReps} (${goalRate}%)</span>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-mini btn-search-edit-card" data-card-id="${escapeHtml(card.id)}">✏️ 편집</button>
+                </div>
+                <div class="search-result-body">
+                    ${questionHtml}
+                    ${answerHtml}
+                    ${explanationHtml}
+                </div>
+            </article>
+        `;
+    }).join('');
+
+    const remaining = matches.length - shownMatches.length;
+    const loadMoreHtml = remaining > 0
+        ? `<div class="search-load-more-wrap"><button type="button" id="btnSearchLoadMore" class="btn btn-secondary btn-mini">더 보기 (${remaining}건 남음)</button></div>`
+        : '';
+
+    resultsEl.innerHTML = cardsHtml + loadMoreHtml;
+    renderKaTeXInElement(resultsEl);
+    highlightTermsInElement(resultsEl, terms);
 }
 
 function markExamCard(result) {
@@ -3145,15 +3534,27 @@ function showExamStats() {
     }
 
     const btnSaveExamStats = document.getElementById('btnSaveExamFromStats');
+    const examExtraControls = document.getElementById('examExtraControls');
+    const extraCountInput = document.getElementById('examExtraCountInput');
     const btnContinueExtra = document.getElementById('btnExamContinueExtra');
+    const btnBackFromStats = document.getElementById('btnBackFromStats');
     const btnNextChunk = document.getElementById('btnNextChunk');
     const btnRestart = document.getElementById('btnRestart');
     const btnFailed = document.getElementById('btnStudyFailed');
 
     if (btnSaveExamStats) btnSaveExamStats.style.display = 'inline-flex';
+    const showExtra = analytics.masteredCount < analytics.totalCards || analytics.isFinalMode;
+    if (examExtraControls) {
+        examExtraControls.style.display = showExtra ? 'inline-flex' : 'none';
+    }
+    if (extraCountInput) {
+        extraCountInput.value = String(examSettings.dailyQuota);
+    }
     if (btnContinueExtra) {
-        btnContinueExtra.style.display = (analytics.masteredCount < analytics.totalCards || analytics.isFinalMode) ? 'inline-flex' : 'none';
-        btnContinueExtra.textContent = `➕ 오늘 ${examSettings.dailyQuota}장 더 풀기`;
+        btnContinueExtra.textContent = '➕ 더 풀기';
+    }
+    if (btnBackFromStats) {
+        btnBackFromStats.textContent = '대시보드로 돌아가기';
     }
     if (btnNextChunk) btnNextChunk.style.display = 'none';
     if (btnRestart) btnRestart.style.display = 'none';
