@@ -2290,17 +2290,27 @@ async function handleSaveExamFile() {
 
 function updateExamSaveStatus(customMessage) {
     const el = document.getElementById('examSaveStatus');
-    if (!el) return;
+    const studySaveBtn = document.getElementById('btnSaveExamInStudy');
     if (customMessage) {
-        el.textContent = customMessage;
-        el.classList.remove('is-dirty');
+        if (el) {
+            el.textContent = customMessage;
+            el.classList.remove('is-dirty');
+        }
+        if (studySaveBtn) {
+            studySaveBtn.classList.remove('has-unsaved');
+        }
         return;
     }
     if (!window.FlashcardsStorage) {
-        el.textContent = '파일을 불러와 학습을 시작하세요';
+        if (el) el.textContent = '파일을 불러와 학습을 시작하세요';
+        if (studySaveBtn) studySaveBtn.classList.remove('has-unsaved');
         return;
     }
     const st = window.FlashcardsStorage.getStatus();
+    if (studySaveBtn) {
+        studySaveBtn.classList.toggle('has-unsaved', Boolean(st && st.hasUnsavedChanges));
+    }
+    if (!el) return;
     if (st.hasUnsavedChanges) {
         el.innerHTML = `<span class="unsaved-dot"></span>저장되지 않은 변경사항${st.activeFileName ? ` (${escapeHtml(st.activeFileName)})` : ''}`;
         el.classList.add('is-dirty');
@@ -2655,17 +2665,254 @@ function renderCurrentExamCard() {
 }
 
 // 10. Card Edit Modal Controller
+const EDIT_FORMAT_SPECS = {
+    bold: { open: '<b>', close: '</b>' },
+    underline: { open: '<u>', close: '</u>' },
+    math: { open: '$', close: '$' }
+};
+const EDIT_FIELD_IDS = ['editCardSubject', 'editCardQuestion', 'editCardAnswer', 'editCardExplanation'];
+let lastEditSelection = { el: null, start: 0, end: 0 };
+let pendingFormatSelection = null;
+
+function isEditFieldElement(el) {
+    return Boolean(el && EDIT_FIELD_IDS.includes(el.id));
+}
+
+function captureEditSelection(el) {
+    if (!isEditFieldElement(el) || typeof el.selectionStart !== 'number') return;
+    lastEditSelection = {
+        el,
+        start: el.selectionStart,
+        end: typeof el.selectionEnd === 'number' ? el.selectionEnd : el.selectionStart
+    };
+    updateEditFormatToolbarState();
+}
+
+function getWrapState(value, start, end, spec) {
+    if (!spec) return null;
+    const openLen = spec.open.length;
+    const closeLen = spec.close.length;
+
+    if (
+        start >= openLen &&
+        value.slice(start - openLen, start) === spec.open &&
+        value.slice(end, end + closeLen) === spec.close
+    ) {
+        return 'outside';
+    }
+
+    if (end > start) {
+        const selected = value.slice(start, end);
+        if (
+            selected.length >= openLen + closeLen &&
+            selected.startsWith(spec.open) &&
+            selected.endsWith(spec.close)
+        ) {
+            const inner = selected.slice(openLen, selected.length - closeLen);
+            if (!inner.includes(spec.close)) {
+                return 'inside';
+            }
+        }
+    }
+
+    return null;
+}
+
+function updateEditFormatToolbarState() {
+    const toolbar = document.getElementById('editFormatToolbar');
+    const statusEl = document.getElementById('editFormatStatus');
+    if (!toolbar) return;
+
+    let sel = lastEditSelection;
+    if (isEditFieldElement(document.activeElement) && typeof document.activeElement.selectionStart === 'number') {
+        sel = {
+            el: document.activeElement,
+            start: document.activeElement.selectionStart,
+            end: typeof document.activeElement.selectionEnd === 'number'
+                ? document.activeElement.selectionEnd
+                : document.activeElement.selectionStart
+        };
+    }
+
+    const hasEl = Boolean(sel && isEditFieldElement(sel.el));
+    const start = hasEl ? Math.max(0, Math.min(sel.start, sel.el.value.length)) : 0;
+    const end = hasEl ? Math.max(start, Math.min(sel.end, sel.el.value.length)) : 0;
+    const hasSelection = hasEl && end > start;
+
+    toolbar.classList.toggle('has-selection', hasSelection);
+    if (statusEl) {
+        statusEl.textContent = hasSelection ? `선택됨 (${end - start}자)` : '텍스트 선택 후 탭';
+    }
+
+    toolbar.querySelectorAll('[data-format]').forEach((btn) => {
+        const spec = EDIT_FORMAT_SPECS[btn.dataset.format];
+        const isActive = Boolean(hasEl && spec && getWrapState(sel.el.value, start, end, spec) !== null);
+        btn.classList.toggle('is-active', isActive);
+    });
+}
+
+function applyEditFormat(formatKey) {
+    const spec = EDIT_FORMAT_SPECS[formatKey];
+    if (!spec) return;
+
+    let target = null;
+    const active = document.activeElement;
+    if (isEditFieldElement(active) && typeof active.selectionStart === 'number' && active.selectionEnd > active.selectionStart) {
+        target = { el: active, start: active.selectionStart, end: active.selectionEnd };
+    } else if (
+        pendingFormatSelection &&
+        (Date.now() - pendingFormatSelection.ts) < 1200 &&
+        isEditFieldElement(pendingFormatSelection.el)
+    ) {
+        target = {
+            el: pendingFormatSelection.el,
+            start: pendingFormatSelection.start,
+            end: pendingFormatSelection.end
+        };
+    } else if (isEditFieldElement(active) && typeof active.selectionStart === 'number') {
+        target = {
+            el: active,
+            start: active.selectionStart,
+            end: typeof active.selectionEnd === 'number' ? active.selectionEnd : active.selectionStart
+        };
+    } else if (isEditFieldElement(lastEditSelection.el)) {
+        target = {
+            el: lastEditSelection.el,
+            start: lastEditSelection.start,
+            end: lastEditSelection.end
+        };
+    } else {
+        const fallback = document.getElementById('editCardQuestion');
+        if (!fallback) return;
+        const len = fallback.value.length;
+        target = { el: fallback, start: len, end: len };
+    }
+
+    pendingFormatSelection = null;
+
+    const el = target.el;
+    const value = el.value;
+    const start = Math.max(0, Math.min(target.start, value.length));
+    const end = Math.max(start, Math.min(target.end, value.length));
+    const selected = value.slice(start, end);
+    const wrapState = getWrapState(value, start, end, spec);
+    const openLen = spec.open.length;
+    const closeLen = spec.close.length;
+
+    let replaceStart = start;
+    let replaceEnd = end;
+    let replacement = '';
+    let newStart = start;
+    let newEnd = end;
+
+    if (start === end) {
+        if (wrapState === 'outside') {
+            replaceStart = start - openLen;
+            replaceEnd = end + closeLen;
+            replacement = '';
+            newStart = start - openLen;
+            newEnd = newStart;
+        } else {
+            replacement = spec.open + spec.close;
+            newStart = start + openLen;
+            newEnd = newStart;
+        }
+    } else if (wrapState === 'outside') {
+        replaceStart = start - openLen;
+        replaceEnd = end + closeLen;
+        replacement = selected;
+        newStart = start - openLen;
+        newEnd = end - openLen;
+    } else if (wrapState === 'inside') {
+        const inner = selected.slice(openLen, selected.length - closeLen);
+        replacement = inner;
+        newStart = start;
+        newEnd = start + inner.length;
+    } else {
+        replacement = spec.open + selected + spec.close;
+        newStart = start + openLen;
+        newEnd = end + openLen;
+    }
+
+    const prevScrollTop = el.scrollTop;
+    if (typeof el.setRangeText === 'function') {
+        el.setRangeText(replacement, replaceStart, replaceEnd, 'preserve');
+    } else {
+        el.value = value.slice(0, replaceStart) + replacement + value.slice(replaceEnd);
+    }
+
+    try {
+        el.focus({ preventScroll: true });
+    } catch (_) {
+        el.focus();
+    }
+    if (typeof el.setSelectionRange === 'function') {
+        el.setSelectionRange(newStart, newEnd);
+    }
+    el.scrollTop = prevScrollTop;
+
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    lastEditSelection = { el, start: newStart, end: newEnd };
+    updateEditFormatToolbarState();
+}
+
 function initEditCardModalListeners() {
     const modal = document.getElementById('editCardModal');
     const btnClose = document.getElementById('btnCloseEditCard');
     const btnCancel = document.getElementById('btnCancelEditCard');
     const btnApply = document.getElementById('btnApplyEditCard');
-    const btnApplyAndSave = document.getElementById('btnApplyAndSaveEditCard');
+    const toolbar = document.getElementById('editFormatToolbar');
 
     if (btnClose) btnClose.addEventListener('click', closeEditCardModal);
     if (btnCancel) btnCancel.addEventListener('click', closeEditCardModal);
-    if (btnApply) btnApply.addEventListener('click', () => applyEditCard(false));
-    if (btnApplyAndSave) btnApplyAndSave.addEventListener('click', () => applyEditCard(true));
+    if (btnApply) btnApply.addEventListener('click', applyEditCard);
+
+    EDIT_FIELD_IDS.forEach((id) => {
+        const field = document.getElementById(id);
+        if (!field) return;
+        ['focus', 'select', 'keyup', 'mouseup', 'touchend', 'input'].forEach((evt) => {
+            field.addEventListener(evt, () => captureEditSelection(field));
+        });
+    });
+
+    document.addEventListener('selectionchange', () => {
+        if (modal && modal.open && isEditFieldElement(document.activeElement)) {
+            captureEditSelection(document.activeElement);
+        }
+    });
+
+    if (toolbar) {
+        toolbar.querySelectorAll('.edit-format-btn').forEach((btn) => {
+            btn.addEventListener('mousedown', (event) => {
+                event.preventDefault();
+            });
+            btn.addEventListener('pointerdown', (event) => {
+                const active = document.activeElement;
+                if (isEditFieldElement(active) && typeof active.selectionStart === 'number') {
+                    pendingFormatSelection = {
+                        el: active,
+                        start: active.selectionStart,
+                        end: typeof active.selectionEnd === 'number' ? active.selectionEnd : active.selectionStart,
+                        ts: Date.now()
+                    };
+                } else if (isEditFieldElement(lastEditSelection.el)) {
+                    pendingFormatSelection = {
+                        el: lastEditSelection.el,
+                        start: lastEditSelection.start,
+                        end: lastEditSelection.end,
+                        ts: Date.now()
+                    };
+                }
+                if (event.pointerType !== 'touch') {
+                    event.preventDefault();
+                }
+            });
+            btn.addEventListener('click', (event) => {
+                event.preventDefault();
+                applyEditFormat(btn.dataset.format);
+            });
+        });
+    }
 
     if (modal && typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
         modal.addEventListener('click', (event) => {
@@ -2695,14 +2942,12 @@ function openEditCardModal() {
     const expInput = document.getElementById('editCardExplanation');
     const qLabel = document.getElementById('editCardQuestionLabel');
     const aLabel = document.getElementById('editCardAnswerLabel');
-    const btnApplyAndSave = document.getElementById('btnApplyAndSaveEditCard');
 
     if (studyMode === 'exam' && window.FlashcardsExam && examSession && examSession.currentItem) {
         const card = examCards.find(c => c.id === examSession.currentItem.cardId);
         if (!card) return;
         if (subjWrap) subjWrap.style.display = 'flex';
         if (expWrap) expWrap.style.display = 'flex';
-        if (btnApplyAndSave) btnApplyAndSave.style.display = 'inline-flex';
         if (qLabel) qLabel.textContent = '문제';
         if (aLabel) aLabel.textContent = '정답';
         if (subjInput) subjInput.value = card.subject || '';
@@ -2713,7 +2958,6 @@ function openEditCardModal() {
         const card = studyList[currentIndex];
         if (subjWrap) subjWrap.style.display = 'none';
         if (expWrap) expWrap.style.display = 'none';
-        if (btnApplyAndSave) btnApplyAndSave.style.display = 'none';
         if (qLabel) qLabel.textContent = '1면 (질문)';
         if (aLabel) aLabel.textContent = '2면 (답변)';
         if (qInput) qInput.value = card.question || '';
@@ -2727,11 +2971,23 @@ function openEditCardModal() {
     } else {
         modal.setAttribute('open', '');
     }
-    if (qInput) qInput.focus();
+    pendingFormatSelection = null;
+    if (qInput) {
+        qInput.focus();
+        lastEditSelection = {
+            el: qInput,
+            start: typeof qInput.selectionStart === 'number' ? qInput.selectionStart : 0,
+            end: typeof qInput.selectionEnd === 'number' ? qInput.selectionEnd : 0
+        };
+    } else {
+        lastEditSelection = { el: null, start: 0, end: 0 };
+    }
+    updateEditFormatToolbarState();
 }
 
 function closeEditCardModal() {
     const modal = document.getElementById('editCardModal');
+    pendingFormatSelection = null;
     if (!modal) return;
     if (typeof modal.close === 'function') {
         modal.close();
@@ -2740,7 +2996,7 @@ function closeEditCardModal() {
     }
 }
 
-async function applyEditCard(andSave) {
+function applyEditCard() {
     const subjInput = document.getElementById('editCardSubject');
     const qInput = document.getElementById('editCardQuestion');
     const aInput = document.getElementById('editCardAnswer');
@@ -2770,9 +3026,6 @@ async function applyEditCard(andSave) {
             const cardInner = document.getElementById('cardInner');
             if (cardInner) cardInner.classList.add('flipped');
             updateFeedbackControlsVisibility();
-        }
-        if (andSave) {
-            await handleSaveExamFile();
         }
     } else if (studyList.length > 0 && currentIndex < studyList.length) {
         studyList[currentIndex].question = newQ;
