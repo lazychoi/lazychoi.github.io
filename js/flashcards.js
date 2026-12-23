@@ -3725,6 +3725,14 @@ function renderExamSearchResults() {
     highlightTermsInElement(resultsEl, terms);
 }
 
+function scrollStudyViewIntoViewIfNeeded() {
+    const studyView = document.getElementById('studyView');
+    if (!studyView) return;
+    if (studyView.getBoundingClientRect().top < 0) {
+        studyView.scrollIntoView({ block: 'start', behavior: 'auto' });
+    }
+}
+
 function markExamCard(result) {
     if (!window.FlashcardsExam || !examSession || !examSession.currentItem) return;
 
@@ -3743,6 +3751,7 @@ function markExamCard(result) {
     if (outcome.nextItem) {
         transitionCard('next', () => {
             renderCurrentExamCard();
+            scrollStudyViewIntoViewIfNeeded();
         });
     } else {
         showExamStats();
@@ -3762,6 +3771,7 @@ function undoExamGrade() {
         studyView.style.display = 'block';
     }
     renderCurrentExamCard();
+    scrollStudyViewIntoViewIfNeeded();
 }
 
 function showExamStats() {
@@ -3775,6 +3785,7 @@ function showExamStats() {
     document.getElementById('selectionView').style.display = 'none';
     document.getElementById('studyView').style.display = 'none';
     document.getElementById('statsView').style.display = 'block';
+    window.scrollTo(0, 0);
 
     document.getElementById('statTotal').textContent = totalDone;
     document.getElementById('statKnown').textContent = known;

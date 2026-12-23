@@ -2462,16 +2462,93 @@
   text-align: center;
 }
 
-/* 시험 카드 레이아웃 (긴 객관식 문항 스크롤 클리핑 방지) */
-.card-perspective.is-exam-card {
-  height: clamp(410px, calc(100dvh - 300px), 600px);
+/* 시험 카드 레이아웃 (콘텐츠 길이에 따라 카드·페이지 세로 확장, 내부 스크롤바 제거) */
+.card-perspective.is-exam-card,
+.card-perspective.is-exam-card.has-image-card {
+  height: auto;
+  min-height: 0;
 }
 
-.card-perspective.is-exam-card .card-face {
+.card-perspective.is-exam-card .card-inner {
+  height: auto;
+}
+
+.card-perspective.is-exam-card .card-face,
+.card-perspective.is-exam-card.has-image-card .card-face {
   padding: 22px 26px;
   justify-content: flex-start;
   align-items: stretch;
   text-align: left;
+  min-height: clamp(410px, calc(100dvh - 300px), 600px);
+}
+
+.card-perspective.is-exam-card .card-front {
+  transform: rotateY(0deg);
+}
+
+/* 현재 보이는 면이 카드 높이를 결정 (숨겨진 뒷면의 긴 해설이 앞면 높이를 늘리지 않도록 분리) */
+.card-perspective.is-exam-card .card-inner:not(.flipped) .card-front,
+.card-perspective.is-exam-card .card-inner.flipped .card-back,
+.card-perspective.is-exam-card.has-image-card .card-inner:not(.flipped) .card-front,
+.card-perspective.is-exam-card.has-image-card .card-inner.flipped .card-back:not(.card-back-image-only) {
+  position: relative;
+  height: auto;
+  overflow: visible;
+}
+
+.card-perspective.is-exam-card .card-inner:not(.flipped) .card-back,
+.card-perspective.is-exam-card .card-inner.flipped .card-front,
+.card-perspective.is-exam-card.has-image-card .card-inner:not(.flipped) .card-back:not(.card-back-image-only),
+.card-perspective.is-exam-card.has-image-card .card-inner.flipped .card-front {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.card-perspective.is-exam-card .card-back-meaning,
+.card-perspective.is-exam-card.has-image-card .card-back:not(.card-back-image-only) .card-back-meaning {
+  overflow: visible;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+/* 이미지 포함 시험 카드도 내부 스크롤 없이 세로 자동 확장 */
+.card-perspective.is-exam-card.has-image-card .card-front-title {
+  height: auto;
+  display: block;
+}
+
+.card-perspective.is-exam-card.has-image-card .card-back:not(.card-back-image-only) .card-back-header {
+  max-height: none;
+  display: block;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+}
+
+.card-perspective.is-exam-card.has-image-card .card-back:not(.card-back-image-only) .card-back-term {
+  max-height: none;
+  display: block;
+}
+
+.card-perspective.is-exam-card.has-image-card .image-container,
+.card-perspective.is-exam-card.has-image-card .card-back:not(.card-back-image-only) .card-back-term .image-container {
+  height: auto;
+  max-height: none;
+  margin: 0.25rem 0;
+}
+
+.card-perspective.is-exam-card.has-image-card .term-image,
+.card-perspective.is-exam-card.has-image-card .card-front-title img,
+.card-perspective.is-exam-card.has-image-card .card-back:not(.card-back-image-only) .card-back-term img {
+  height: auto;
+  max-height: min(50dvh, 420px);
+  width: auto;
+  max-width: 100%;
 }
 
 .card-perspective.is-exam-card .card-front-title {
@@ -2688,6 +2765,7 @@
   border-radius: 10px;
   background: rgba(37, 99, 235, 0.04);
   border: 1px solid rgba(37, 99, 235, 0.14);
+  min-width: 0;
 }
 
 .exam-section-tag {
@@ -2865,12 +2943,21 @@
     flex: 1 1 auto;
   }
 
-  .card-perspective.is-exam-card {
-    height: clamp(360px, calc(100dvh - 305px), 520px);
+  .card-perspective.is-exam-card,
+  .card-perspective.is-exam-card.has-image-card {
+    height: auto;
+    min-height: 0;
   }
 
-  .card-perspective.is-exam-card .card-face {
+  .card-perspective.is-exam-card .card-face,
+  .card-perspective.is-exam-card.has-image-card .card-face {
+    min-height: clamp(360px, calc(100dvh - 305px), 520px);
     padding: 16px 14px;
+  }
+
+  .card-perspective.is-exam-card .card-inner:not(.flipped) .card-back,
+  .card-perspective.is-exam-card .card-inner.flipped .card-front {
+    min-height: 0;
   }
 
   .exam-mcq-stem,
