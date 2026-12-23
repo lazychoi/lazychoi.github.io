@@ -2764,6 +2764,10 @@ const EDIT_FORMAT_SPECS = {
 const EDIT_FIELD_IDS = ['editCardSubject', 'editCardQuestion', 'editCardAnswer', 'editCardExplanation'];
 let lastEditSelection = { el: null, start: 0, end: 0 };
 let pendingFormatSelection = null;
+let editFormatMirrorEl = null;
+let editFormatPopoverRaf = 0;
+let isMouseSelectingInEditField = false;
+let suppressPopoverHideUntil = 0;
 
 function isEditFieldElement(el) {
     return Boolean(el && EDIT_FIELD_IDS.includes(el.id));
@@ -2776,7 +2780,241 @@ function captureEditSelection(el) {
         start: el.selectionStart,
         end: typeof el.selectionEnd === 'number' ? el.selectionEnd : el.selectionStart
     };
-    updateEditFormatToolbarState();
+    updateEditFormatPopover();
+}
+
+function getEditSelectionCoords(el, start, end) {
+    if (!el || typeof el.value !== 'string') return null;
+    if (!editFormatMirrorEl) {
+        editFormatMirrorEl = document.createElement('div');
+        editFormatMirrorEl.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(editFormatMirrorEl);
+    }
+    const mirror = editFormatMirrorEl;
+    const cs = window.getComputedStyle(el);
+    const isTextarea = el.tagName === 'TEXTAREA';
+    const borderL = parseFloat(cs.borderLeftWidth) || 0;
+    const borderR = parseFloat(cs.borderRightWidth) || 0;
+    const borderT = parseFloat(cs.borderTopWidth) || 0;
+    const borderB = parseFloat(cs.borderBottomWidth) || 0;
+
+    Object.assign(mirror.style, {
+        position: 'fixed',
+        top: '-9999px',
+        left: '-9999px',
+        visibility: 'hidden',
+        pointerEvents: 'none',
+        boxSizing: 'border-box',
+        width: `${el.clientWidth + borderL + borderR}px`,
+        height: 'auto',
+        overflow: 'hidden',
+        whiteSpace: isTextarea ? 'pre-wrap' : 'pre',
+        overflowWrap: isTextarea ? (cs.overflowWrap || 'break-word') : 'normal',
+        wordBreak: isTextarea ? (cs.wordBreak || 'normal') : 'normal',
+        fontFamily: cs.fontFamily,
+        fontSize: cs.fontSize,
+        fontWeight: cs.fontWeight,
+        fontStyle: cs.fontStyle,
+        fontVariant: cs.fontVariant,
+        letterSpacing: cs.letterSpacing,
+        wordSpacing: cs.wordSpacing,
+        lineHeight: cs.lineHeight,
+        textTransform: cs.textTransform,
+        textIndent: cs.textIndent,
+        textAlign: cs.textAlign,
+        direction: cs.direction,
+        tabSize: cs.tabSize,
+        paddingTop: cs.paddingTop,
+        paddingRight: cs.paddingRight,
+        paddingBottom: cs.paddingBottom,
+        paddingLeft: cs.paddingLeft,
+        borderTopWidth: `${borderT}px`,
+        borderRightWidth: `${borderR}px`,
+        borderBottomWidth: `${borderB}px`,
+        borderLeftWidth: `${borderL}px`,
+        borderStyle: 'solid'
+    });
+
+    const value = el.value;
+    const before = value.slice(0, start);
+    const selected = value.slice(start, end);
+    const after = value.slice(end) + '\u200b';
+
+    mirror.textContent = '';
+    mirror.appendChild(document.createTextNode(before));
+    const span = document.createElement('span');
+    span.dataset.sel = '1';
+    span.textContent = selected || '\u200b';
+    mirror.appendChild(span);
+    mirror.appendChild(document.createTextNode(after));
+
+    const mirrorRect = mirror.getBoundingClientRect();
+    const rects = span.getClientRects();
+    if (!rects || rects.length === 0) return null;
+
+    const firstRect = rects[0];
+    const lastRect = rects[rects.length - 1];
+    const fieldRect = el.getBoundingClientRect();
+
+    let relTop = firstRect.top - mirrorRect.top - el.scrollTop;
+    let relBottom = lastRect.bottom - mirrorRect.top - el.scrollTop;
+    let relFirstBottom = firstRect.bottom - mirrorRect.top - el.scrollTop;
+    let relLeft = firstRect.left - mirrorRect.left - el.scrollLeft;
+    let relRight = firstRect.right - mirrorRect.left - el.scrollLeft;
+
+    // Single-line <input> vertically centers its text inside its box
+    if (!isTextarea) {
+        const innerHeight = el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+        const lineBoxHeight = Math.max(firstRect.height, parseFloat(cs.lineHeight) || firstRect.height);
+        const verticalCenterOffset = Math.max(0, (innerHeight - lineBoxHeight) / 2);
+        relTop += verticalCenterOffset;
+        relBottom += verticalCenterOffset;
+        relFirstBottom += verticalCenterOffset;
+    }
+
+    const top = fieldRect.top + relTop;
+    const bottom = fieldRect.top + relBottom;
+    const firstBottom = fieldRect.top + relFirstBottom;
+    const left = fieldRect.left + relLeft;
+    const right = fieldRect.left + relRight;
+
+    // Hide popover if selection is scrolled completely out of the field's visible area
+    if (bottom <= fieldRect.top + 2 || top >= fieldRect.bottom - 2) {
+        return null;
+    }
+
+    const clampedLeft = Math.max(fieldRect.left, Math.min(left, fieldRect.right));
+    const clampedRight = Math.max(clampedLeft, Math.min(right, fieldRect.right));
+    const visibleTop = Math.max(fieldRect.top, top);
+    const visibleBottom = Math.min(fieldRect.bottom, bottom);
+    const centerX = (clampedLeft + clampedRight) / 2;
+
+    return {
+        top: visibleTop,
+        bottom: visibleBottom,
+        firstBottom: Math.min(fieldRect.bottom, firstBottom),
+        left: clampedLeft,
+        right: clampedRight,
+        centerX,
+        fieldRect
+    };
+}
+
+function hideEditFormatPopover() {
+    const popover = document.getElementById('editFormatPopover');
+    if (popover) {
+        popover.hidden = true;
+        popover.classList.remove('is-below');
+    }
+}
+
+function scheduleEditFormatPopoverUpdate() {
+    if (editFormatPopoverRaf) return;
+    editFormatPopoverRaf = window.requestAnimationFrame(() => {
+        editFormatPopoverRaf = 0;
+        updateEditFormatPopover();
+    });
+}
+
+function updateEditFormatPopover() {
+    const modal = document.getElementById('editCardModal');
+    const popover = document.getElementById('editFormatPopover');
+    if (!modal || !popover) return;
+
+    if (!modal.open) {
+        hideEditFormatPopover();
+        return;
+    }
+
+    if (isMouseSelectingInEditField) {
+        return;
+    }
+
+    let sel = null;
+    const active = document.activeElement;
+    if (isEditFieldElement(active) && typeof active.selectionStart === 'number') {
+        sel = {
+            el: active,
+            start: active.selectionStart,
+            end: typeof active.selectionEnd === 'number' ? active.selectionEnd : active.selectionStart
+        };
+    } else if (Date.now() < suppressPopoverHideUntil && isEditFieldElement(lastEditSelection.el)) {
+        sel = lastEditSelection;
+    }
+
+    const hasEl = Boolean(sel && isEditFieldElement(sel.el));
+    const start = hasEl ? Math.max(0, Math.min(sel.start, sel.el.value.length)) : 0;
+    const end = hasEl ? Math.max(start, Math.min(sel.end, sel.el.value.length)) : 0;
+    const hasSelection = hasEl && end > start;
+
+    if (!hasSelection) {
+        if (Date.now() >= suppressPopoverHideUntil) {
+            hideEditFormatPopover();
+        }
+        return;
+    }
+
+    popover.querySelectorAll('[data-format]').forEach((btn) => {
+        const spec = EDIT_FORMAT_SPECS[btn.dataset.format];
+        const isActive = Boolean(spec && getWrapState(sel.el.value, start, end, spec) !== null);
+        btn.classList.toggle('is-active', isActive);
+    });
+
+    const coords = getEditSelectionCoords(sel.el, start, end);
+    if (!coords) {
+        hideEditFormatPopover();
+        return;
+    }
+
+    popover.hidden = false;
+    popover.classList.remove('is-below');
+
+    const popRect = popover.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vvTop = vv ? vv.offsetTop : 0;
+    const vvLeft = vv ? vv.offsetLeft : 0;
+    const vvWidth = vv ? vv.width : window.innerWidth;
+    const vvHeight = vv ? vv.height : window.innerHeight;
+    const margin = 8;
+
+    const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const gapAbove = isCoarse ? 26 : 12;
+
+    let top = coords.top - popRect.height - gapAbove;
+    let isBelow = false;
+
+    if (top < vvTop + margin) {
+        if (!isCoarse) {
+            const belowTop = coords.bottom + 12;
+            if (belowTop + popRect.height <= vvTop + vvHeight - margin) {
+                top = belowTop;
+                isBelow = true;
+            } else {
+                top = Math.max(vvTop + margin, Math.min(belowTop, vvTop + vvHeight - popRect.height - margin));
+                isBelow = true;
+            }
+        } else {
+            // Keep above selection region on mobile to avoid colliding with iOS native callout menu below
+            top = vvTop + margin;
+            isBelow = false;
+        }
+    }
+
+    const maxTop = vvTop + vvHeight - popRect.height - margin;
+    if (top > maxTop) {
+        top = Math.max(vvTop + margin, maxTop);
+    }
+
+    const minLeft = vvLeft + margin;
+    const maxLeft = Math.max(minLeft, vvLeft + vvWidth - popRect.width - margin);
+    const left = Math.max(minLeft, Math.min(coords.centerX - popRect.width / 2, maxLeft));
+
+    const arrowLeft = Math.max(16, Math.min(coords.centerX - left, Math.max(16, popRect.width - 16)));
+
+    popover.style.top = `${Math.round(top)}px`;
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.setProperty('--arrow-left', `${Math.round(arrowLeft)}px`);
+    popover.classList.toggle('is-below', isBelow);
 }
 
 function getWrapState(value, start, end, spec) {
@@ -2807,39 +3045,6 @@ function getWrapState(value, start, end, spec) {
     }
 
     return null;
-}
-
-function updateEditFormatToolbarState() {
-    const toolbar = document.getElementById('editFormatToolbar');
-    const statusEl = document.getElementById('editFormatStatus');
-    if (!toolbar) return;
-
-    let sel = lastEditSelection;
-    if (isEditFieldElement(document.activeElement) && typeof document.activeElement.selectionStart === 'number') {
-        sel = {
-            el: document.activeElement,
-            start: document.activeElement.selectionStart,
-            end: typeof document.activeElement.selectionEnd === 'number'
-                ? document.activeElement.selectionEnd
-                : document.activeElement.selectionStart
-        };
-    }
-
-    const hasEl = Boolean(sel && isEditFieldElement(sel.el));
-    const start = hasEl ? Math.max(0, Math.min(sel.start, sel.el.value.length)) : 0;
-    const end = hasEl ? Math.max(start, Math.min(sel.end, sel.el.value.length)) : 0;
-    const hasSelection = hasEl && end > start;
-
-    toolbar.classList.toggle('has-selection', hasSelection);
-    if (statusEl) {
-        statusEl.textContent = hasSelection ? `선택됨 (${end - start}자)` : '텍스트 선택 후 탭';
-    }
-
-    toolbar.querySelectorAll('[data-format]').forEach((btn) => {
-        const spec = EDIT_FORMAT_SPECS[btn.dataset.format];
-        const isActive = Boolean(hasEl && spec && getWrapState(sel.el.value, start, end, spec) !== null);
-        btn.classList.toggle('is-active', isActive);
-    });
 }
 
 function applyEditFormat(formatKey) {
@@ -2944,7 +3149,7 @@ function applyEditFormat(formatKey) {
 
     el.dispatchEvent(new Event('input', { bubbles: true }));
     lastEditSelection = { el, start: newStart, end: newEnd };
-    updateEditFormatToolbarState();
+    updateEditFormatPopover();
 }
 
 function initEditCardModalListeners() {
@@ -2952,7 +3157,8 @@ function initEditCardModalListeners() {
     const btnClose = document.getElementById('btnCloseEditCard');
     const btnCancel = document.getElementById('btnCancelEditCard');
     const btnApply = document.getElementById('btnApplyEditCard');
-    const toolbar = document.getElementById('editFormatToolbar');
+    const popover = document.getElementById('editFormatPopover');
+    const editFormBody = modal ? modal.querySelector('.edit-card-form') : null;
 
     if (btnClose) btnClose.addEventListener('click', closeEditCardModal);
     if (btnCancel) btnCancel.addEventListener('click', closeEditCardModal);
@@ -2961,23 +3167,69 @@ function initEditCardModalListeners() {
     EDIT_FIELD_IDS.forEach((id) => {
         const field = document.getElementById(id);
         if (!field) return;
-        ['focus', 'select', 'keyup', 'mouseup', 'touchend', 'input'].forEach((evt) => {
-            field.addEventListener(evt, () => captureEditSelection(field));
+        field.addEventListener('pointerdown', (event) => {
+            if (event.pointerType === 'mouse') {
+                isMouseSelectingInEditField = true;
+            }
+        });
+        ['mouseup', 'touchend', 'keyup', 'select', 'input'].forEach((evt) => {
+            field.addEventListener(evt, () => {
+                isMouseSelectingInEditField = false;
+                captureEditSelection(field);
+            });
+        });
+        field.addEventListener('scroll', () => {
+            scheduleEditFormatPopoverUpdate();
+        }, { passive: true });
+        field.addEventListener('blur', () => {
+            setTimeout(() => {
+                if (Date.now() <= suppressPopoverHideUntil) return;
+                const active = document.activeElement;
+                if (isEditFieldElement(active)) return;
+                if (popover && popover.contains(active)) return;
+                hideEditFormatPopover();
+            }, 120);
         });
     });
 
-    document.addEventListener('selectionchange', () => {
-        if (modal && modal.open && isEditFieldElement(document.activeElement)) {
-            captureEditSelection(document.activeElement);
+    document.addEventListener('mouseup', () => {
+        if (isMouseSelectingInEditField) {
+            isMouseSelectingInEditField = false;
+            scheduleEditFormatPopoverUpdate();
         }
     });
 
-    if (toolbar) {
-        toolbar.querySelectorAll('.edit-format-btn').forEach((btn) => {
+    document.addEventListener('selectionchange', () => {
+        if (!modal || !modal.open) return;
+        if (isEditFieldElement(document.activeElement)) {
+            captureEditSelection(document.activeElement);
+        } else if (Date.now() > suppressPopoverHideUntil) {
+            hideEditFormatPopover();
+        }
+    });
+
+    const onViewportOrScrollChange = () => {
+        if (modal && modal.open && popover && !popover.hidden) {
+            scheduleEditFormatPopoverUpdate();
+        }
+    };
+    if (editFormBody) {
+        editFormBody.addEventListener('scroll', onViewportOrScrollChange, { passive: true });
+    }
+    window.addEventListener('resize', onViewportOrScrollChange, { passive: true });
+    window.addEventListener('scroll', onViewportOrScrollChange, { passive: true });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', onViewportOrScrollChange, { passive: true });
+        window.visualViewport.addEventListener('scroll', onViewportOrScrollChange, { passive: true });
+    }
+
+    if (popover) {
+        popover.querySelectorAll('.edit-format-btn').forEach((btn) => {
             btn.addEventListener('mousedown', (event) => {
                 event.preventDefault();
             });
             btn.addEventListener('pointerdown', (event) => {
+                suppressPopoverHideUntil = Date.now() + 400;
                 const active = document.activeElement;
                 if (isEditFieldElement(active) && typeof active.selectionStart === 'number') {
                     pendingFormatSelection = {
@@ -3003,6 +3255,10 @@ function initEditCardModalListeners() {
                 applyEditFormat(btn.dataset.format);
             });
         });
+    }
+
+    if (modal) {
+        modal.addEventListener('close', hideEditFormatPopover);
     }
 
     if (modal && typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
@@ -3088,6 +3344,8 @@ function showEditCardDialog(modal, qInput) {
         modal.setAttribute('open', '');
     }
     pendingFormatSelection = null;
+    suppressPopoverHideUntil = 0;
+    isMouseSelectingInEditField = false;
     if (qInput) {
         qInput.focus();
         lastEditSelection = {
@@ -3098,13 +3356,16 @@ function showEditCardDialog(modal, qInput) {
     } else {
         lastEditSelection = { el: null, start: 0, end: 0 };
     }
-    updateEditFormatToolbarState();
+    hideEditFormatPopover();
 }
 
 function closeEditCardModal() {
     const modal = document.getElementById('editCardModal');
     pendingFormatSelection = null;
+    suppressPopoverHideUntil = 0;
+    isMouseSelectingInEditField = false;
     editingCardContext = null;
+    hideEditFormatPopover();
     if (!modal) return;
     if (typeof modal.close === 'function') {
         modal.close();
