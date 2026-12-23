@@ -662,10 +662,10 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 14px;
-  min-height: 68px;
+  gap: 10px 14px;
+  min-height: 60px;
   margin-bottom: 8px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .main-controls {
@@ -676,29 +676,36 @@
   white-space: nowrap;
 }
 
+.main-controls .btn {
+  padding: 10px 14px;
+  font-size: 14px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
 .study-feedback-controls {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 240px;
   justify-content: flex-end;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   margin-top: 0;
   padding: 0;
   background: transparent;
   border: none;
   border-radius: 0;
-  min-width: 0;
 }
 
 .feedback-btn {
-  flex: 1 1 0;
-  min-width: 130px;
-  max-width: 240px;
-  min-height: 68px;
-  padding: 14px 20px;
-  font-size: 18px;
+  flex: 1 1 110px;
+  min-width: 110px;
+  max-width: 220px;
+  min-height: 60px;
+  padding: 12px 18px;
+  font-size: 17px;
   font-weight: 700;
   border-radius: 14px;
+  white-space: nowrap;
 }
 
 .shortcut-tips {
@@ -1347,26 +1354,39 @@
   .study-controls {
     flex-direction: column;
     align-items: stretch;
+    gap: 10px;
     min-height: 0;
   }
 
   .main-controls {
-    justify-content: space-between;
-    flex-wrap: wrap;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: stretch;
     gap: 6px;
+    width: 100%;
   }
 
   .main-controls .btn {
-    padding: 8px 10px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 6px;
     font-size: 13px;
+    white-space: nowrap;
+    letter-spacing: -0.3px;
   }
 
   .study-feedback-controls {
-    justify-content: center;
-    padding: 4px 0 0;
+    flex: 1 1 auto;
+    width: 100%;
+    justify-content: stretch;
+    gap: 10px;
+    padding: 0;
   }
 
   .feedback-btn {
+    flex: 1 1 0;
+    min-width: 0;
     max-width: none;
     min-height: 54px;
     font-size: 16.5px;
@@ -1594,7 +1614,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px 14px;
+  gap: 8px 12px;
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
@@ -1619,21 +1639,266 @@
   margin-left: auto;
 }
 
-/* 설정 패널 */
+/* 시험 대비 대시보드 3단 카드 스택 */
 .exam-config-section {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(37, 99, 235, 0.16);
-  border-radius: 16px;
-  padding: 16px;
-  margin-bottom: 14px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-bottom: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+}
+
+.exam-hero-card,
+.exam-action-card,
+.exam-settings-details {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+}
+
+.exam-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.exam-hero-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.exam-hero-file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.exam-hero-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* 3열 KPI 카드 */
+.exam-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.exam-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  text-align: left;
+  min-width: 0;
+}
+
+.exam-kpi-card.is-today {
+  background: rgba(5, 150, 105, 0.07);
+  border-color: rgba(5, 150, 105, 0.2);
+}
+
+.exam-kpi-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.exam-kpi-value {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-main);
+  letter-spacing: -0.4px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.exam-kpi-card.is-today .exam-kpi-value {
+  color: #047857;
+}
+
+.exam-kpi-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 페이스 안내 배너 + 권장량 적용 버튼 */
+.exam-pace-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.exam-pace-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.exam-rec-btn {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.14);
+  color: var(--text-main);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.exam-rec-btn:hover {
+  background: rgba(37, 99, 235, 0.06);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: var(--accent);
+}
+
+/* 빠른 출제 옵션 + 실행 + 유틸리티 카드 */
+.exam-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.exam-quick-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.exam-start-btn {
+  width: 100%;
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 700;
+  border-radius: 12px;
+}
+
+.exam-start-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.exam-utility-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.exam-util-btn {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--glass-border);
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.exam-util-btn:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.06);
+  border-color: rgba(37, 99, 235, 0.3);
+  color: var(--accent);
+}
+
+/* 접이식 세부 시험 설정 (<details>) */
+.exam-settings-details {
+  padding: 0;
+  overflow: hidden;
+}
+
+.exam-settings-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 16px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  -webkit-user-select: none;
+  min-height: 46px;
+  transition: background 0.15s ease;
+}
+
+.exam-settings-summary::-webkit-details-marker {
+  display: none;
+}
+
+.exam-settings-summary:hover {
+  background: rgba(15, 23, 42, 0.025);
+}
+
+.exam-settings-summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: rotate(45deg);
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+  margin-left: 4px;
+  margin-top: -2px;
+}
+
+.exam-settings-details[open] .exam-settings-summary::after {
+  transform: rotate(-135deg);
+  margin-top: 3px;
+}
+
+.exam-settings-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  flex-shrink: 0;
+}
+
+.exam-settings-summary-text {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.exam-settings-body {
+  padding: 12px 16px 16px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
 }
 
 .exam-settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1641,18 +1906,25 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+}
+
+.exam-field .exam-input {
+  width: 100%;
 }
 
 .exam-field-label {
   font-size: 12.5px;
   font-weight: 700;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .exam-input-inline {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .exam-input {
@@ -1676,18 +1948,10 @@
 }
 
 .exam-input-inline .exam-input {
-  width: 78px;
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
   text-align: right;
-}
-
-.exam-order-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px 14px;
-  flex-wrap: wrap;
-  padding-top: 10px;
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
 }
 
 .exam-order-main {
@@ -1695,21 +1959,24 @@
   align-items: center;
   gap: 8px;
   flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .exam-subject-filter {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
-  padding-left: 14px;
-  border-left: 1px solid rgba(0, 0, 0, 0.1);
+  flex: 1 1 auto;
+  min-width: 0;
   flex-wrap: nowrap;
 }
 
 .exam-subject-select {
-  height: 34px;
-  min-width: 190px;
-  max-width: 300px;
+  height: 36px;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: none;
   font-size: 13px;
 }
 
@@ -2285,7 +2552,8 @@
   text-decoration-thickness: 1.5px;
 }
 
-#btnSaveExamInStudy.has-unsaved {
+#btnSaveExamInStudy.has-unsaved,
+#btnSaveExamFile.has-unsaved {
   border-color: rgba(245, 158, 11, 0.65);
   background: rgba(245, 158, 11, 0.14);
   color: #b45309;
@@ -2444,25 +2712,29 @@
 }
 
 @media (max-width: 680px) {
-  .exam-config-section {
-    padding: 12px;
-    gap: 12px;
+  .mode-switcher-group .study-order-btn {
+    padding: 5px 11px;
+    font-size: 13px;
   }
 
-  .exam-settings-grid {
-    grid-template-columns: 1fr 1fr;
+  .exam-config-section {
     gap: 10px;
   }
 
-  .exam-input-inline {
-    flex-wrap: wrap;
+  .exam-hero-card,
+  .exam-action-card {
+    padding: 14px 12px;
   }
 
-  .exam-input-inline .exam-input {
-    width: 64px;
+  .exam-kpi-card {
+    padding: 9px 8px;
   }
 
-  .exam-order-row {
+  .exam-kpi-value {
+    font-size: 15px;
+  }
+
+  .exam-quick-filters {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
@@ -2474,15 +2746,23 @@
 
   .exam-subject-filter {
     width: 100%;
-    padding-left: 0;
-    border-left: none;
-    justify-content: space-between;
   }
 
-  .exam-subject-select {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: none;
+  .exam-settings-summary {
+    padding: 12px 12px;
+  }
+
+  .exam-settings-body {
+    padding: 12px 12px 14px;
+  }
+
+  .exam-settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .exam-settings-grid .exam-input {
+    font-size: 15px;
   }
 
   .edit-format-toolbar {
@@ -2602,6 +2882,21 @@
     width: 100%;
     margin-left: 0;
     font-size: 11.5px;
+  }
+}
+
+@media (max-width: 360px) {
+  .main-controls {
+    gap: 4px;
+  }
+
+  .main-controls .btn {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+
+  .exam-kpi-value {
+    font-size: 14px;
   }
 }
 

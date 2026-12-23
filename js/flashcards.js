@@ -311,6 +311,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // Event Listeners for study controls
     document.getElementById('btnStartStudy').addEventListener('click', startStudy);
+    const btnStartExamStudy = document.getElementById('btnStartExamStudy');
+    if (btnStartExamStudy) {
+        btnStartExamStudy.addEventListener('click', startStudy);
+    }
     document.getElementById('btnBackToList').addEventListener('click', backToList);
     document.getElementById('btnPrev').addEventListener('click', prevCard);
     document.getElementById('btnNext').addEventListener('click', nextCard);
@@ -1050,38 +1054,33 @@ function updateStartButtonCount() {
     }
 
     const btn = document.getElementById('btnStartStudy');
-    if (btn) {
-        if (studyMode === 'exam' && window.FlashcardsExam) {
+    const examBtn = document.getElementById('btnStartExamStudy');
+    if (studyMode === 'exam' && window.FlashcardsExam) {
+        if (examBtn) {
             const resumable = getResumableExamSession();
             const effSubj = window.FlashcardsExam.getEffectiveSubject(examCards, examSettings);
             const subjPrefix = effSubj
                 ? `[${effSubj === window.FlashcardsExam.UNCLASSIFIED_SUBJECT ? '미분류' : effSubj}] `
                 : '';
             if (count === 0) {
-                btn.textContent = '🎯 시험 학습 시작하기 (0개)';
+                examBtn.textContent = '학습 시작';
             } else if (resumable && resumable.currentItem) {
-                btn.textContent = `▶️ ${subjPrefix}오늘 학습 이어하기 (${resumable.primaryCompleted}/${resumable.dailyQuota}장)`;
+                examBtn.textContent = `${subjPrefix}이어서 학습`;
             } else if (resumable && !resumable.currentItem) {
-                btn.textContent = `✅ ${subjPrefix}오늘 목표 완료! (추가 학습 / 현황 보기)`;
+                examBtn.textContent = `${subjPrefix}추가 학습`;
             } else {
-                const isCram = window.FlashcardsExam.isFinalDaysActive(examSettings);
-                const todayCount = examSettings.dailyQuota;
-                btn.textContent = isCram
-                    ? `🔥 ${subjPrefix}시험 직전 집중 학습 시작 (${todayCount}장)`
-                    : `🎯 ${subjPrefix}시험 학습 시작하기 (오늘 ${todayCount}장)`;
+                examBtn.textContent = `${subjPrefix}학습 시작`;
             }
-        } else {
-            btn.textContent = `⚡ 학습 시작하기 (${count}개)`;
+            examBtn.disabled = count === 0;
         }
+        if (btn) {
+            btn.disabled = count === 0;
+        }
+    } else if (btn) {
+        btn.textContent = `⚡ 학습 시작하기 (${count}개)`;
         btn.disabled = count === 0;
-
-        if (count === 0) {
-            btn.style.opacity = '0.5';
-            btn.style.cursor = 'not-allowed';
-        } else {
-            btn.style.opacity = '1';
-            btn.style.cursor = 'pointer';
-        }
+        btn.style.opacity = count === 0 ? '0.5' : '1';
+        btn.style.cursor = count === 0 ? 'not-allowed' : 'pointer';
     }
 }
 
@@ -2092,6 +2091,8 @@ function setStudyMode(mode, skipParse) {
     const normalControls = document.getElementById('normalMethodControls');
     const normalDelimiterBar = document.getElementById('normalDelimiterBar');
     const normalPasteWrapper = document.getElementById('normalPasteWrapper');
+    const normalStartContainer = document.getElementById('normalStartContainer');
+    const parsedCountBadge = document.getElementById('parsedCountBadge');
     const examSection = document.getElementById('examConfigSection');
     const quickMeta = document.getElementById('examQuickMeta');
     const isExam = studyMode === 'exam';
@@ -2099,8 +2100,10 @@ function setStudyMode(mode, skipParse) {
     if (normalControls) normalControls.style.display = isExam ? 'none' : '';
     if (normalDelimiterBar) normalDelimiterBar.style.display = isExam ? 'none' : '';
     if (normalPasteWrapper) normalPasteWrapper.style.display = isExam ? 'none' : '';
-    if (examSection) examSection.style.display = isExam ? 'block' : 'none';
-    if (quickMeta) quickMeta.style.display = isExam ? 'flex' : 'none';
+    if (normalStartContainer) normalStartContainer.style.display = isExam ? 'none' : '';
+    if (parsedCountBadge) parsedCountBadge.style.display = isExam ? 'none' : '';
+    if (examSection) examSection.style.display = isExam ? 'flex' : 'none';
+    if (quickMeta) quickMeta.style.display = 'none';
 
     if (!skipParse) {
         parsePastedData();
@@ -2338,6 +2341,7 @@ function updateExamSaveStatus(customMessage) {
     const el = document.getElementById('examSaveStatus');
     const searchHintEl = document.getElementById('examSearchSaveHint');
     const studySaveBtn = document.getElementById('btnSaveExamInStudy');
+    const dashSaveBtn = document.getElementById('btnSaveExamFile');
     if (customMessage) {
         if (el) {
             el.textContent = customMessage;
@@ -2350,17 +2354,25 @@ function updateExamSaveStatus(customMessage) {
         if (studySaveBtn) {
             studySaveBtn.classList.remove('has-unsaved');
         }
+        if (dashSaveBtn) {
+            dashSaveBtn.classList.remove('has-unsaved');
+        }
         return;
     }
     if (!window.FlashcardsStorage) {
         if (el) el.textContent = '파일을 불러와 학습을 시작하세요';
         if (searchHintEl) searchHintEl.textContent = '';
         if (studySaveBtn) studySaveBtn.classList.remove('has-unsaved');
+        if (dashSaveBtn) dashSaveBtn.classList.remove('has-unsaved');
         return;
     }
     const st = window.FlashcardsStorage.getStatus();
+    const isDirty = Boolean(st && st.hasUnsavedChanges);
     if (studySaveBtn) {
-        studySaveBtn.classList.toggle('has-unsaved', Boolean(st && st.hasUnsavedChanges));
+        studySaveBtn.classList.toggle('has-unsaved', isDirty);
+    }
+    if (dashSaveBtn) {
+        dashSaveBtn.classList.toggle('has-unsaved', isDirty);
     }
     const applyStatusTo = (node, includeDefault) => {
         if (!node) return;
@@ -2398,24 +2410,50 @@ function renderExamDashboard() {
     const resumable = getResumableExamSession();
 
     const dDayBadge = document.getElementById('examDDayBadge');
-    const quickDDay = document.getElementById('examQuickDDay');
     applyDDayBadgeStyle(dDayBadge, analytics.daysLeft, analytics.dDayLabel);
-    applyDDayBadgeStyle(quickDDay, analytics.daysLeft, analytics.dDayLabel);
 
     const cramBadge = document.getElementById('examCramBadge');
-    const quickCram = document.getElementById('examQuickCramBadge');
     if (cramBadge) {
         cramBadge.style.display = analytics.isFinalMode ? 'inline-flex' : 'none';
-        cramBadge.textContent = `🔥 시험 직전 집중 (${analytics.focusPoolCount}장)`;
-    }
-    if (quickCram) {
-        quickCram.style.display = analytics.isFinalMode ? 'inline-flex' : 'none';
+        cramBadge.textContent = `🔥 직전 (${analytics.focusPoolCount}장)`;
     }
 
-    const stageBadge = document.getElementById('examStageBadge');
-    if (stageBadge) {
-        const prefix = analytics.activeSubjectLabel ? `[${analytics.activeSubjectLabel}] ` : '';
-        stageBadge.textContent = `${prefix}단계 ${analytics.currentStage}/${analytics.targetReps} · 도달 ${analytics.reachedCurrentStageCount}/${analytics.totalCards} (${analytics.reachedCurrentStagePct}% · 목표 80%)`;
+    // 3열 KPI 카드 갱신
+    const done = resumable ? resumable.primaryCompleted : 0;
+    const quota = resumable ? resumable.dailyQuota : analytics.dailyQuota;
+    const retries = resumable ? resumable.retryQueue.length : 0;
+
+    const kpiTodayVal = document.getElementById('examKpiTodayVal');
+    const kpiTodaySub = document.getElementById('examKpiTodaySub');
+    if (kpiTodayVal) kpiTodayVal.textContent = `${done} / ${quota}`;
+    if (kpiTodaySub) {
+        kpiTodaySub.textContent = retries > 0
+            ? `복습 대기 ${retries}장`
+            : (done >= quota && quota > 0 ? '오늘 목표 달성' : `남은 ${Math.max(0, quota - done)}장`);
+    }
+
+    const kpiStageVal = document.getElementById('examKpiStageVal');
+    const kpiStageSub = document.getElementById('examKpiStageSub');
+    if (kpiStageVal) kpiStageVal.textContent = `${analytics.currentStage} / ${analytics.targetReps}`;
+    if (kpiStageSub) {
+        kpiStageSub.textContent = `도달 ${analytics.reachedCurrentStagePct}% · 목표 80%`;
+    }
+
+    const kpiMasteryVal = document.getElementById('examKpiMasteryVal');
+    const kpiMasterySub = document.getElementById('examKpiMasterySub');
+    if (kpiMasteryVal) kpiMasteryVal.textContent = `${analytics.overallGoalPct}%`;
+    if (kpiMasterySub) {
+        kpiMasterySub.textContent = `${analytics.masteredCount.toLocaleString()} / ${analytics.totalCards.toLocaleString()}장`;
+    }
+
+    // 접힌 시험 설정 헤더 요약 텍스트 갱신
+    const settingsSummaryEl = document.getElementById('examSettingsSummaryText');
+    if (settingsSummaryEl) {
+        const dateLabel = examSettings.targetDate ? examSettings.targetDate.replace(/-/g, '.') : '목표일 미설정';
+        let summary = `${dateLabel} · ${examSettings.targetReps}회 · ${examSettings.dailyQuota}장/일`;
+        if (examSettings.cramMode === 'on') summary += ' · 직전 ON';
+        else if (examSettings.cramMode === 'off') summary += ' · 직전 OFF';
+        settingsSummaryEl.textContent = summary;
     }
 
     // Populate subject selector dropdown (전체 과목 + individual subjects)
@@ -2431,23 +2469,16 @@ function renderExamDashboard() {
         subjectSelect.value = subs.some(s => s.key === targetKey) ? targetKey : '';
     }
 
-    const todayBadge = document.getElementById('examTodayBadge');
-    if (todayBadge) {
-        const done = resumable ? resumable.primaryCompleted : 0;
-        const quota = resumable ? resumable.dailyQuota : analytics.dailyQuota;
-        const retries = resumable ? resumable.retryQueue.length : 0;
-        todayBadge.textContent = retries > 0
-            ? `오늘 ${done}/${quota} (+복습 대기 ${retries})`
-            : `오늘 ${done}/${quota}`;
-    }
-
+    const paceBanner = document.getElementById('examPaceBanner');
     const paceText = document.getElementById('examPaceText');
     if (paceText) {
         paceText.textContent = analytics.paceSummary;
-        paceText.classList.remove('is-good', 'is-warn', 'is-done');
-        if (analytics.paceStatus === 'good') paceText.classList.add('is-good');
-        else if (analytics.paceStatus === 'warn') paceText.classList.add('is-warn');
-        else if (analytics.paceStatus === 'done') paceText.classList.add('is-done');
+    }
+    if (paceBanner) {
+        paceBanner.classList.remove('is-good', 'is-warn', 'is-done');
+        if (analytics.paceStatus === 'good') paceBanner.classList.add('is-good');
+        else if (analytics.paceStatus === 'warn') paceBanner.classList.add('is-warn');
+        else if (analytics.paceStatus === 'done') paceBanner.classList.add('is-done');
     }
 
     const btnApplyRec = document.getElementById('btnApplyRecommendedQuota');
@@ -2460,7 +2491,7 @@ function renderExamDashboard() {
             && analytics.recommendedDaily !== analytics.dailyQuota;
         btnApplyRec.style.display = showRec ? 'inline-flex' : 'none';
         if (showRec) {
-            btnApplyRec.textContent = `권장 ${analytics.recommendedDaily}장 적용`;
+            btnApplyRec.textContent = `${analytics.recommendedDaily}장 적용`;
         }
     }
 
@@ -2469,9 +2500,9 @@ function renderExamDashboard() {
     if (masteryBar) masteryBar.style.width = `${analytics.overallGoalPct}%`;
     if (masteryLabel) {
         if (analytics.activeSubjectLabel && analytics.wholeDeckTotal > analytics.totalCards) {
-            masteryLabel.textContent = `${analytics.overallGoalPct}% (${analytics.activeSubjectLabel} 완료 ${analytics.masteredCount}/${analytics.totalCards}장 · 전체 ${analytics.wholeDeckGoalPct}%)`;
+            masteryLabel.textContent = `${analytics.activeSubjectLabel} ${analytics.overallGoalPct}% · 전체 ${analytics.wholeDeckGoalPct}%`;
         } else {
-            masteryLabel.textContent = `${analytics.overallGoalPct}% (목표 도달 ${analytics.masteredCount} / ${analytics.totalCards}장)`;
+            masteryLabel.textContent = `${analytics.overallGoalPct}% (${analytics.masteredCount.toLocaleString()} / ${analytics.totalCards.toLocaleString()}장)`;
         }
     }
 

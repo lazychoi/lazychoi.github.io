@@ -20,7 +20,7 @@
   <script src="js/nav.js" defer></script>
 
   <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/flashcards.css?v=23">
+  <link rel="stylesheet" href="css/flashcards.css?v=24">
   <!-- KaTeX for rendering LaTeX math formulas -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
@@ -62,81 +62,118 @@
       </div>
 
       <!-- 시험 대비 전용 설정 및 대시보드 -->
-      <section id="examConfigSection" class="exam-config-section" style="display: none;" aria-label="시험 대비 설정">
-        <div class="exam-settings-grid">
-          <div class="exam-field">
-            <label for="examTargetDate" class="exam-field-label">목표일 (시험일)</label>
-            <input type="date" id="examTargetDate" class="exam-input">
-          </div>
-          <div class="exam-field">
-            <label for="examTargetReps" class="exam-field-label">목표 반복 횟수</label>
-            <div class="exam-input-inline">
-              <input type="number" id="examTargetReps" class="exam-input" min="1" max="99" value="10">
-              <span class="exam-unit">회</span>
+      <section id="examConfigSection" class="exam-config-section" style="display: none;" aria-label="시험 대비 대시보드">
+        <!-- 1. 학습 현황 요약 카드 -->
+        <div id="examDashboard" class="exam-hero-card">
+          <div class="exam-hero-header">
+            <span id="examSaveStatus" class="exam-save-status exam-hero-file">파일을 불러와 학습을 시작하세요</span>
+            <div class="exam-hero-badges">
+              <span id="examDDayBadge" class="exam-dday-badge is-unset">목표일 미설정</span>
+              <span id="examCramBadge" class="exam-cram-chip" style="display: none;">🔥 직전</span>
             </div>
           </div>
-          <div class="exam-field">
-            <label for="examDailyQuota" class="exam-field-label">하루 공부량 (재출제 제외)</label>
-            <div class="exam-input-inline">
-              <input type="number" id="examDailyQuota" class="exam-input" min="1" max="9999" value="100">
-              <span class="exam-unit">장</span>
-              <button type="button" id="btnApplyRecommendedQuota" class="btn btn-secondary btn-mini" style="display: none;" title="권장 하루 공부량 적용">권장 적용</button>
-            </div>
-          </div>
-          <div class="exam-field">
-            <label for="examCramMode" class="exam-field-label">시험 직전 모드</label>
-            <select id="examCramMode" class="exam-input">
-              <option value="auto" selected>자동 (D-3부터)</option>
-              <option value="on">지금 켜기</option>
-              <option value="off">끄기</option>
-            </select>
-          </div>
-        </div>
 
-        <div class="exam-order-row">
-          <div class="exam-order-main">
-            <span class="exam-field-label">출제 순서</span>
-            <div class="study-order-group" role="group" aria-label="출제 순서">
-              <button type="button" id="btnExamOrderSeq" class="study-order-btn active" data-exam-order="sequential">순서대로</button>
-              <button type="button" id="btnExamOrderRand" class="study-order-btn" data-exam-order="random">랜덤</button>
+          <div class="exam-kpi-grid" aria-label="학습 현황 요약">
+            <div class="exam-kpi-card is-today">
+              <span class="exam-kpi-label">오늘 목표</span>
+              <strong id="examKpiTodayVal" class="exam-kpi-value">0 / 100</strong>
+              <span id="examKpiTodaySub" class="exam-kpi-sub">남은 100장</span>
+            </div>
+            <div class="exam-kpi-card">
+              <span class="exam-kpi-label">현재 단계</span>
+              <strong id="examKpiStageVal" class="exam-kpi-value">1 / 10</strong>
+              <span id="examKpiStageSub" class="exam-kpi-sub">도달 0% · 목표 80%</span>
+            </div>
+            <div class="exam-kpi-card">
+              <span class="exam-kpi-label">전체 도달</span>
+              <strong id="examKpiMasteryVal" class="exam-kpi-value">0%</strong>
+              <span id="examKpiMasterySub" class="exam-kpi-sub">0 / 0장</span>
             </div>
           </div>
-          <div class="exam-subject-filter">
-            <label for="examSubjectSelect" class="exam-field-label">과목별</label>
-            <select id="examSubjectSelect" class="exam-input exam-subject-select" aria-label="출제 과목 선택">
-              <option value="">전체 과목</option>
-            </select>
-          </div>
-        </div>
 
-        <div id="examDashboard" class="exam-dashboard">
-          <div class="exam-badges-row">
-            <span id="examDDayBadge" class="exam-dday-badge">목표일 미설정</span>
-            <span id="examStageBadge" class="exam-stat-badge">단계 1/10 · 도달 0/0 (0%)</span>
-            <span id="examTodayBadge" class="exam-stat-badge is-today">오늘 0/100</span>
-            <span id="examCramBadge" class="exam-cram-chip" style="display: none;">🔥 시험 직전 집중</span>
-          </div>
-          <div id="examPaceText" class="exam-pace-box">문제를 입력하거나 iCloud에서 파일을 불러오세요.</div>
           <div class="exam-mastery-wrap">
             <div class="exam-mastery-header">
               <span>전체 목표 도달률</span>
-              <span id="examMasteryLabel">0% (완료 0 / 0장)</span>
+              <span id="examMasteryLabel">0% (0 / 0장)</span>
             </div>
             <div class="exam-mastery-track">
               <div id="examMasteryBar" class="exam-mastery-fill" style="width: 0%;"></div>
             </div>
           </div>
+
+          <div id="examPaceBanner" class="exam-pace-box exam-pace-banner">
+            <span id="examPaceText" class="exam-pace-text">파일을 불러와 학습을 시작하세요.</span>
+            <button type="button" id="btnApplyRecommendedQuota" class="btn btn-secondary btn-mini exam-rec-btn" style="display: none;" title="권장 하루 공부량 적용">권장 적용</button>
+          </div>
+
           <div id="examLevelDist" class="exam-level-dist" aria-label="정답 횟수별 카드 분포"></div>
-          <div class="exam-storage-bar">
-            <div class="exam-storage-actions">
-              <button type="button" id="btnLoadExamFile" class="btn btn-secondary btn-mini">☁️ iCloud 불러오기</button>
-              <input type="file" id="examFileInput" accept=".txt,.csv,text/plain,text/csv" style="display: none;">
-              <button type="button" id="btnSaveExamFile" class="btn btn-primary btn-mini">💾 iCloud 저장</button>
-              <button type="button" id="btnSearchExamCards" class="btn btn-secondary btn-mini" disabled>🔍 카드 검색</button>
+        </div>
+
+        <!-- 2. 빠른 출제 옵션 + 실행 + 유틸리티 카드 -->
+        <div class="exam-action-card">
+          <div class="exam-quick-filters">
+            <div class="exam-subject-filter">
+              <label for="examSubjectSelect" class="exam-field-label">과목</label>
+              <select id="examSubjectSelect" class="exam-input exam-subject-select" aria-label="출제 과목 선택">
+                <option value="">전체 과목</option>
+              </select>
             </div>
-            <span id="examSaveStatus" class="exam-save-status">파일을 불러와 학습을 시작하세요</span>
+            <div class="exam-order-main">
+              <span class="exam-field-label">순서</span>
+              <div class="study-order-group" role="group" aria-label="출제 순서">
+                <button type="button" id="btnExamOrderSeq" class="study-order-btn active" data-exam-order="sequential">순서대로</button>
+                <button type="button" id="btnExamOrderRand" class="study-order-btn" data-exam-order="random">랜덤</button>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" id="btnStartExamStudy" class="btn btn-primary exam-start-btn" disabled>학습 시작</button>
+
+          <div class="exam-utility-bar">
+            <button type="button" id="btnLoadExamFile" class="btn btn-secondary exam-util-btn">불러오기</button>
+            <input type="file" id="examFileInput" accept=".txt,.csv,text/plain,text/csv" style="display: none;">
+            <button type="button" id="btnSaveExamFile" class="btn btn-secondary exam-util-btn">저장</button>
+            <button type="button" id="btnSearchExamCards" class="btn btn-secondary exam-util-btn" disabled>검색</button>
           </div>
         </div>
+
+        <!-- 3. 접이식 세부 시험 설정 (기본 접힘) -->
+        <details id="examSettingsDetails" class="exam-settings-details">
+          <summary class="exam-settings-summary">
+            <span class="exam-settings-title">시험 설정</span>
+            <span id="examSettingsSummaryText" class="exam-settings-summary-text">목표일 미설정 · 10회 · 100장/일</span>
+          </summary>
+          <div class="exam-settings-body">
+            <div class="exam-settings-grid">
+              <div class="exam-field">
+                <label for="examTargetDate" class="exam-field-label">목표일 (시험일)</label>
+                <input type="date" id="examTargetDate" class="exam-input">
+              </div>
+              <div class="exam-field">
+                <label for="examTargetReps" class="exam-field-label">목표 반복 횟수</label>
+                <div class="exam-input-inline">
+                  <input type="number" id="examTargetReps" class="exam-input" min="1" max="99" value="10">
+                  <span class="exam-unit">회</span>
+                </div>
+              </div>
+              <div class="exam-field">
+                <label for="examDailyQuota" class="exam-field-label">하루 공부량 (재출제 제외)</label>
+                <div class="exam-input-inline">
+                  <input type="number" id="examDailyQuota" class="exam-input" min="1" max="9999" value="100">
+                  <span class="exam-unit">장</span>
+                </div>
+              </div>
+              <div class="exam-field">
+                <label for="examCramMode" class="exam-field-label">시험 직전 모드</label>
+                <select id="examCramMode" class="exam-input">
+                  <option value="auto" selected>자동 (D-3부터)</option>
+                  <option value="on">지금 켜기</option>
+                  <option value="off">끄기</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
 
       <!-- 구분자 설정 및 파일 불러오기 영역 -->
@@ -213,7 +250,7 @@
         </div>
       </div>
 
-      <div class="start-action-container">
+      <div id="normalStartContainer" class="start-action-container">
         <button id="btnStartStudy" class="btn btn-primary" style="width: 100%; max-width: 400px; padding: 14px 20px; font-size: 16px; margin-top: 16px;" disabled>
           ⚡ 학습 시작하기 (0개)
         </button>
@@ -269,22 +306,18 @@
       <div class="study-controls">
         <div class="main-controls">
           <button id="btnPrev" class="btn btn-secondary">◀ 이전</button>
-          <button id="btnUndoExam" class="btn btn-secondary" style="display: none;" disabled>↩️ 되돌리기</button>
-          <button id="btnFlip" class="btn btn-secondary">🔄 뒤집기</button>
+          <button id="btnUndoExam" class="btn btn-secondary" style="display: none;" disabled>되돌리기</button>
+          <button id="btnFlip" class="btn btn-secondary">뒤집기</button>
           <button id="btnNext" class="btn btn-secondary">다음 ▶</button>
-          <button id="btnEditCard" class="btn btn-secondary" type="button">✏️ 편집</button>
-          <button id="btnSearchExamInStudy" class="btn btn-secondary" type="button" style="display: none;">🔍 검색</button>
-          <button id="btnSaveExamInStudy" class="btn btn-secondary" type="button" style="display: none;">💾 저장</button>
+          <button id="btnEditCard" class="btn btn-secondary" type="button">편집</button>
+          <button id="btnSearchExamInStudy" class="btn btn-secondary" type="button" style="display: none;">검색</button>
+          <button id="btnSaveExamInStudy" class="btn btn-secondary" type="button" style="display: none;">저장</button>
         </div>
         
         <!-- 알겠음 / 모르겠음 피드백 단축 버튼 (뒷면에서만 표시) -->
         <div id="studyFeedbackControls" class="study-feedback-controls" style="display: none;">
-          <button id="btnUnknown" class="btn btn-danger feedback-btn">
-            ❌ 틀림
-          </button>
-          <button id="btnKnown" class="btn btn-success feedback-btn">
-            ✔️ 맞춤
-          </button>
+          <button id="btnUnknown" class="btn btn-danger feedback-btn">틀림</button>
+          <button id="btnKnown" class="btn btn-success feedback-btn">맞춤</button>
         </div>
       </div>
     </div>
@@ -585,9 +618,9 @@
     </div>
   </dialog>
 
-  <script src="js/flashcards-exam.js?v=23"></script>
-  <script src="js/flashcards-storage.js?v=23"></script>
-  <script src="js/flashcards.js?v=23"></script>
+  <script src="js/flashcards-exam.js?v=24"></script>
+  <script src="js/flashcards-storage.js?v=24"></script>
+  <script src="js/flashcards.js?v=24"></script>
 </body>
 
 </html>
