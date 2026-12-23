@@ -20,7 +20,7 @@
   <script src="js/nav.js" defer></script>
 
   <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/flashcards.css?v=26">
+  <link rel="stylesheet" href="css/flashcards.css?v=27">
   <!-- KaTeX for rendering LaTeX math formulas -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
@@ -316,8 +316,8 @@
         
         <!-- 알겠음 / 모르겠음 피드백 단축 버튼 (뒷면에서만 표시) -->
         <div id="studyFeedbackControls" class="study-feedback-controls" style="display: none;">
-          <button id="btnUnknown" class="btn btn-danger feedback-btn">틀림</button>
-          <button id="btnKnown" class="btn btn-success feedback-btn">맞춤</button>
+          <button id="btnUnknown" class="btn btn-danger feedback-btn">틀림(1)</button>
+          <button id="btnKnown" class="btn btn-success feedback-btn">맞춤(2)</button>
         </div>
       </div>
     </div>
@@ -425,17 +425,17 @@
       </div>
     </div>
     <div id="editFormatPopover" class="edit-format-popover" role="toolbar" aria-label="텍스트 서식 도구" hidden>
-      <button type="button" class="edit-format-btn" data-format="bold" title="진하게 (&lt;b&gt;...&lt;/b&gt;)" aria-label="진하게">
+      <button type="button" class="edit-format-btn" data-format="bold" title="진하게 (&lt;b&gt;...&lt;/b&gt;) · 단축키 b" aria-label="진하게">
         <span class="edit-format-icon"><b>B</b></span>
-        <span class="edit-format-label">진하게</span>
+        <span class="edit-format-label">진하게(b)</span>
       </button>
-      <button type="button" class="edit-format-btn" data-format="underline" title="밑줄 (&lt;u&gt;...&lt;/u&gt;)" aria-label="밑줄">
+      <button type="button" class="edit-format-btn" data-format="underline" title="밑줄 (&lt;u&gt;...&lt;/u&gt;) · 단축키 u" aria-label="밑줄">
         <span class="edit-format-icon"><u>U</u></span>
-        <span class="edit-format-label">밑줄</span>
+        <span class="edit-format-label">밑줄(u)</span>
       </button>
-      <button type="button" class="edit-format-btn" data-format="math" title="수식 ($...$)" aria-label="수식">
+      <button type="button" class="edit-format-btn" data-format="math" title="수식 ($...$) · 단축키 k" aria-label="수식">
         <span class="edit-format-icon edit-format-math">$</span>
-        <span class="edit-format-label">수식</span>
+        <span class="edit-format-label">수식(k)</span>
       </button>
     </div>
   </dialog>
@@ -599,7 +599,7 @@
                 <li><code>과목별</code> 드롭다운: 특정 과목을 선택하면 <b>80% 규칙과 단계도 해당 과목 기준으로 독립 관리</b>됩니다.</li>
               </ul>
             </li>
-            <li><b>항상 초기화 시작 &amp; 카드 편집:</b> 페이지를 열 때마다 빈 초기화 상태로 시작합니다. 학습 화면의 <code>✏️ 편집</code> 버튼으로 문제·정답·해설·과목명을 수정하고(텍스트를 선택하면 나타나는 서식 팝업으로 <code>&lt;b&gt;진하게&lt;/b&gt;</code>, <code>&lt;u&gt;밑줄&lt;/u&gt;</code>, <code>$수식$</code> 적용 가능), <code>적용</code>으로 반영한 뒤 <code>💾 저장</code> 또는 <code>💾 iCloud 저장</code>으로 파일에 한 번에 저장하세요.</li>
+            <li><b>항상 초기화 시작 &amp; 카드 편집:</b> 페이지를 열 때마다 빈 초기화 상태로 시작합니다. 학습 화면의 <code>✏️ 편집</code> 버튼으로 문제·정답·해설·과목명을 수정하고(텍스트를 선택하면 나타나는 서식 팝업으로 <code>&lt;b&gt;진하게&lt;/b&gt;</code>(<code>b</code>), <code>&lt;u&gt;밑줄&lt;/u&gt;</code>(<code>u</code>), <code>$수식$</code>(<code>k</code>) 적용 가능), <code>적용</code>으로 반영한 뒤 <code>💾 저장</code> 또는 <code>💾 iCloud 저장</code>으로 파일에 한 번에 저장하세요.</li>
             <li><b>🔍 카드 검색 및 편집:</b> 대시보드의 <code>🔍 카드 검색</code> 또는 학습 화면의 <code>🔍 검색</code> 버튼으로 특정 단어를 포함한 카드를 찾아(문제·정답·해설·과목명 검색, 복수 단어 AND 조건 지원) 바로 확인하고 <code>✏️ 편집</code>으로 수정할 수 있습니다.</li>
             <li><b>단계별 80% 규칙 &amp; 오답 재출제:</b> 현재 단계(S)에서 <b>모든 카드를 1회 이상 풀고(<code>학습단계 ≥ S</code>) 80% 이상이 맞춘횟수 S에 도달</b>해야 다음 단계(S+1)로 진행됩니다. 틀린 카드는 <b>10~14장 무작위 간격</b> 뒤 재출제되며, 하루 공부량(기본 100장)에 포함되지 않고 맞히면 맞춘횟수로 인정됩니다.</li>
             <li><b>객관식 정답 강조:</b> 보기가 <code>①~⑩</code>, <code>ⓐ~ⓙ</code>, <code>1)</code>, <code>1.</code>, <code>(1)</code>, <code>A.</code> 등으로 시작하면 뒷면에서 정답 보기가 <b>빨간색 + 굵게 + ✔</b>로 강조됩니다(중복 정답 박스는 생략).</li>
@@ -617,9 +617,9 @@
     </div>
   </dialog>
 
-  <script src="js/flashcards-exam.js?v=26"></script>
-  <script src="js/flashcards-storage.js?v=26"></script>
-  <script src="js/flashcards.js?v=26"></script>
+  <script src="js/flashcards-exam.js?v=27"></script>
+  <script src="js/flashcards-storage.js?v=27"></script>
+  <script src="js/flashcards.js?v=27"></script>
 </body>
 
 </html>

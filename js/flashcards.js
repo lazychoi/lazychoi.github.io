@@ -2603,28 +2603,22 @@ function renderCurrentExamCard() {
         return;
     }
 
-    const analytics = window.FlashcardsExam.computeDeckAnalytics(examCards, examSettings);
-
     // Header & Progress
     const progressEl = document.getElementById('progressText');
     if (progressEl) {
         progressEl.textContent = item.isRetry
-            ? `🔁 복습 · ${examSession.primaryCompleted}/${examSession.dailyQuota}`
-            : `${examSession.primaryCompleted + 1} / ${examSession.dailyQuota}`;
+            ? `🔁 복습 · ${examSession.todayKnown} / ${examSession.dailyQuota}`
+            : `${examSession.todayKnown} / ${examSession.dailyQuota}`;
     }
-    const progressPct = Math.min(100, (examSession.primaryCompleted / Math.max(1, examSession.dailyQuota)) * 100);
+    const progressPct = Math.min(100, (examSession.todayKnown / Math.max(1, examSession.dailyQuota)) * 100);
     document.getElementById('progressBarFill').style.width = `${progressPct}%`;
 
     // Exam Study Banner
     const banner = document.getElementById('examStudyBanner');
     if (banner) {
         banner.style.display = 'flex';
-        const dDayCls = analytics.daysLeft === null ? 'is-unset' : (analytics.daysLeft <= 3 ? 'is-urgent' : (analytics.daysLeft <= 7 ? 'is-soon' : ''));
         const retryWait = examSession.retryQueue ? examSession.retryQueue.length : 0;
-        const stagePrefix = analytics.activeSubjectLabel ? `[${analytics.activeSubjectLabel}] ` : '';
         banner.innerHTML = `
-            <span class="exam-dday-badge ${dDayCls}">${escapeHtml(analytics.dDayLabel)}</span>
-            <span class="exam-banner-chip">${escapeHtml(stagePrefix)}단계 ${analytics.currentStage}/${analytics.targetReps} (${analytics.reachedCurrentStagePct}%)</span>
             <span class="exam-banner-chip">맞춤 ${examSession.todayKnown} · 틀림 ${examSession.todayUnknown}</span>
             ${retryWait > 0 ? `<span class="exam-banner-chip is-retry">재출제 대기 ${retryWait}</span>` : ''}
             ${examSession.cramActive ? `<span class="exam-cram-chip">🔥 시험 직전</span>` : ''}
@@ -2760,6 +2754,16 @@ const EDIT_FORMAT_SPECS = {
     bold: { open: '<b>', close: '</b>' },
     underline: { open: '<u>', close: '</u>' },
     math: { open: '$', close: '$' }
+};
+const EDIT_FORMAT_SHORTCUT_CODES = {
+    KeyB: 'bold',
+    KeyU: 'underline',
+    KeyK: 'math'
+};
+const EDIT_FORMAT_SHORTCUT_KEYS = {
+    b: 'bold',
+    u: 'underline',
+    k: 'math'
 };
 const EDIT_FIELD_IDS = ['editCardSubject', 'editCardQuestion', 'editCardAnswer', 'editCardExplanation'];
 let lastEditSelection = { el: null, start: 0, end: 0 };
@@ -3259,6 +3263,50 @@ function initEditCardModalListeners() {
 
     if (modal) {
         modal.addEventListener('close', hideEditFormatPopover);
+        modal.addEventListener('keydown', (event) => {
+            if (!modal.open || !popover || popover.hidden) return;
+            if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+
+            const formatKey = EDIT_FORMAT_SHORTCUT_CODES[event.code]
+                || (typeof event.key === 'string' ? EDIT_FORMAT_SHORTCUT_KEYS[event.key.toLowerCase()] : undefined);
+            if (!formatKey) return;
+
+            const active = document.activeElement;
+            let sel = null;
+            if (isEditFieldElement(active) && typeof active.selectionStart === 'number') {
+                sel = {
+                    el: active,
+                    start: active.selectionStart,
+                    end: typeof active.selectionEnd === 'number' ? active.selectionEnd : active.selectionStart
+                };
+            } else if (popover.contains(active) && isEditFieldElement(lastEditSelection.el)) {
+                sel = lastEditSelection;
+            }
+            if (!sel || sel.end <= sel.start) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.repeat) return;
+
+            const isImePending = event.isComposing || event.keyCode === 229 || event.key === 'Process';
+            if (isImePending) {
+                suppressPopoverHideUntil = Date.now() + 400;
+                pendingFormatSelection = {
+                    el: sel.el,
+                    start: sel.start,
+                    end: sel.end,
+                    ts: Date.now()
+                };
+                if (typeof sel.el.blur === 'function') {
+                    sel.el.blur();
+                }
+                setTimeout(() => {
+                    applyEditFormat(formatKey);
+                }, 0);
+            } else {
+                applyEditFormat(formatKey);
+            }
+        });
     }
 
     if (modal && typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
