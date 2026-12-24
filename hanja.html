@@ -17,12 +17,12 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <script src="js/pwa.js" defer></script>
-  <script src="js/nav.js" defer></script>
+  <script src="js/nav.js?v=20261224_1" defer></script>
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/lib/marked.min.js"></script>
 
-  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/common.css?v=20261224_1">
   <style>
     /* ── hanja 전용 레이아웃 ── */
     body {
@@ -1059,7 +1059,7 @@
       }
     }
 
-    /* ── 상세 보기 하단 버튼 레이아웃 ── */
+    /* ── 상세 보기 상단 버튼 레이아웃 ── */
     .detail-action-row {
       display: flex;
       gap: 12px;
@@ -1068,7 +1068,6 @@
       justify-content: center;
       align-items: center;
       flex-shrink: 0;
-      margin-top: 4px;
     }
 
     .detail-back-btn, .detail-edit-btn {
@@ -1123,10 +1122,6 @@
     }
 
     /* ── 상세 보기 활성화 시 컨테이너 조절 ── */
-    .container.detail-mode {
-      padding-bottom: 0;
-    }
-
     .container.detail-mode .status,
     .container.detail-mode .meaning-display {
       display: none;
@@ -1328,6 +1323,10 @@
     <!-- 4. 한자 상세 보기 패널 -->
     <div id="panelDetail" class="search-panel">
       <div class="detail-container">
+        <div class="detail-action-row">
+          <button id="backToSearchBtn" class="detail-back-btn">⬅️ 다른 한자 선택</button>
+          <button id="startEditBtn" class="detail-edit-btn" style="display: none;">✏️ 뜻 고침</button>
+        </div>
         <div class="detail-card">
           <div class="detail-hanja-wrapper">
             <div id="detailHanja" class="detail-hanja"></div>
@@ -1343,10 +1342,6 @@
               <button id="saveEditBtn" class="control-btn" style="width: auto; padding: 8px 16px; font-size: 13px; margin: 0; background: var(--accent); color: white; border-color: var(--accent); flex: none;">저장</button>
             </div>
           </div>
-        </div>
-        <div class="detail-action-row">
-          <button id="backToSearchBtn" class="detail-back-btn">⬅️ 다른 한자 선택</button>
-          <button id="startEditBtn" class="detail-edit-btn" style="display: none;">✏️ 뜻 고침</button>
         </div>
       </div>
     </div>

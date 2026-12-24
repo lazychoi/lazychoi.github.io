@@ -2,16 +2,16 @@
    sw.js — PWA Service Worker (Network-First Strategy)
    ══════════════════════════════════════════════════════ */
 
-const CACHE_NAME = 'toolbox-pwa-v55';
+const CACHE_NAME = 'toolbox-pwa-v56';
 
 // Pre-cached assets for offline foundation
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  './css/common.css',
+  './css/common.css?v=20261224_1',
   './manifest.json',
   './js/pwa.js',
-  './js/nav.js',
+  './js/nav.js?v=20261224_1',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable.png',

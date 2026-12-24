@@ -56,31 +56,96 @@ a {
    ══════════════════════════════════════════════════════ */
 .nav {
   width: 100%;
-  max-width: 1080px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
-  padding: 16px 20px 0;
-  flex-shrink: 0;
+  padding: env(safe-area-inset-top, 0px) 0 0 0;
+  border-bottom: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   position: relative;
+  top: 0;
+  z-index: 2600;
+  flex-shrink: 0;
 }
 
 .nav-header {
-  display: none; /* Hidden on desktop */
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px;
+  width: 100%;
+  position: relative;
+  box-sizing: border-box;
+}
+
+.nav-logo {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.nav-toggle {
+  display: flex;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.2s ease, background 0.2s ease;
+  margin-right: auto;
+}
+
+.nav-toggle:hover {
+  color: var(--text-main);
+  background: rgba(0, 0, 0, 0.04);
 }
 
 .nav-menu {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  flex-direction: column;
   width: 100%;
+  max-height: calc(100dvh - 60px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px 16px 16px;
+  gap: 4px;
+  border-top: 1px solid rgba(0, 0, 0, 0.05);
+  border-bottom: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
+  z-index: 2600;
+}
+
+.nav-menu.open {
+  display: flex;
 }
 
 .nav-link {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 18px;
-  border-radius: 10px;
+  padding: 10px 16px;
+  border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-muted);
@@ -89,6 +154,8 @@ a {
   transition: all 0.25s ease;
   text-decoration: none;
   white-space: nowrap;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .nav-link:hover {
@@ -109,13 +176,14 @@ a {
 
 .auth-status-container {
   position: absolute;
-  right: 20px;
-  top: 16px;
-  height: 38px;
+  right: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 32px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  z-index: 10;
+  gap: 8px;
+  z-index: 2601;
 }
 
 .btn {
@@ -245,104 +313,14 @@ a {
   margin-top: 24px;
 }
 
-/* Mobile & Tablet Hamburger Menu styles (iPhone & iPad / Tablets <= 1024px) */
-@media (max-width: 1024px) {
-  .nav {
-    padding: max(4px, env(safe-area-inset-top)) 0 0 0;
-    max-width: 100%;
-    border-bottom: 1px solid var(--glass-border);
-    background: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    position: relative;
-    top: 0;
-    z-index: 1000;
-    flex-shrink: 0;
-  }
-
+/* Tablet & Desktop Grid Enhancement for Hamburger Menu (>= 601px) */
+@media (min-width: 601px) {
   .nav-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 16px;
-    width: 100%;
-    position: relative;
-    box-sizing: border-box;
-  }
-
-  .nav-logo {
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--text-main);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    white-space: nowrap;
-  }
-
-  .nav-toggle {
-    display: flex;
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    cursor: pointer;
-    padding: 4px;
-    border-radius: 8px;
-    align-items: center;
-    justify-content: center;
-    transition: color 0.2s ease, background 0.2s ease;
-    margin-right: auto;
-  }
-
-  .nav-toggle:hover {
-    color: var(--text-main);
-    background: rgba(0, 0, 0, 0.04);
+    padding: 10px 24px;
   }
 
   .auth-status-container {
-    right: 15px;
-    top: 50%;
-    transform: translateY(-50%);
-    height: 32px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    z-index: 1001;
-  }
-
-  .nav-menu {
-    display: none; /* Hidden on mobile/tablet by default */
-    flex-direction: column;
-    width: 100%;
-    box-sizing: border-box;
-    padding: 8px 16px 16px;
-    gap: 4px;
-    border-top: 1px solid rgba(0, 0, 0, 0.05);
-    background: rgba(255, 255, 255, 0.95);
-  }
-
-  .nav-menu.open {
-    display: flex;
-  }
-
-  .nav-link {
-    padding: 10px 16px;
-    font-size: 14px;
-    width: 100%;
-    border-radius: 8px;
-    box-sizing: border-box;
-  }
-}
-
-/* Tablet Grid Enhancement for Hamburger Menu (601px ~ 1024px) */
-@media (min-width: 601px) and (max-width: 1024px) {
-  .nav-header {
-    padding: 10px 24px;
+    right: 24px;
   }
 
   .nav-menu.open {
@@ -449,17 +427,6 @@ a {
   /* Height correction for English Listening container on mobile */
   .app-container {
     height: calc(100vh - 60px) !important;
-  }
-}
-
-/* 데스크톱 네비게이션 로그인 영역 겹침 방지 (1025px 이상 대화면에서만 적용) */
-@media (min-width: 1025px) {
-  .nav {
-    padding-top: 48px !important; /* 상단 로그인바 영역 공간 확보 */
-  }
-  .auth-status-container {
-    right: 20px !important;
-    height: auto !important;
   }
 }
 
