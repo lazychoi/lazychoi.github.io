@@ -3,3 +3,6 @@
 /trash
 data/hanja_dict.json
 /scripts
+/.agents/
+/GEMINI.md
+/AGENTS.md
