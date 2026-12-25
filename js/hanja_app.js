@@ -80,8 +80,12 @@ let detailViewRequestSeq = 0;
 const SEARCH_PLACEHOLDER_LOGGED_IN = '한글 음 또는 한자 뜻 입력 (예: 가관, 하늘)';
 const SEARCH_PLACEHOLDER_LOGGED_OUT = '로그인 후 사용할 수 있습니다';
 
+function isSingleCodePoint(str) {
+  return typeof str === 'string' && Array.from(str).length === 1;
+}
+
 function upsertSingleCharInList(korean, hanja, meaning, file) {
-  if (!hanja || hanja.length !== 1) return;
+  if (!isSingleCodePoint(hanja)) return;
   const key = `${hanja}_${korean}`;
   if (hanjaListIndexMap.has(key)) {
     const idx = hanjaListIndexMap.get(key);
@@ -139,7 +143,7 @@ async function fetchAndParseFile(file) {
       });
 
       // 평탄화된 목록에 추가 (단일 한자만 대상)
-      if (hanja.length === 1) {
+      if (isSingleCodePoint(hanja)) {
         upsertSingleCharInList(korean, hanja, effectiveMeaning, file);
       }
     }
@@ -1034,7 +1038,7 @@ function showAddForm(word) {
       preferRemote: true
     });
     
-    if (addedHanja.length === 1) {
+    if (isSingleCodePoint(addedHanja)) {
       upsertSingleCharInList(addedKorean, addedHanja, processedMeaning, file);
     }
     
@@ -1349,15 +1353,16 @@ async function recognizeHandwriting() {
         const itemCandidates = resultItem[1] || [];
         itemCandidates.forEach(char => {
           // 한글 필터링 (초성/중성/종성 및 완성형)
-          const code = char.charCodeAt(0);
+          const isSingle = isSingleCodePoint(char);
+          const code = char.codePointAt(0);
           const isHangul = (code >= 0xAC00 && code <= 0xD7A3) || 
                           (code >= 0x1100 && code <= 0x11FF) || 
                           (code >= 0x3130 && code <= 0x318F);
                           
           // 특수 기호 / 영어 / 숫자 필터링 (CJK 문자 블록은 0x2E80 이상)
-          const isSymbol = char.length === 1 && (code < 0x2E80 || (code >= 0xFF00 && code <= 0xFFEF));
+          const isSymbol = isSingle && (code < 0x2E80 || (code >= 0xFF00 && code <= 0xFFEF));
           
-          if (!isHangul && !isSymbol && char.length === 1) {
+          if (!isHangul && !isSymbol && isSingle) {
             if (!seen.has(char)) {
               seen.add(char);
               candidates.push(char);
@@ -2683,7 +2688,7 @@ function applyOverridesToMemory(items, options = {}) {
     });
 
     // hanjaList 반영 (단일 한자만 대상)
-    if (hanja.length === 1) {
+    if (isSingleCodePoint(hanja)) {
       upsertSingleCharInList(korean, hanja, meaning, existing.file || '');
     }
 
@@ -2945,7 +2950,7 @@ if (saveEditBtn) {
     }
 
     // hanjaList 업데이트
-    if (currentDetailItem.hanja && currentDetailItem.hanja.length === 1) {
+    if (isSingleCodePoint(currentDetailItem.hanja)) {
       upsertSingleCharInList(
         currentDetailItem.korean,
         currentDetailItem.hanja,
