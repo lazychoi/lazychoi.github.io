@@ -16,6 +16,7 @@ const btnSubmitLogin = document.getElementById('btnSubmitLogin');
 const loginError = document.getElementById('loginError');
 
 const input = document.getElementById('koreanInput');
+const btnClearSearch = document.getElementById('btnClearSearch');
 const resultList = document.getElementById('resultList');
 const statusText = document.getElementById('status');
 const meaningDisplay = document.getElementById('meaningDisplay');
@@ -23,16 +24,33 @@ const toast = document.getElementById('toast');
 
 // 탭 버튼 및 패널 요소
 const tabSearchBtn = document.getElementById('tabSearchBtn');
+const tabPajaBtn = document.getElementById('tabPajaBtn');
 const tabDrawBtn = document.getElementById('tabDrawBtn');
 const tabFilterBtn = document.getElementById('tabFilterBtn');
 const panelSearch = document.getElementById('panelSearch');
+const panelPaja = document.getElementById('panelPaja');
 const panelDraw = document.getElementById('panelDraw');
 const panelFilter = document.getElementById('panelFilter');
+
+// 파자 검색 패널 요소
+const pajaInput = document.getElementById('pajaInput');
+const pajaClearBtn = document.getElementById('pajaClearBtn');
+const pajaVariantToggle = document.getElementById('pajaVariantToggle');
+const pajaPaletteToggleBtn = document.getElementById('pajaPaletteToggleBtn');
+const pajaPalette = document.getElementById('pajaPalette');
+const pajaRadicalTabs = document.getElementById('pajaRadicalTabs');
+const pajaRadicalList = document.getElementById('pajaRadicalList');
+const pajaSuggestBar = document.getElementById('pajaSuggestBar');
+const pajaSuggestLabel = document.getElementById('pajaSuggestLabel');
+const pajaSuggestList = document.getElementById('pajaSuggestList');
+const pajaStrokeFilterRow = document.getElementById('pajaStrokeFilterRow');
+const pajaStrokeButtons = document.getElementById('pajaStrokeButtons');
 
 // 상세 보기 패널 요소
 const panelDetail = document.getElementById('panelDetail');
 const detailHanja = document.getElementById('detailHanja');
 const detailStroke = document.getElementById('detailStroke');
+const detailPaja = document.getElementById('detailPaja');
 const detailKorean = document.getElementById('detailKorean');
 const detailMeaning = document.getElementById('detailMeaning');
 const backToSearchBtn = document.getElementById('backToSearchBtn');
@@ -45,6 +63,7 @@ const hanjaMap = new Map();
 const strokeMap = new Map();
 const hanjaList = []; // 평탄화된 단일 한자 목록 { korean, hanja, meaning, file }
 const hanjaListIndexMap = new Map(); // `${hanja}_${korean}` -> hanjaList 인덱스
+const hanjaByCharMap = new Map(); // 단일 한자 -> hanjaList 항목 배열 (O(1) 조회)
 let currentDetailItem = null; // 현재 상세 보기 중인 한자 아이템
 let firstStageLoaded = false;
 let allFilesLoaded = false;
@@ -94,8 +113,13 @@ function upsertSingleCharInList(korean, hanja, meaning, file) {
       hanjaList[idx].file = file;
     }
   } else {
+    const newItem = { korean, hanja, meaning, file: file || '' };
     hanjaListIndexMap.set(key, hanjaList.length);
-    hanjaList.push({ korean, hanja, meaning, file: file || '' });
+    hanjaList.push(newItem);
+    if (!hanjaByCharMap.has(hanja)) {
+      hanjaByCharMap.set(hanja, []);
+    }
+    hanjaByCharMap.get(hanja).push(newItem);
   }
 }
 
@@ -203,6 +227,7 @@ async function initApp() {
 
     // 부수 검색 데이터 구축 완료 시 UI 렌더링 호출
     initRadicalSearch();
+    initPajaPalette();
 
     // ── 1단계 완료 시점에 이미 저장된 커스텀 뜻 오버라이드 1차 적용 ──
     loadHanjaOverridesFromSupabase();
@@ -210,8 +235,9 @@ async function initApp() {
     // ── 로그인 상태에 따른 입력창 및 UI 상태 동기화 ──
     updateAppAuthState();
 
-    // 2단계: 나머지 파일들을 모두 병렬로 fetch (백그라운드)
+    // 2단계: 나머지 파일들을 모두 병렬로 fetch (백그라운드) + 파자 인덱스 백그라운드 로드
     const remainingPromises = remainingFiles.map(f => fetchAndParseFile(f));
+    ensurePajaIndexLoaded();
 
     // 백그라운드 로딩 — 사용자는 이미 검색 가능
     Promise.all(remainingPromises)
@@ -224,6 +250,17 @@ async function initApp() {
           !(panelDetail && panelDetail.classList.contains('active'))
         ) {
           statusText.textContent = '입력 대기 중...';
+        }
+        // 전체 텍스트 파일 로드 완료 후 파자 탭이 활성화되어 있고 입력값이 있으면 결과 갱신
+        if (
+          isLoggedIn &&
+          currentTabMode === 'paja' &&
+          pajaDataLoaded &&
+          pajaInput &&
+          pajaInput.value.trim() &&
+          !(panelDetail && panelDetail.classList.contains('active'))
+        ) {
+          handlePajaInput();
         }
         // 전체 텍스트 파일 로드 완료 후 캐시된 Supabase 오버라이드 재적용 및 미등록 항목 동기화
         reapplyCachedOverridesAfterAllFilesLoaded();
@@ -553,6 +590,7 @@ function showDetailView(itemObj, customWord) {
   // 1. 상세 보기 패널 내용 채우기
   detailHanja.textContent = itemObj.hanja;
   detailStroke.textContent = getStrokeInfo(itemObj.hanja);
+  renderDetailPaja(itemObj.hanja);
 
   let soundText = customWord || itemObj.korean || '';
   let resolvedInitialMeaning = itemObj.meaning || '';
@@ -630,6 +668,7 @@ function showDetailView(itemObj, customWord) {
   const tabsEl = document.querySelector('.search-tabs');
   if (tabsEl) tabsEl.style.display = 'none';
   if (panelSearch) panelSearch.classList.remove('active');
+  if (panelPaja) panelPaja.classList.remove('active');
   if (panelDraw) panelDraw.classList.remove('active');
   if (panelFilter) panelFilter.classList.remove('active');
 
@@ -749,6 +788,11 @@ function hideDetailView() {
     if (input) {
       input.focus();
     }
+  } else if (currentTabMode === 'paja') {
+    if (panelPaja) panelPaja.classList.add('active');
+    if (pajaInput) {
+      pajaInput.focus();
+    }
   } else if (currentTabMode === 'draw') {
     if (panelDraw) panelDraw.classList.add('active');
   } else if (currentTabMode === 'filter') {
@@ -757,6 +801,8 @@ function hideDetailView() {
   
   statusText.textContent = prevStatusText;
   statusText.classList.add('show');
+  meaningDisplay.textContent = '';
+  meaningDisplay.classList.remove('show');
 }
 
 // 한자 리스트를 지정된 그리드 컨테이너에 렌더링
@@ -1128,11 +1174,27 @@ function refreshActiveSearchResultsIfNeeded() {
   renderSearchResultsForWord(word, exactMatches, meaningMatches);
 }
 
+function updateKoreanClearButton() {
+  if (!btnClearSearch) return;
+  btnClearSearch.style.display = (isLoggedIn && input && input.value.length > 0) ? 'flex' : 'none';
+}
+
+if (btnClearSearch) {
+  btnClearSearch.addEventListener('click', () => {
+    if (!isLoggedIn || !input) return;
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+  });
+}
+
 input.addEventListener('input', () => {
   if (!isLoggedIn) {
     input.value = '';
+    updateKoreanClearButton();
     return;
   }
+  updateKoreanClearButton();
 
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
@@ -1648,6 +1710,852 @@ function resetRadicalFilters() {
   statusText.textContent = '위에서 부수를 선택해 주세요.';
 }
 
+// ── 4. 파자(破字) AND 검색 구현 ──
+const PAJA_RADICAL_NORMALIZE_MAP = {
+  '⺅': '亻',
+  '⺉': '刂',
+  '⺖': '忄',
+  '⺗': '㣺',
+  '⺘': '扌',
+  '⺙': '攵',
+  '⺡': '氵',
+  '⺢': '氺',
+  '⺣': '灬',
+  '⺤': '爫',
+  '⺨': '犭',
+  '⺩': '王',
+  '⺭': '礻',
+  '⺲': '罒',
+  '⺳': '罒',
+  '⺶': '羊',
+  '⺷': '羊',
+  '⺾': '艹',
+  '⺿': '艹',
+  '⻀': '艹',
+  '⻂': '衤',
+  '⻌': '辶',
+  '⻍': '辶',
+  '⻎': '辶',
+  '⻏': '阝',
+  '⻖': '阝',
+  '⻟': '飠',
+  '⻠': '飠',
+  '⻢': '马'
+};
+
+const PAJA_SYMMETRIC_VARIANT_GROUPS = [
+  ['人', '亻', '𠆢'],
+  ['刀', '刂'],
+  ['心', '忄', '㣺'],
+  ['手', '扌'],
+  ['水', '氵', '氺'],
+  ['火', '灬'],
+  ['犬', '犭'],
+  ['艸', '艹'],
+  ['辵', '辶'],
+  ['衣', '衤'],
+  ['示', '礻'],
+  ['玉', '王'],
+  ['攴', '攵'],
+  ['爪', '爫'],
+  ['牛', '牜'],
+  ['竹', '⺮'],
+  ['网', '罒', '㓁', '𦉰'],
+  ['老', '耂'],
+  ['足', '⻊'],
+  ['食', '飠', '饣'],
+  ['言', '訁', '讠'],
+  ['金', '釒', '钅'],
+  ['糸', '糹', '纟'],
+  ['小', '⺌', '⺍'],
+  ['八', '丷'],
+  ['卩', '㔾'],
+  ['乙', '乚'],
+  ['尢', '兀'],
+  ['巛', '川'],
+  ['彐', '彑'],
+  ['无', '旡'],
+  ['歹', '歺'],
+  ['西', '覀', '襾'],
+  ['戶', '户', '戸'],
+  ['母', '毋'],
+  ['車', '车'],
+  ['門', '门'],
+  ['馬', '马'],
+  ['貝', '贝'],
+  ['見', '见'],
+  ['頁', '页'],
+  ['鳥', '鸟'],
+  ['魚', '鱼']
+];
+
+const PAJA_SYMMETRIC_VARIANT_MAP = new Map();
+for (const group of PAJA_SYMMETRIC_VARIANT_GROUPS) {
+  for (const ch of group) {
+    PAJA_SYMMETRIC_VARIANT_MAP.set(ch, group);
+  }
+}
+
+const PAJA_ASYMMETRIC_VARIANT_MAP = {
+  '肉': ['肉', '⺼', '月'],
+  '⺼': ['⺼', '月', '肉'],
+  '月': ['月', '⺼'],
+  '阝': ['阝', '邑', '阜'],
+  '邑': ['邑', '阝'],
+  '阜': ['阜', '阝']
+};
+
+const PAJA_UNENCODED_TOKEN_RE = /\{\d+\}/g;
+const PAJA_RENDER_STEP = 300;
+
+const pajaIdsMap = new Map(); // normalized char -> string[] (alternative IDS)
+const pajaReverseIndex = new Map(); // normalized component -> Set<hanja>
+const pajaComponentCache = new Map(); // normalized char -> Set<component>
+let pajaDataLoaded = false;
+let pajaLoadPromise = null;
+let selectedPajaStrokes = null;
+let pajaRenderLimit = PAJA_RENDER_STEP;
+let lastPajaMatchedItems = [];
+let pendingPajaQuery = '';
+let lastPajaSuggestCandidates = [];
+let lastPajaSuggestToken = '';
+let pajaPaletteInitialized = false;
+let pajaPaletteUserToggled = false;
+
+function normalizePajaChar(ch) {
+  if (!ch) return ch;
+  const cp = ch.codePointAt(0);
+  if (cp >= 0x2F00 && cp <= 0x2FD5) {
+    return ch.normalize('NFKC');
+  }
+  return PAJA_RADICAL_NORMALIZE_MAP[ch] || ch;
+}
+
+function isIdcOrMetaOpCodePoint(cp) {
+  return (cp >= 0x2FF0 && cp <= 0x2FFF) || cp === 0x303E || cp === 0x31EF;
+}
+
+function isCjkComponentChar(ch) {
+  if (!ch) return false;
+  const cp = ch.codePointAt(0);
+  if (isIdcOrMetaOpCodePoint(cp)) return false;
+  return (
+    (cp >= 0x2E80 && cp <= 0x2EFF) ||   // CJK Radicals Supplement
+    (cp >= 0x2F00 && cp <= 0x2FD5) ||   // Kangxi Radicals
+    (cp >= 0x31C0 && cp <= 0x31EF) ||   // CJK Strokes
+    (cp >= 0x3400 && cp <= 0x4DBF) ||   // CJK Extension A
+    (cp >= 0x4E00 && cp <= 0x9FFF) ||   // CJK Unified Ideographs (BMP)
+    (cp >= 0xF900 && cp <= 0xFAFF) ||   // CJK Compatibility Ideographs
+    (cp >= 0x20000 && cp <= 0x3FFFF)    // CJK Extensions B~I
+  );
+}
+
+function extractComponentsFromIdsString(seq) {
+  if (!seq) return [];
+  const cleaned = seq.replace(PAJA_UNENCODED_TOKEN_RE, '');
+  const result = [];
+  for (const ch of Array.from(cleaned)) {
+    const norm = normalizePajaChar(ch);
+    if (isCjkComponentChar(norm)) {
+      result.push(norm);
+    }
+  }
+  return result;
+}
+
+function getAllComponentsForChar(ch, visiting) {
+  const norm = normalizePajaChar(ch);
+  if (pajaComponentCache.has(norm)) {
+    return pajaComponentCache.get(norm);
+  }
+  if (visiting.has(norm)) {
+    return new Set();
+  }
+  const seqs = pajaIdsMap.get(norm);
+  if (!seqs || seqs.length === 0) {
+    return new Set();
+  }
+  visiting.add(norm);
+  const comps = new Set();
+  for (const seq of seqs) {
+    const direct = extractComponentsFromIdsString(seq);
+    for (const c of direct) {
+      comps.add(c);
+      if (c !== norm) {
+        const sub = getAllComponentsForChar(c, visiting);
+        for (const sc of sub) {
+          comps.add(sc);
+        }
+      }
+    }
+  }
+  visiting.delete(norm);
+  pajaComponentCache.set(norm, comps);
+  return comps;
+}
+
+function getPajaQueryVariants(ch, includeVariants) {
+  const norm = normalizePajaChar(ch);
+  if (!includeVariants) {
+    return [norm];
+  }
+  if (Object.prototype.hasOwnProperty.call(PAJA_ASYMMETRIC_VARIANT_MAP, norm)) {
+    return PAJA_ASYMMETRIC_VARIANT_MAP[norm];
+  }
+  const symGroup = PAJA_SYMMETRIC_VARIANT_MAP.get(norm);
+  if (symGroup) {
+    return symGroup;
+  }
+  return [norm];
+}
+
+function getPajaGroupKey(ch, includeVariants) {
+  const norm = normalizePajaChar(ch);
+  if (!includeVariants) {
+    return norm;
+  }
+  if (Object.prototype.hasOwnProperty.call(PAJA_ASYMMETRIC_VARIANT_MAP, norm)) {
+    return norm;
+  }
+  const symGroup = PAJA_SYMMETRIC_VARIANT_MAP.get(norm);
+  if (symGroup) {
+    return symGroup[0];
+  }
+  return norm;
+}
+
+function ensurePajaIndexLoaded() {
+  if (pajaDataLoaded) return Promise.resolve(true);
+  if (pajaLoadPromise) return pajaLoadPromise;
+
+  pajaLoadPromise = fetch('data/hanja_ids.json')
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(payload => {
+      const rawIds = payload && payload.ids ? payload.ids : payload;
+      if (!rawIds || typeof rawIds !== 'object') {
+        throw new Error('Invalid hanja_ids.json format');
+      }
+
+      pajaIdsMap.clear();
+      pajaReverseIndex.clear();
+      pajaComponentCache.clear();
+
+      for (const [char, seqStr] of Object.entries(rawIds)) {
+        if (!char || typeof seqStr !== 'string') continue;
+        const norm = normalizePajaChar(char);
+        const seqs = seqStr.split('|').filter(Boolean);
+        if (seqs.length > 0) {
+          pajaIdsMap.set(norm, seqs);
+        }
+      }
+
+      for (const ch of pajaIdsMap.keys()) {
+        const comps = getAllComponentsForChar(ch, new Set());
+        for (const comp of comps) {
+          let set = pajaReverseIndex.get(comp);
+          if (!set) {
+            set = new Set();
+            pajaReverseIndex.set(comp, set);
+          }
+          set.add(ch);
+        }
+      }
+
+      pajaDataLoaded = true;
+
+      // 대기 중인 URL ?paja= 쿼리가 있고 로그인 상태라면 자동 실행
+      if (isLoggedIn && pendingPajaQuery) {
+        const q = pendingPajaQuery;
+        pendingPajaQuery = '';
+        openPajaWithQuery(q);
+      } else if (isLoggedIn && currentTabMode === 'paja' && pajaInput && pajaInput.value.trim()) {
+        handlePajaInput();
+      } else if (panelDetail && panelDetail.classList.contains('active') && currentDetailItem) {
+        renderDetailPaja(currentDetailItem.hanja);
+      }
+
+      return true;
+    })
+    .catch(err => {
+      console.warn('Failed to load hanja_ids.json:', err);
+      pajaLoadPromise = null;
+      return false;
+    });
+
+  return pajaLoadPromise;
+}
+
+function countComponentInChar(hanja, variantSet, cache, visiting) {
+  const norm = normalizePajaChar(hanja);
+  if (variantSet.has(norm)) {
+    return 1;
+  }
+  if (cache.has(norm)) {
+    return cache.get(norm);
+  }
+  if (visiting.has(norm)) {
+    return 0;
+  }
+  const seqs = pajaIdsMap.get(norm);
+  if (!seqs || seqs.length === 0) {
+    cache.set(norm, 0);
+    return 0;
+  }
+
+  visiting.add(norm);
+  let maxCount = 0;
+  for (const seq of seqs) {
+    const direct = extractComponentsFromIdsString(seq);
+    let seqCount = 0;
+    for (const c of direct) {
+      if (c === norm) continue;
+      seqCount += countComponentInChar(c, variantSet, cache, visiting);
+    }
+    if (seqCount > maxCount) {
+      maxCount = seqCount;
+    }
+  }
+  visiting.delete(norm);
+  cache.set(norm, maxCount);
+  return maxCount;
+}
+
+function searchByPaja(rawQuery, includeVariants = true) {
+  const queryComponents = [];
+  for (const ch of Array.from(rawQuery || '')) {
+    const norm = normalizePajaChar(ch);
+    if (isCjkComponentChar(norm)) {
+      queryComponents.push(norm);
+    }
+  }
+
+  if (queryComponents.length === 0) {
+    return { items: [], queryComponents: [], inDictCount: 0, totalIdsCount: 0 };
+  }
+
+  // 변형 그룹(또는 엄격 키)별 요구 개수 집계
+  const requiredMap = new Map(); // groupKey -> { count, variantSet }
+  for (const comp of queryComponents) {
+    const key = getPajaGroupKey(comp, includeVariants);
+    if (requiredMap.has(key)) {
+      requiredMap.get(key).count += 1;
+    } else {
+      const variants = getPajaQueryVariants(comp, includeVariants);
+      requiredMap.set(key, {
+        count: 1,
+        variantSet: new Set(variants.map(normalizePajaChar))
+      });
+    }
+  }
+
+  // 각 고유 부품(변형 포함 합집합)의 후보 Set 생성
+  const candidateSets = [];
+  for (const entry of requiredMap.values()) {
+    const unionSet = new Set();
+    for (const v of entry.variantSet) {
+      const hits = pajaReverseIndex.get(v);
+      if (hits) {
+        for (const h of hits) {
+          unionSet.add(h);
+        }
+      }
+      // 입력 부품 자체(예: 木 검색 시 木)는 자기 자신의 직계 구성이 아니므로 제외
+    }
+    candidateSets.push({ entry, set: unionSet });
+  }
+
+  // 가장 작은 Set부터 교집합 수행
+  candidateSets.sort((a, b) => a.set.size - b.set.size);
+  let matchedChars = [];
+  if (candidateSets.length > 0 && candidateSets[0].set.size > 0) {
+    const smallest = candidateSets[0].set;
+    const rest = candidateSets.slice(1).map(c => c.set);
+    for (const ch of smallest) {
+      let ok = true;
+      for (const otherSet of rest) {
+        if (!otherSet.has(ch)) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) {
+        matchedChars.push(ch);
+      }
+    }
+  }
+
+  // 중복 부품 개수(멀티셋) 조건 검증 (예: 木木, 口口口)
+  const multiEntries = Array.from(requiredMap.values()).filter(e => e.count >= 2);
+  if (multiEntries.length > 0 && matchedChars.length > 0) {
+    const entryCaches = multiEntries.map(() => new Map());
+    matchedChars = matchedChars.filter(ch => {
+      for (let i = 0; i < multiEntries.length; i++) {
+        const entry = multiEntries[i];
+        const actual = countComponentInChar(ch, entry.variantSet, entryCaches[i], new Set());
+        if (actual < entry.count) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  const totalIdsCount = matchedChars.length;
+
+  // 사전 매핑 (한자 코드포인트당 1개 아이템, 복수 음은 병합)
+  const dictItems = [];
+  const missingItems = [];
+  const seenChars = new Set();
+
+  for (const ch of matchedChars) {
+    if (seenChars.has(ch)) continue;
+    seenChars.add(ch);
+    const matches = hanjaByCharMap.get(ch);
+    if (matches && matches.length > 0) {
+      if (matches.length === 1) {
+        dictItems.push(matches[0]);
+      } else {
+        const combinedKorean = matches
+          .map(m => m.korean)
+          .filter(Boolean)
+          .filter((v, i, a) => a.indexOf(v) === i)
+          .join(', ');
+        const combinedMeaning = matches
+          .map((m, idx) => `${idx + 1}. ${m.korean ? `[${m.korean}] ` : ''}${m.meaning}`)
+          .join('\n\n');
+        dictItems.push({
+          hanja: ch,
+          korean: combinedKorean,
+          meaning: combinedMeaning,
+          file: matches[0].file || ''
+        });
+      }
+    } else {
+      missingItems.push({
+        hanja: ch,
+        korean: '?',
+        meaning: '사전 정보 없음',
+        file: ''
+      });
+    }
+  }
+
+  // 사전 수록 한자 우선, 사전 수록이 0건일 때만 미수록 한자 노출
+  const items = dictItems.length > 0 ? dictItems : missingItems;
+  items.sort((a, b) => {
+    const strokesA = strokeMap.get(a.hanja) || 999;
+    const strokesB = strokeMap.get(b.hanja) || 999;
+    if (strokesA !== strokesB) {
+      return strokesA - strokesB;
+    }
+    return a.hanja.codePointAt(0) - b.hanja.codePointAt(0);
+  });
+
+  return {
+    items,
+    queryComponents,
+    inDictCount: dictItems.length,
+    totalIdsCount
+  };
+}
+
+function updatePajaSuggestBar(rawText) {
+  if (!pajaSuggestBar || !pajaSuggestList || !pajaSuggestLabel) return;
+  const hangulMatch = rawText.match(/([\uAC00-\uD7A3]+)$/);
+  if (!hangulMatch) {
+    pajaSuggestBar.style.display = 'none';
+    pajaSuggestList.innerHTML = '';
+    lastPajaSuggestCandidates = [];
+    lastPajaSuggestToken = '';
+    return;
+  }
+
+  const token = hangulMatch[1];
+  const exact = findHanja(token);
+  const byMeaning = findHanjaByMeaning(token);
+  const seen = new Set();
+  const candidates = [];
+
+  for (const m of [...exact, ...byMeaning]) {
+    if (!m || !isSingleCodePoint(m.hanja)) continue;
+    const norm = normalizePajaChar(m.hanja);
+    if (seen.has(norm)) continue;
+    if (!pajaReverseIndex.has(norm)) continue;
+    seen.add(norm);
+    candidates.push({
+      char: m.hanja,
+      norm,
+      freq: pajaReverseIndex.get(norm).size,
+      korean: m.korean || token
+    });
+  }
+
+  candidates.sort((a, b) => b.freq - a.freq || a.char.codePointAt(0) - b.char.codePointAt(0));
+  const top = candidates.slice(0, 24);
+  lastPajaSuggestCandidates = top;
+  lastPajaSuggestToken = token;
+
+  if (top.length === 0) {
+    pajaSuggestBar.style.display = 'none';
+    pajaSuggestList.innerHTML = '';
+    return;
+  }
+
+  pajaSuggestLabel.textContent = `'${token}' → 부품 선택 (클릭 또는 Enter로 치환)`;
+  pajaSuggestList.innerHTML = '';
+  for (const cand of top) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'paja-suggest-chip';
+    chip.textContent = cand.char;
+    chip.title = `${cand.char} (${cand.korean}, 포함 한자 ${cand.freq}개)`;
+    chip.addEventListener('click', () => applyPajaSuggestion(cand.char));
+    pajaSuggestList.appendChild(chip);
+  }
+  pajaSuggestBar.style.display = 'flex';
+}
+
+function applyPajaSuggestion(hanjaChar) {
+  if (!pajaInput) return;
+  const val = pajaInput.value;
+  if (lastPajaSuggestToken && val.endsWith(lastPajaSuggestToken)) {
+    pajaInput.value = val.slice(0, val.length - lastPajaSuggestToken.length) + hanjaChar;
+  } else {
+    pajaInput.value = val.replace(/([\uAC00-\uD7A3]+)$/, hanjaChar);
+  }
+  pajaInput.focus();
+  handlePajaInput();
+}
+
+function renderPajaStrokeFilters(matchedItems) {
+  if (!pajaStrokeFilterRow || !pajaStrokeButtons) return;
+  if (!matchedItems || matchedItems.length === 0) {
+    pajaStrokeFilterRow.style.display = 'none';
+    pajaStrokeButtons.innerHTML = '';
+    selectedPajaStrokes = null;
+    return;
+  }
+
+  const strokesSet = new Set();
+  for (const item of matchedItems) {
+    const s = strokeMap.get(item.hanja);
+    if (s !== undefined) strokesSet.add(s);
+  }
+
+  if (strokesSet.size <= 1) {
+    pajaStrokeFilterRow.style.display = 'none';
+    pajaStrokeButtons.innerHTML = '';
+    selectedPajaStrokes = null;
+    return;
+  }
+
+  if (selectedPajaStrokes !== null && !strokesSet.has(selectedPajaStrokes)) {
+    selectedPajaStrokes = null;
+  }
+
+  pajaStrokeButtons.innerHTML = '';
+  const allBtn = document.createElement('button');
+  allBtn.type = 'button';
+  allBtn.className = 'filter-btn' + (selectedPajaStrokes === null ? ' active' : '');
+  allBtn.textContent = `전체 (${matchedItems.length})`;
+  allBtn.addEventListener('click', () => {
+    selectedPajaStrokes = null;
+    pajaRenderLimit = PAJA_RENDER_STEP;
+    renderPajaResults();
+  });
+  pajaStrokeButtons.appendChild(allBtn);
+
+  const sortedStrokes = Array.from(strokesSet).sort((a, b) => a - b);
+  for (const st of sortedStrokes) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'filter-btn' + (selectedPajaStrokes === st ? ' active' : '');
+    btn.textContent = `${st}획`;
+    btn.addEventListener('click', () => {
+      selectedPajaStrokes = st;
+      pajaRenderLimit = PAJA_RENDER_STEP;
+      renderPajaResults();
+    });
+    pajaStrokeButtons.appendChild(btn);
+  }
+
+  pajaStrokeFilterRow.style.display = 'flex';
+}
+
+function renderPajaResults() {
+  resultList.innerHTML = '';
+  meaningDisplay.textContent = '';
+  meaningDisplay.classList.remove('show');
+
+  renderPajaStrokeFilters(lastPajaMatchedItems);
+
+  let filtered = lastPajaMatchedItems;
+  if (selectedPajaStrokes !== null) {
+    filtered = lastPajaMatchedItems.filter(item => strokeMap.get(item.hanja) === selectedPajaStrokes);
+  }
+
+  if (filtered.length === 0) {
+    return;
+  }
+
+  const slice = filtered.slice(0, pajaRenderLimit);
+  const grid = document.createElement('div');
+  grid.className = 'result-container';
+  renderHanjaListToGrid(slice, grid, null);
+  resultList.appendChild(grid);
+
+  if (filtered.length > pajaRenderLimit) {
+    const remaining = filtered.length - pajaRenderLimit;
+    const moreWrap = document.createElement('div');
+    moreWrap.style.display = 'flex';
+    moreWrap.style.justifyContent = 'center';
+    moreWrap.style.margin = '12px 0 20px';
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'control-btn';
+    moreBtn.style.width = 'auto';
+    moreBtn.style.padding = '10px 20px';
+    moreBtn.textContent = `➕ 더 보기 (남은 ${remaining}개)`;
+    moreBtn.addEventListener('click', () => {
+      pajaRenderLimit += PAJA_RENDER_STEP;
+      renderPajaResults();
+    });
+    moreWrap.appendChild(moreBtn);
+    resultList.appendChild(moreWrap);
+  }
+}
+
+function updatePajaClearButton() {
+  if (!pajaClearBtn) return;
+  pajaClearBtn.style.display = (isLoggedIn && pajaInput && pajaInput.value.length > 0) ? 'flex' : 'none';
+}
+
+function handlePajaInput() {
+  if (!isLoggedIn || !pajaInput) {
+    updatePajaClearButton();
+    return;
+  }
+  updatePajaClearButton();
+  const raw = pajaInput.value;
+  const trimmed = raw.trim();
+
+  if (!trimmed) {
+    lastPajaMatchedItems = [];
+    selectedPajaStrokes = null;
+    pajaRenderLimit = PAJA_RENDER_STEP;
+    updatePajaSuggestBar('');
+    renderPajaStrokeFilters([]);
+    resultList.innerHTML = '';
+    meaningDisplay.textContent = '';
+    meaningDisplay.classList.remove('show');
+    if (statusText) {
+      statusText.textContent = pajaDataLoaded
+        ? '구성 한자나 한글 음을 입력하세요 (예: 木屮, 小大, 목 철)'
+        : '파자 데이터 불러오는 중...';
+      statusText.classList.add('show');
+    }
+    return;
+  }
+
+  if (!pajaDataLoaded) {
+    if (statusText) {
+      statusText.textContent = '파자 데이터 불러오는 중...';
+      statusText.classList.add('show');
+    }
+    ensurePajaIndexLoaded();
+    return;
+  }
+
+  updatePajaSuggestBar(trimmed);
+
+  const includeVariants = pajaVariantToggle ? pajaVariantToggle.checked : true;
+  const { items, queryComponents, inDictCount, totalIdsCount } = searchByPaja(trimmed, includeVariants);
+
+  if (queryComponents.length === 0) {
+    lastPajaMatchedItems = [];
+    renderPajaStrokeFilters([]);
+    resultList.innerHTML = '';
+    if (statusText) {
+      statusText.textContent = lastPajaSuggestCandidates.length > 0
+        ? '위 부품 칩을 클릭하거나 Enter를 눌러 한자로 변환하세요.'
+        : '일치하는 부품 한자를 입력하거나 팔레트에서 선택하세요.';
+      statusText.classList.add('show');
+    }
+    return;
+  }
+
+  lastPajaMatchedItems = items;
+  selectedPajaStrokes = null;
+  pajaRenderLimit = PAJA_RENDER_STEP;
+  renderPajaResults();
+
+  if (statusText) {
+    if (items.length === 0) {
+      statusText.textContent = `'${queryComponents.join(' + ')}' 모두 포함하는 한자가 없습니다.`;
+    } else if (inDictCount > 0) {
+      const extraNote = totalIdsCount > inDictCount ? ` (전체 ${totalIdsCount}자 중 사전 수록)` : '';
+      statusText.textContent = `'${queryComponents.join(' + ')}' → ${inDictCount}개의 한자를 찾았습니다.${extraNote}`;
+    } else {
+      statusText.textContent = `'${queryComponents.join(' + ')}' → 사전 미수록 한자 ${totalIdsCount}개를 찾았습니다.`;
+    }
+    statusText.classList.add('show');
+  }
+}
+
+function appendCharToPajaInput(ch) {
+  if (!isLoggedIn || !pajaInput) return;
+  pajaInput.value = (pajaInput.value || '') + ch;
+  pajaInput.focus();
+  handlePajaInput();
+}
+
+function initPajaPalette() {
+  if (pajaPaletteInitialized) return;
+  if (!pajaRadicalTabs || !pajaRadicalList) return;
+  pajaPaletteInitialized = true;
+
+  const groups = {};
+  radicalsList.forEach(rad => {
+    if (!groups[rad.strokes]) groups[rad.strokes] = [];
+    groups[rad.strokes].push(rad);
+  });
+
+  pajaRadicalTabs.innerHTML = '';
+  const strokeCounts = Object.keys(groups).map(Number).sort((a, b) => a - b);
+
+  const renderGroup = (rads) => {
+    pajaRadicalList.innerHTML = '';
+    for (const rad of rads) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'radical-btn';
+      const charSpan = document.createElement('span');
+      charSpan.className = 'rad-char';
+      charSpan.textContent = rad.radical;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'rad-name';
+      nameSpan.textContent = rad.name;
+      btn.appendChild(charSpan);
+      btn.appendChild(nameSpan);
+      btn.addEventListener('click', () => appendCharToPajaInput(rad.radical));
+      pajaRadicalList.appendChild(btn);
+    }
+  };
+
+  strokeCounts.forEach((strokes, idx) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'radical-tab' + (idx === 0 ? ' active' : '');
+    tab.textContent = `${strokes}획`;
+    tab.addEventListener('click', () => {
+      pajaRadicalTabs.querySelectorAll('.radical-tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      renderGroup(groups[strokes]);
+    });
+    pajaRadicalTabs.appendChild(tab);
+    if (idx === 0) {
+      renderGroup(groups[strokes]);
+    }
+  });
+}
+
+function openPajaWithQuery(query) {
+  if (!isLoggedIn || !pajaInput) return;
+  switchTab('paja');
+  pajaInput.value = query;
+  handlePajaInput();
+}
+
+function renderDetailPaja(hanja) {
+  if (!detailPaja) return;
+  if (!isSingleCodePoint(hanja) || !pajaDataLoaded) {
+    detailPaja.style.display = 'none';
+    detailPaja.innerHTML = '';
+    return;
+  }
+
+  const norm = normalizePajaChar(hanja);
+  const seqs = pajaIdsMap.get(norm);
+  if (!seqs || seqs.length === 0) {
+    detailPaja.style.display = 'none';
+    detailPaja.innerHTML = '';
+    return;
+  }
+
+  const primarySeq = seqs[0];
+  const cleaned = primarySeq.replace(PAJA_UNENCODED_TOKEN_RE, '');
+  detailPaja.innerHTML = '';
+
+  const label = document.createElement('span');
+  label.className = 'detail-paja-label';
+  label.textContent = '구성:';
+  detailPaja.appendChild(label);
+
+  for (const ch of Array.from(cleaned)) {
+    const cp = ch.codePointAt(0);
+    if (isIdcOrMetaOpCodePoint(cp)) {
+      const idc = document.createElement('span');
+      idc.className = 'detail-paja-idc';
+      idc.textContent = ch;
+      detailPaja.appendChild(idc);
+    } else if (isCjkComponentChar(ch)) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'detail-paja-chip';
+      chip.textContent = ch;
+      chip.title = `'${ch}' 포함 한자 파자 검색`;
+      chip.addEventListener('click', () => {
+        if (!isLoggedIn) return;
+        openPajaWithQuery(ch);
+      });
+      detailPaja.appendChild(chip);
+    }
+  }
+
+  detailPaja.style.display = 'flex';
+}
+
+function initPajaEvents() {
+  if (pajaInput) {
+    pajaInput.addEventListener('input', handlePajaInput);
+    pajaInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing && lastPajaSuggestCandidates.length > 0 && lastPajaSuggestToken) {
+        e.preventDefault();
+        applyPajaSuggestion(lastPajaSuggestCandidates[0].char);
+      }
+    });
+  }
+
+  if (pajaClearBtn && pajaInput) {
+    pajaClearBtn.addEventListener('click', () => {
+      if (!isLoggedIn) return;
+      pajaInput.value = '';
+      pajaInput.focus();
+      handlePajaInput();
+    });
+  }
+
+  if (pajaVariantToggle) {
+    pajaVariantToggle.addEventListener('change', () => {
+      if (pajaInput && pajaInput.value.trim()) {
+        handlePajaInput();
+      }
+    });
+  }
+
+  if (pajaPaletteToggleBtn && pajaPalette) {
+    pajaPaletteToggleBtn.addEventListener('click', () => {
+      const isOpen = getComputedStyle(pajaPalette).display !== 'none';
+      pajaPalette.style.display = isOpen ? 'none' : 'flex';
+      pajaPaletteToggleBtn.setAttribute('aria-expanded', String(!isOpen));
+      pajaPaletteUserToggled = true;
+    });
+  }
+}
+
 // ── 탭 전환 로직 ──
 function switchTab(mode) {
   if (!isLoggedIn) return;
@@ -1670,10 +2578,12 @@ function switchTab(mode) {
   }
 
   tabSearchBtn.classList.remove('active');
+  if (tabPajaBtn) tabPajaBtn.classList.remove('active');
   tabDrawBtn.classList.remove('active');
   tabFilterBtn.classList.remove('active');
 
   panelSearch.classList.remove('active');
+  if (panelPaja) panelPaja.classList.remove('active');
   panelDraw.classList.remove('active');
   panelFilter.classList.remove('active');
 
@@ -1684,8 +2594,17 @@ function switchTab(mode) {
   if (mode === 'search') {
     tabSearchBtn.classList.add('active');
     panelSearch.classList.add('active');
+    updateKoreanClearButton();
     input.focus();
     statusText.textContent = '입력 대기 중...';
+  } else if (mode === 'paja') {
+    if (tabPajaBtn) tabPajaBtn.classList.add('active');
+    if (panelPaja) panelPaja.classList.add('active');
+    ensurePajaIndexLoaded();
+    if (pajaInput) {
+      pajaInput.focus();
+      handlePajaInput();
+    }
   } else if (mode === 'draw') {
     tabDrawBtn.classList.add('active');
     panelDraw.classList.add('active');
@@ -1698,6 +2617,7 @@ function switchTab(mode) {
 }
 
 tabSearchBtn.addEventListener('click', () => switchTab('search'));
+if (tabPajaBtn) tabPajaBtn.addEventListener('click', () => switchTab('paja'));
 tabDrawBtn.addEventListener('click', () => switchTab('draw'));
 tabFilterBtn.addEventListener('click', () => switchTab('filter'));
 if (backToSearchBtn) {
@@ -1751,13 +2671,36 @@ function updateAppAuthState() {
     // 탭 모드를 기본 검색 탭으로 초기화
     currentTabMode = 'search';
     if (tabSearchBtn) tabSearchBtn.classList.add('active');
+    if (tabPajaBtn) tabPajaBtn.classList.remove('active');
     if (tabDrawBtn) tabDrawBtn.classList.remove('active');
     if (tabFilterBtn) tabFilterBtn.classList.remove('active');
     if (panelSearch) panelSearch.classList.add('active');
+    if (panelPaja) panelPaja.classList.remove('active');
     if (panelDraw) panelDraw.classList.remove('active');
     if (panelFilter) panelFilter.classList.remove('active');
     const wrapperEl = document.querySelector('.result-wrapper');
     if (wrapperEl) wrapperEl.style.display = '';
+
+    // 파자 검색 패널 초기화 및 비활성화
+    if (pajaInput) {
+      pajaInput.value = '';
+      pajaInput.disabled = true;
+    }
+    if (pajaClearBtn) pajaClearBtn.disabled = true;
+    updatePajaClearButton();
+    if (pajaVariantToggle) pajaVariantToggle.disabled = true;
+    if (pajaPaletteToggleBtn) {
+      pajaPaletteToggleBtn.disabled = true;
+      pajaPaletteToggleBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (pajaPalette) pajaPalette.style.display = 'none';
+    pajaPaletteUserToggled = false;
+    updatePajaSuggestBar('');
+    renderPajaStrokeFilters([]);
+    lastPajaMatchedItems = [];
+    document.querySelectorAll('#panelPaja button').forEach(btn => {
+      btn.disabled = true;
+    });
 
     // 검색 입력 비활성화 및 초기화
     if (input) {
@@ -1765,6 +2708,7 @@ function updateAppAuthState() {
       input.disabled = true;
       input.placeholder = SEARCH_PLACEHOLDER_LOGGED_OUT;
     }
+    updateKoreanClearButton();
 
     // 결과 및 뜻 표시 초기화
     if (resultList) resultList.innerHTML = '';
@@ -1787,6 +2731,7 @@ function updateAppAuthState() {
 
     // 탭 및 부수 필터 버튼 비활성화
     if (tabSearchBtn) tabSearchBtn.disabled = true;
+    if (tabPajaBtn) tabPajaBtn.disabled = true;
     if (tabDrawBtn) tabDrawBtn.disabled = true;
     if (tabFilterBtn) tabFilterBtn.disabled = true;
     document.querySelectorAll('#panelFilter button').forEach(btn => {
@@ -1799,8 +2744,21 @@ function updateAppAuthState() {
     }
   } else {
     if (tabSearchBtn) tabSearchBtn.disabled = false;
+    if (tabPajaBtn) tabPajaBtn.disabled = false;
     if (tabDrawBtn) tabDrawBtn.disabled = false;
     if (tabFilterBtn) tabFilterBtn.disabled = false;
+    if (pajaInput) pajaInput.disabled = false;
+    if (pajaClearBtn) pajaClearBtn.disabled = false;
+    updatePajaClearButton();
+    if (pajaVariantToggle) pajaVariantToggle.disabled = false;
+    if (pajaPaletteToggleBtn) pajaPaletteToggleBtn.disabled = false;
+    if (pajaPalette && pajaPaletteToggleBtn && !pajaPaletteUserToggled) {
+      pajaPalette.style.display = 'flex';
+      pajaPaletteToggleBtn.setAttribute('aria-expanded', 'true');
+    }
+    document.querySelectorAll('#panelPaja button').forEach(btn => {
+      btn.disabled = false;
+    });
     if (canvas) canvas.classList.remove('disabled');
     if (clearBtn) clearBtn.disabled = false;
     if (undoBtn) undoBtn.disabled = false;
@@ -1812,7 +2770,17 @@ function updateAppAuthState() {
       input.placeholder = SEARCH_PLACEHOLDER_LOGGED_IN;
       if (firstStageLoaded) {
         input.disabled = false;
-        if (currentTabMode === 'search' && !(panelDetail && panelDetail.classList.contains('active'))) {
+        updateKoreanClearButton();
+        if (pendingPajaQuery) {
+          const q = pendingPajaQuery;
+          if (pajaDataLoaded) {
+            pendingPajaQuery = '';
+            openPajaWithQuery(q);
+          } else {
+            switchTab('paja');
+            if (pajaInput) pajaInput.value = q;
+          }
+        } else if (currentTabMode === 'search' && !(panelDetail && panelDetail.classList.contains('active'))) {
           if (!(loginDialog && loginDialog.open)) {
             input.focus();
           }
@@ -3017,8 +3985,13 @@ document.addEventListener('visibilitychange', () => {
 
 // 데이터 로드 시작 및 요소 초기화
 window.addEventListener('DOMContentLoaded', () => {
+  const urlPaja = new URLSearchParams(window.location.search).get('paja');
+  if (urlPaja && urlPaja.trim()) {
+    pendingPajaQuery = urlPaja.trim();
+  }
   updateAppAuthState();
   initApp();
+  initPajaEvents();
   initCanvas();
   initAuth();
 });

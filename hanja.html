@@ -43,6 +43,7 @@
     body {
       font-family: var(--hanja-body-font);
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
       padding: 0;
     }
@@ -60,15 +61,18 @@
       -webkit-backdrop-filter: blur(16px);
       border: 1px solid var(--glass-border);
       border-radius: 24px;
-      padding: 30px 24px;
+      padding: 20px 20px 14px;
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.08);
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 16px;
+      gap: 10px;
       position: relative;
       margin-top: 16px;
-      height: calc(100% - 100px);
+      margin-bottom: 12px;
+      height: auto;
+      flex: 1 1 0;
+      min-height: 0;
     }
 
     h2 {
@@ -85,7 +89,7 @@
       gap: 10px;
       margin-bottom: 5px;
       width: 100%;
-      max-width: 500px;
+      max-width: 660px;
       justify-content: center;
       z-index: 5;
     }
@@ -139,6 +143,11 @@
       width: 100%;
       max-width: 400px;
       position: relative;
+    }
+
+    #panelSearch .search-input-wrapper input,
+    #panelPaja .search-input-wrapper input {
+      padding-left: 40px;
     }
 
     input {
@@ -398,14 +407,15 @@
     .result-wrapper {
       width: 100%;
       height: 0;
-      flex-grow: 1;
+      flex: 1 1 0;
+      min-height: 140px;
       overflow-y: auto;
-      overflow-x: visible;
+      overflow-x: hidden;
       background: rgba(0, 0, 0, 0.02);
       border-radius: 16px;
       border: 1px solid var(--glass-border);
       transition: all 0.3s ease;
-      padding-top: 10px;
+      padding-top: 8px;
     }
 
     /* ── 그리드 컨테이너 ── */
@@ -487,12 +497,14 @@
 
     /* ── 상태 / 뜻 / 토스트 ── */
     .status {
-      height: 24px;
-      font-size: 14px;
+      min-height: 20px;
+      height: auto;
+      font-size: 13px;
       color: var(--text-muted);
       opacity: 0;
       transform: translateY(10px);
       transition: all 0.3s ease;
+      flex-shrink: 0;
     }
 
     .status.show {
@@ -501,18 +513,21 @@
     }
 
     .meaning-display {
+      display: none;
       font-size: 16px;
       color: var(--amber);
       text-align: justify;
       min-height: 24px;
-      margin-top: 10px;
+      margin-top: 6px;
       opacity: 0;
       transform: translateY(10px);
       transition: all 0.3s ease;
       font-weight: 600;
+      flex-shrink: 0;
     }
 
     .meaning-display.show {
+      display: block;
       opacity: 1;
       transform: translateY(0);
     }
@@ -674,6 +689,205 @@
       gap: 6px;
     }
 
+    /* ── 파자 검색 스타일 ── */
+    .paja-search-container {
+      width: 100%;
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(0, 0, 0, 0.03);
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      padding: 10px 12px;
+    }
+
+    .paja-input-row {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      align-items: center;
+    }
+
+    #pajaInput {
+      flex: 1;
+      padding: 10px 12px;
+      font-size: 17px;
+      font-family: var(--hanja-body-font);
+      text-align: center;
+    }
+
+    .paja-suggest-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 6px 8px;
+      border-radius: 10px;
+      background: rgba(37, 99, 235, 0.05);
+      border: 1px solid rgba(37, 99, 235, 0.16);
+    }
+
+    .paja-suggest-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .paja-suggest-list {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .paja-suggest-chip {
+      flex: none;
+      font-family: var(--hanja-serif-font);
+      font-size: 20px;
+      line-height: 1;
+      min-width: 36px;
+      height: 36px;
+      padding: 0 6px;
+      border-radius: 8px;
+      border: 1px solid rgba(37, 99, 235, 0.25);
+      background: #ffffff;
+      color: var(--accent);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+    }
+
+    .paja-suggest-chip:hover {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    .paja-options-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .paja-checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .paja-checkbox-label input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      padding: 0;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .paja-palette-toggle {
+      flex: none;
+      width: auto;
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+
+    .paja-palette {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border-top: 1px solid var(--glass-border);
+      padding-top: 6px;
+      animation: fadeIn 0.2s ease forwards;
+    }
+
+    .paja-palette .filter-group {
+      gap: 5px;
+    }
+
+    .paja-palette .filter-title {
+      font-size: 11px;
+    }
+
+    .paja-palette .radical-group-tabs {
+      gap: 3px;
+      padding-bottom: 6px;
+    }
+
+    .paja-palette .radical-tab {
+      padding: 4px 7px;
+      font-size: 11px;
+    }
+
+    .paja-radical-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+      gap: 3px;
+      overflow: visible;
+      padding: 4px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.02);
+    }
+
+    .paja-radical-list .radical-btn {
+      padding: 3px 2px;
+      border-radius: 6px;
+      gap: 1px;
+    }
+
+    .paja-radical-list .rad-char {
+      font-size: 14px;
+      line-height: 1.15;
+    }
+
+    .paja-radical-list .rad-name {
+      font-size: 9px;
+      line-height: 1.1;
+    }
+
+    .paja-stroke-filter-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      border-top: 1px solid var(--glass-border);
+      padding-top: 6px;
+    }
+
+    .paja-stroke-filter-label {
+      flex: none;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .paja-stroke-buttons {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      flex: 1;
+      min-width: 0;
+      scrollbar-width: thin;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .paja-stroke-buttons .filter-btn {
+      flex: none;
+      padding: 4px 8px;
+      font-size: 11px;
+      min-width: auto;
+    }
+
     /* ── Mobile ── */
     @media (max-width: 600px) {
       body {
@@ -683,11 +897,14 @@
       .container {
         border-radius: 0;
         border: none;
-        height: calc(100% - 46px);
-        padding: 16px 12px;
+        height: auto;
+        flex: 1 1 0;
+        min-height: 0;
+        margin-bottom: 0;
+        padding: 10px 10px 8px;
         box-shadow: none;
         margin-top: 0;
-        gap: 12px;
+        gap: 8px;
       }
 
       h2 {
@@ -696,12 +913,37 @@
       }
 
       .search-tabs {
-        gap: 6px;
+        gap: 4px;
+        max-width: 100%;
       }
 
       .tab-btn {
-        padding: 8px 10px;
-        font-size: 12px;
+        padding: 8px 4px;
+        font-size: 11px;
+      }
+
+      .paja-search-container {
+        padding: 8px;
+        gap: 6px;
+      }
+
+      #pajaInput {
+        padding: 9px 10px;
+        font-size: 16px;
+      }
+
+      .paja-radical-list {
+        grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+        max-height: none;
+        overflow: visible;
+      }
+
+      .paja-radical-list .rad-char {
+        font-size: 13px;
+      }
+
+      .paja-radical-list .rad-name {
+        font-size: 8.5px;
       }
 
       .draw-container {
@@ -860,6 +1102,51 @@
       border-radius: 20px;
       border: 1px solid var(--glass-border);
       text-align: center;
+    }
+
+    .detail-paja {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .detail-paja-label {
+      font-weight: 600;
+      margin-right: 2px;
+    }
+
+    .detail-paja-idc {
+      font-family: var(--hanja-serif-font);
+      font-size: 15px;
+      color: var(--text-muted);
+    }
+
+    .detail-paja-chip {
+      font-family: var(--hanja-serif-font);
+      font-size: 17px;
+      line-height: 1;
+      min-width: 28px;
+      height: 28px;
+      padding: 0 5px;
+      border-radius: 7px;
+      border: 1px solid rgba(37, 99, 235, 0.25);
+      background: rgba(37, 99, 235, 0.06);
+      color: var(--accent);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+    }
+
+    .detail-paja-chip:hover {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
     }
 
     .detail-korean-word {
@@ -1279,6 +1566,7 @@
 
     <div class="search-tabs">
       <button class="tab-btn active" id="tabSearchBtn" disabled>🔍 음/뜻 검색</button>
+      <button class="tab-btn" id="tabPajaBtn" disabled>🧩 파자 검색</button>
       <button class="tab-btn" id="tabDrawBtn" disabled>✏️ 필기 인식</button>
       <button class="tab-btn" id="tabFilterBtn" disabled>📖 부수/획수 검색</button>
     </div>
@@ -1286,11 +1574,52 @@
     <!-- 1. 음/뜻 검색 패널 -->
     <div id="panelSearch" class="search-panel active">
       <div class="input-group">
-        <input type="text" id="koreanInput" placeholder="로그인 후 사용할 수 있습니다" autocomplete="off" disabled>
+        <div class="search-input-wrapper">
+          <input type="text" id="koreanInput" placeholder="로그인 후 사용할 수 있습니다" autocomplete="off" disabled>
+          <button type="button" id="btnClearSearch" class="btn-clear-search" aria-label="검색어 삭제" title="검색어 삭제" style="display: none;">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="2" y1="2" x2="10" y2="10"></line><line x1="10" y1="2" x2="2" y2="10"></line></svg>
+          </button>
+        </div>
       </div>
     </div>
 
-    <!-- 2. 필기 인식 패널 -->
+    <!-- 2. 파자 검색 패널 -->
+    <div id="panelPaja" class="search-panel">
+      <div class="paja-search-container">
+        <div class="paja-input-row">
+          <div class="search-input-wrapper">
+            <input type="text" id="pajaInput" placeholder="구성 한자 또는 한글 음 입력 (예: 木屮, 목 철)" autocomplete="off" disabled>
+            <button type="button" id="pajaClearBtn" class="btn-clear-search" aria-label="검색어 삭제" title="검색어 삭제" style="display: none;">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="2" y1="2" x2="10" y2="10"></line><line x1="10" y1="2" x2="2" y2="10"></line></svg>
+            </button>
+          </div>
+        </div>
+        <div id="pajaSuggestBar" class="paja-suggest-bar" style="display: none;">
+          <div id="pajaSuggestLabel" class="paja-suggest-label"></div>
+          <div id="pajaSuggestList" class="paja-suggest-list"></div>
+        </div>
+        <div class="paja-options-row">
+          <label class="paja-checkbox-label">
+            <input type="checkbox" id="pajaVariantToggle" checked disabled>
+            변형자 포함 (人↔亻, 水↔氵 등)
+          </label>
+          <button type="button" id="pajaPaletteToggleBtn" class="control-btn paja-palette-toggle" aria-expanded="true" aria-controls="pajaPalette" disabled>📋 부수/변형 팔레트</button>
+        </div>
+        <div id="pajaPalette" class="paja-palette">
+          <div class="filter-group">
+            <div class="filter-title">획수별 부수</div>
+            <div id="pajaRadicalTabs" class="radical-group-tabs"></div>
+            <div id="pajaRadicalList" class="paja-radical-list"></div>
+          </div>
+        </div>
+        <div id="pajaStrokeFilterRow" class="paja-stroke-filter-row" style="display: none;">
+          <span class="paja-stroke-filter-label">총획</span>
+          <div id="pajaStrokeButtons" class="paja-stroke-buttons"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. 필기 인식 패널 -->
     <div id="panelDraw" class="search-panel">
       <div class="draw-container">
         <div class="canvas-wrapper">
@@ -1352,6 +1681,7 @@
           <div class="detail-hanja-wrapper">
             <div id="detailHanja" class="detail-hanja"></div>
             <div id="detailStroke" class="detail-stroke"></div>
+            <div id="detailPaja" class="detail-paja" style="display: none;"></div>
           </div>
           <div id="detailKorean" class="detail-korean-word"></div>
           <div id="detailMeaning" class="detail-meaning-content markdown-content"></div>
