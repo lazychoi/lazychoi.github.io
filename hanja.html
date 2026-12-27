@@ -23,17 +23,8 @@
   <script src="js/lib/marked.min.js"></script>
 
   <link rel="stylesheet" href="css/common.css?v=20261224_1">
+  <link rel="stylesheet" href="css/hanja-ext-fonts.css?v=20261227_1">
   <style>
-    /* ── 확장 한자(CJK Ext B~F 등 Plane 2+) 지연 로딩 웹폰트 ── */
-    @font-face {
-      font-family: 'HanjaExtFallback';
-      src: url('fonts/hanja-ext.woff') format('woff');
-      font-weight: 400;
-      font-style: normal;
-      font-display: swap;
-      unicode-range: U+20000-3FFFF;
-    }
-
     :root {
       --hanja-serif-font: 'Noto Serif KR', 'HanjaExtFallback', 'Jigmo2', 'Plangothic P2', 'BabelStone Han', serif;
       --hanja-body-font: 'Inter', 'Noto Sans KR', 'HanjaExtFallback', 'Jigmo2', 'Plangothic P2', 'BabelStone Han', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -141,8 +132,41 @@
 
     .input-group {
       width: 100%;
-      max-width: 400px;
+      max-width: 540px;
       position: relative;
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .btn-add-hanja {
+      flex: none;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px dashed var(--accent);
+      background: rgba(37, 99, 235, 0.05);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+
+    .btn-add-hanja:hover:not(:disabled) {
+      background: rgba(37, 99, 235, 0.12);
+      border-style: solid;
+      transform: translateY(-1px);
+    }
+
+    .btn-add-hanja:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn-add-hanja:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      pointer-events: none;
     }
 
     #panelSearch .search-input-wrapper input,
@@ -985,6 +1009,12 @@
 
       .input-group {
         max-width: 100%;
+        gap: 6px;
+      }
+
+      .btn-add-hanja {
+        padding: 0 10px;
+        font-size: 12px;
       }
 
       input {
@@ -1101,6 +1131,17 @@
       padding: 4px 12px;
       border-radius: 20px;
       border: 1px solid var(--glass-border);
+      text-align: center;
+    }
+
+    .detail-unicode {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      color: var(--text-muted);
+      background: rgba(37, 99, 235, 0.05);
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(37, 99, 235, 0.16);
       text-align: center;
     }
 
@@ -1580,6 +1621,7 @@
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="2" y1="2" x2="10" y2="10"></line><line x1="10" y1="2" x2="2" y2="10"></line></svg>
           </button>
         </div>
+        <button type="button" id="btnOpenAddHanja" class="btn-add-hanja" disabled>➕ 한자 추가</button>
       </div>
     </div>
 
@@ -1681,12 +1723,17 @@
           <div class="detail-hanja-wrapper">
             <div id="detailHanja" class="detail-hanja"></div>
             <div id="detailStroke" class="detail-stroke"></div>
+            <div id="detailUnicode" class="detail-unicode" style="display: none;"></div>
             <div id="detailPaja" class="detail-paja" style="display: none;"></div>
           </div>
           <div id="detailKorean" class="detail-korean-word"></div>
           <div id="detailMeaning" class="detail-meaning-content markdown-content"></div>
           <!-- 뜻 수정 영역 (기본적으로 숨김) -->
           <div id="editArea" class="edit-area" style="display: none; width: 100%; flex-direction: column; gap: 10px; margin-top: 10px; flex: none;">
+            <div id="editKoreanRow" style="display: none; flex-direction: column; gap: 4px; width: 100%;">
+              <label for="editKoreanInput" style="font-size: 12px; font-weight: 600; color: var(--text-muted);">한글 음</label>
+              <input type="text" id="editKoreanInput" placeholder="예: 가 (한글 음 입력)" style="width: 100%; padding: 10px 12px; font-size: 15px; text-align: left; box-sizing: border-box;">
+            </div>
             <textarea id="editMeaningInput" style="width: 100%; height: 300px; font-size: 16px; padding: 12px; border-radius: 12px; border: 1px solid var(--glass-border); background: rgba(0, 0, 0, 0.03); color: var(--text-main); outline: none; resize: vertical; box-sizing: border-box; line-height: 1.6;"></textarea>
             <div style="display: flex; gap: 8px; justify-content: flex-end; width: 100%; flex: none;">
               <button id="cancelEditBtn" class="control-btn" style="width: auto; padding: 8px 16px; font-size: 13px; margin: 0; flex: none;">취소</button>
@@ -1728,7 +1775,7 @@
   </dialog>
 
   <script src="js/auth-role.js"></script>
-  <script src="js/hanja_app.js"></script>
+  <script src="js/hanja_app.js?v=20261227_2"></script>
 </body>
 
 </html>

@@ -17,6 +17,7 @@ const loginError = document.getElementById('loginError');
 
 const input = document.getElementById('koreanInput');
 const btnClearSearch = document.getElementById('btnClearSearch');
+const btnOpenAddHanja = document.getElementById('btnOpenAddHanja');
 const resultList = document.getElementById('resultList');
 const statusText = document.getElementById('status');
 const meaningDisplay = document.getElementById('meaningDisplay');
@@ -50,10 +51,13 @@ const pajaStrokeButtons = document.getElementById('pajaStrokeButtons');
 const panelDetail = document.getElementById('panelDetail');
 const detailHanja = document.getElementById('detailHanja');
 const detailStroke = document.getElementById('detailStroke');
+const detailUnicode = document.getElementById('detailUnicode');
 const detailPaja = document.getElementById('detailPaja');
 const detailKorean = document.getElementById('detailKorean');
 const detailMeaning = document.getElementById('detailMeaning');
 const backToSearchBtn = document.getElementById('backToSearchBtn');
+const editKoreanRow = document.getElementById('editKoreanRow');
+const editKoreanInput = document.getElementById('editKoreanInput');
 
 let prevStatusText = '';
 let currentTabMode = 'search';
@@ -96,11 +100,52 @@ let searchDebounceTimer = null;
 let currentSearchSeq = 0;
 let detailViewRequestSeq = 0;
 
-const SEARCH_PLACEHOLDER_LOGGED_IN = '한글 음 또는 한자 뜻 입력 (예: 가관, 하늘)';
+const SEARCH_PLACEHOLDER_LOGGED_IN = '음, 뜻, 한자 또는 유니코드 입력 (예: 가관, 하늘, 𠀀, U+20000)';
 const SEARCH_PLACEHOLDER_LOGGED_OUT = '로그인 후 사용할 수 있습니다';
+const GRID_RENDER_STEP = 300;
+const UNICODE_QUERY_RE = /^(?:u\+|0x)?([0-9a-f]{4,5})$/i;
+
+const CJK_BLOCK_RANGES = [
+  [0x3400, 0x4DBF, '한중일 통합 한자 확장 A'],
+  [0x4E00, 0x9FFF, '한중일 통합 한자 (기본)'],
+  [0xF900, 0xFAFF, '한중일 호환용 한자'],
+  [0x20000, 0x2A6DF, '한중일 통합 한자 확장 B'],
+  [0x2A700, 0x2B73F, '한중일 통합 한자 확장 C'],
+  [0x2B740, 0x2B81F, '한중일 통합 한자 확장 D'],
+  [0x2B820, 0x2CEAF, '한중일 통합 한자 확장 E'],
+  [0x2CEB0, 0x2EBEF, '한중일 통합 한자 확장 F'],
+  [0x2F800, 0x2FA1F, '한중일 호환용 한자 보충']
+];
 
 function isSingleCodePoint(str) {
   return typeof str === 'string' && Array.from(str).length === 1;
+}
+
+function getUnicodeBlockInfo(hanja) {
+  if (!isSingleCodePoint(hanja)) return null;
+  const cp = hanja.codePointAt(0);
+  const hex = cp.toString(16).toUpperCase().padStart(4, '0');
+  const range = CJK_BLOCK_RANGES.find(([start, end]) => cp >= start && cp <= end);
+  return {
+    codePoint: cp,
+    label: range ? `U+${hex} · ${range[2]}` : `U+${hex}`
+  };
+}
+
+function getPreferredEntriesForChar(ch) {
+  const all = hanjaByCharMap.get(ch) || [];
+  if (all.length === 0) return [];
+  const known = all.filter(entry => entry.korean && entry.korean !== '?');
+  return known.length > 0 ? known : all;
+}
+
+function removeCharPlaceholderEntry(ch) {
+  const entries = hanjaByCharMap.get(ch);
+  if (!entries) return;
+  const placeholderIdx = entries.findIndex(e => e.korean === '?');
+  if (placeholderIdx !== -1) {
+    entries.splice(placeholderIdx, 1);
+  }
 }
 
 function upsertSingleCharInList(korean, hanja, meaning, file) {
@@ -149,6 +194,15 @@ async function fetchAndParseFile(file) {
       const hanja = parts[1];
       const meaning = parts.slice(2).join('|') || '';
       
+      // 음 미상('?') 확장 한자는 hanjaMap 및 Supabase 자동 동기화 대상에서 제외하고
+      // 단일 한자 조회용 hanjaList / hanjaByCharMap에만 등록
+      if (korean === '?') {
+        if (isSingleCodePoint(hanja)) {
+          upsertSingleCharInList(korean, hanja, meaning, file);
+        }
+        return;
+      }
+
       // hanjaMap에 추가 (같은 파일/이전 로드에서 이미 채워진 뜻을 빈 뜻이 덮어쓰지 않도록 보호,
       // 실시간 DB 조회/수정이 이미 반영된 경우에는 그 뜻을 유지)
       if (!hanjaMap.has(korean)) {
@@ -246,10 +300,13 @@ async function initApp() {
         if (
           isLoggedIn &&
           currentTabMode === 'search' &&
-          !input.value.trim() &&
           !(panelDetail && panelDetail.classList.contains('active'))
         ) {
-          statusText.textContent = '입력 대기 중...';
+          if (!input.value.trim() && !document.getElementById('addHanjaCard')) {
+            statusText.textContent = '입력 대기 중...';
+          } else if (input.value.trim() && !document.getElementById('addHanjaCard')) {
+            refreshActiveSearchResultsIfNeeded();
+          }
         }
         // 전체 텍스트 파일 로드 완료 후 파자 탭이 활성화되어 있고 입력값이 있으면 결과 갱신
         if (
@@ -281,10 +338,52 @@ async function initApp() {
 }
 
 function findHanja(word) {
-  if (!hanjaMap.has(word)) return [];
+  if (!word || word === '?' || !hanjaMap.has(word)) return [];
   return Array.from(hanjaMap.get(word).entries()).map(([hanja, obj]) => {
     return { hanja, meaning: obj.meaning, file: obj.file, korean: word };
   });
+}
+
+function findHanjaByDirectOrUnicode(word) {
+  if (!word) return null;
+
+  // 1. 유니코드 코드포인트 직접 검색 (예: U+20000, 0x20000, 20000)
+  const uMatch = word.match(UNICODE_QUERY_RE);
+  if (uMatch) {
+    const cp = parseInt(uMatch[1], 16);
+    const isSupportedCjkCp =
+      (cp >= 0x3400 && cp <= 0x4DBF) ||
+      (cp >= 0x4E00 && cp <= 0x9FFF) ||
+      (cp >= 0xF900 && cp <= 0xFAFF) ||
+      (cp >= 0x20000 && cp <= 0x3FFFF);
+    if (isSupportedCjkCp) {
+      const ch = String.fromCodePoint(cp);
+      const entries = getPreferredEntriesForChar(ch);
+      if (entries.length > 0) {
+        return { mode: 'unicode', char: ch, items: entries };
+      }
+      return {
+        mode: 'unicode',
+        char: ch,
+        items: [{ hanja: ch, korean: '?', meaning: '', file: '' }]
+      };
+    }
+  }
+
+  // 2. 단일 CJK 문자 직접 검색 (예: 𠀀)
+  if (isSingleCodePoint(word) && isCjkComponentChar(word)) {
+    const entries = getPreferredEntriesForChar(word);
+    if (entries.length > 0) {
+      return { mode: 'char', char: word, items: entries };
+    }
+    return {
+      mode: 'char',
+      char: word,
+      items: [{ hanja: word, korean: '?', meaning: '', file: '' }]
+    };
+  }
+
+  return null;
 }
 
 // 뜻/훈으로 한자 검색 (중복 제거)
@@ -590,13 +689,23 @@ function showDetailView(itemObj, customWord) {
   // 1. 상세 보기 패널 내용 채우기
   detailHanja.textContent = itemObj.hanja;
   detailStroke.textContent = getStrokeInfo(itemObj.hanja);
+  if (detailUnicode) {
+    const uniInfo = getUnicodeBlockInfo(itemObj.hanja);
+    if (uniInfo) {
+      detailUnicode.textContent = uniInfo.label;
+      detailUnicode.style.display = 'inline-flex';
+    } else {
+      detailUnicode.textContent = '';
+      detailUnicode.style.display = 'none';
+    }
+  }
   renderDetailPaja(itemObj.hanja);
 
   let soundText = customWord || itemObj.korean || '';
   let resolvedInitialMeaning = itemObj.meaning || '';
   let resolvedFile = itemObj.file || '';
 
-  // 메모리(hanjaMap / hanjaList)에 최신 뜻 정보가 반영되어 있으면 먼저 동기화
+  // 메모리(hanjaMap / hanjaByCharMap)에 최신 뜻 정보가 반영되어 있으면 먼저 동기화
   if (soundText && soundText !== '?' && !soundText.includes(',')) {
     const latestEntry = hanjaMap.get(soundText)?.get(itemObj.hanja);
     if (latestEntry) {
@@ -608,24 +717,27 @@ function showDetailView(itemObj, customWord) {
       }
     }
   } else if (!soundText || soundText === '?' || resolvedInitialMeaning === '사전 정보 없음') {
-    const listMatches = hanjaList.filter(entry => entry.hanja === itemObj.hanja && entry.meaning);
+    const listMatches = getPreferredEntriesForChar(itemObj.hanja).filter(entry => entry.meaning || (entry.korean && entry.korean !== '?'));
     if (listMatches.length === 1) {
       soundText = listMatches[0].korean || soundText;
-      resolvedInitialMeaning = listMatches[0].meaning;
+      resolvedInitialMeaning = listMatches[0].meaning || resolvedInitialMeaning;
       resolvedFile = listMatches[0].file || resolvedFile;
     } else if (listMatches.length > 1) {
-      soundText = listMatches.map(m => m.korean).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
-      resolvedInitialMeaning = listMatches.map((m, idx) => {
-        const s = m.korean ? `[${m.korean}] ` : '';
-        return `${idx + 1}. ${s}${m.meaning}`;
-      }).join('\n\n');
+      soundText = listMatches.map(m => m.korean).filter(k => k && k !== '?').filter((v, i, a) => a.indexOf(v) === i).join(', ');
+      const meaningfulMatches = listMatches.filter(m => m.meaning);
+      if (meaningfulMatches.length > 0) {
+        resolvedInitialMeaning = meaningfulMatches.map((m, idx) => {
+          const s = m.korean && m.korean !== '?' ? `[${m.korean}] ` : '';
+          return `${idx + 1}. ${s}${m.meaning}`;
+        }).join('\n\n');
+      }
     }
   }
 
-  if (soundText) {
+  if (soundText && soundText !== '?') {
     detailKorean.textContent = `${soundText} (${itemObj.hanja})`;
   } else {
-    detailKorean.textContent = `(${itemObj.hanja})`;
+    detailKorean.textContent = `음 미상 (${itemObj.hanja})`;
   }
 
   const hasInitialMeaning = Boolean(resolvedInitialMeaning && resolvedInitialMeaning !== '사전 정보 없음');
@@ -805,22 +917,29 @@ function hideDetailView() {
   meaningDisplay.classList.remove('show');
 }
 
-// 한자 리스트를 지정된 그리드 컨테이너에 렌더링
-function renderHanjaListToGrid(hanjas, container, customWord) {
-  // 획수 오름차순 정렬
-  hanjas.sort((a, b) => {
-    const strokesA = strokeMap.get(a.hanja) || 999;
-    const strokesB = strokeMap.get(b.hanja) || 999;
-    if (strokesA !== strokesB) {
-      return strokesA - strokesB;
-    }
-    return a.hanja.charCodeAt(0) - b.hanja.charCodeAt(0);
-  });
+// 한자 리스트를 지정된 그리드 컨테이너에 렌더링 (호출자가 이미 정렬한 순서를 유지할 경우 sortItems=false)
+function renderHanjaListToGrid(hanjas, container, customWord, sortItems = true) {
+  if (sortItems) {
+    // 획수 오름차순 → 알려진 음 우선 → 코드포인트 순 정렬
+    hanjas.sort((a, b) => {
+      const strokesA = strokeMap.get(a.hanja) || 999;
+      const strokesB = strokeMap.get(b.hanja) || 999;
+      if (strokesA !== strokesB) {
+        return strokesA - strokesB;
+      }
+      const hasKorA = Boolean(a.korean && a.korean !== '?');
+      const hasKorB = Boolean(b.korean && b.korean !== '?');
+      if (hasKorA !== hasKorB) {
+        return hasKorA ? -1 : 1;
+      }
+      return a.hanja.codePointAt(0) - b.hanja.codePointAt(0);
+    });
+  }
 
   hanjas.forEach((itemObj, index) => {
     const item = document.createElement('div');
     item.className = 'hanja-item';
-    item.style.animationDelay = `${index * 0.02}s`;
+    item.style.animationDelay = `${Math.min(index, 25) * 0.015}s`;
 
     item.appendChild(document.createTextNode(itemObj.hanja));
 
@@ -830,7 +949,8 @@ function renderHanjaListToGrid(hanjas, container, customWord) {
     item.appendChild(label);
 
     item.addEventListener('click', async () => {
-      const copyWord = customWord || itemObj.korean || '';
+      const rawCopyWord = customWord || itemObj.korean || '';
+      const copyWord = rawCopyWord === '?' ? '' : rawCopyWord;
       const copyText = copyWord ? `${copyWord}(${itemObj.hanja})` : itemObj.hanja;
 
       // 클릭 시점 메모리(hanjaMap)의 최신 뜻 우선 참조
@@ -863,52 +983,83 @@ function renderHanjaListToGrid(hanjas, container, customWord) {
   });
 }
 
-// 한자 리스트 전체 렌더링
-function renderHanjaList(hanjas, isExact, customWord) {
+// 한자 리스트 전체 렌더링 (300개 단위 증분 페이지네이션으로 대량 부수/확장 한자 렌더링 프리징 방지)
+function renderHanjaList(hanjas, isExact, customWord, sortItems = true) {
   resultList.innerHTML = '';
+  const items = sortItems ? [...hanjas] : hanjas;
+  if (sortItems) {
+    items.sort((a, b) => {
+      const strokesA = strokeMap.get(a.hanja) || 999;
+      const strokesB = strokeMap.get(b.hanja) || 999;
+      if (strokesA !== strokesB) {
+        return strokesA - strokesB;
+      }
+      const hasKorA = Boolean(a.korean && a.korean !== '?');
+      const hasKorB = Boolean(b.korean && b.korean !== '?');
+      if (hasKorA !== hasKorB) {
+        return hasKorA ? -1 : 1;
+      }
+      return a.hanja.codePointAt(0) - b.hanja.codePointAt(0);
+    });
+  }
+
+  let renderLimit = GRID_RENDER_STEP;
   const container = document.createElement('div');
   container.className = 'result-container';
-  renderHanjaListToGrid(hanjas, container, customWord);
   resultList.appendChild(container);
+
+  const moreWrap = document.createElement('div');
+  moreWrap.style.display = 'none';
+  moreWrap.style.justifyContent = 'center';
+  moreWrap.style.margin = '12px 0 20px';
+  const moreBtn = document.createElement('button');
+  moreBtn.type = 'button';
+  moreBtn.className = 'control-btn';
+  moreBtn.style.width = 'auto';
+  moreBtn.style.padding = '10px 20px';
+  moreWrap.appendChild(moreBtn);
+  resultList.appendChild(moreWrap);
+
+  let renderedCount = 0;
+  const renderNextBatch = () => {
+    const nextEnd = Math.min(items.length, renderLimit);
+    if (renderedCount < nextEnd) {
+      renderHanjaListToGrid(items.slice(renderedCount, nextEnd), container, customWord, false);
+      renderedCount = nextEnd;
+    }
+    const remaining = items.length - renderedCount;
+    if (remaining > 0) {
+      moreBtn.textContent = `➕ 더 보기 (남은 ${remaining.toLocaleString()}개)`;
+      moreWrap.style.display = 'flex';
+    } else {
+      moreWrap.style.display = 'none';
+    }
+  };
+
+  moreBtn.addEventListener('click', () => {
+    renderLimit += GRID_RENDER_STEP;
+    renderNextBatch();
+  });
+
+  renderNextBatch();
 }
 
 // ── 1. 음/뜻 검색 이벤트 처리 ──
-// 찾으시는 한자가 없는 경우 보여줄 추가 버튼 생성 및 이벤트 바인딩
-function appendAddButton(word) {
-  const btnWrapper = document.createElement('div');
-  btnWrapper.style.display = 'flex';
-  btnWrapper.style.justifyContent = 'center';
-  btnWrapper.style.marginTop = '20px';
-  btnWrapper.style.marginBottom = '20px';
-  btnWrapper.style.width = '100%';
-  
-  const addLink = document.createElement('button');
-  addLink.className = 'control-btn';
-  addLink.style.width = 'auto';
-  addLink.style.padding = '10px 20px';
-  addLink.style.fontSize = '13px';
-  addLink.style.borderStyle = 'dashed';
-  addLink.style.borderColor = 'var(--accent)';
-  addLink.style.color = 'var(--accent)';
-  addLink.style.background = 'rgba(37, 99, 235, 0.03)';
-  addLink.style.margin = '0';
-  addLink.textContent = '➕ 찾으시는 한자가 없나요? 새 한자 추가';
-  
-  addLink.addEventListener('click', () => {
-    showAddForm(word);
-  });
-  
-  btnWrapper.appendChild(addLink);
-  resultList.appendChild(btnWrapper);
-}
+// 새 한자 등록 폼 렌더링 (상단 '한자 추가' 버튼으로만 명시적 실행)
+function showAddForm(word = '') {
+  const initialQuery = (word || '').trim();
+  const directMatch = findHanjaByDirectOrUnicode(initialQuery);
+  const prefillHanja = directMatch ? directMatch.char : '';
+  const prefillKorean = !directMatch && /[가-힣]/.test(initialQuery) ? initialQuery : '';
 
-// 새 한자 등록 폼 렌더링
-function showAddForm(word) {
   resultList.innerHTML = '';
+  meaningDisplay.textContent = '';
+  meaningDisplay.classList.remove('show');
   statusText.textContent = '새 한자 추가 모드';
   statusText.classList.add('show');
   
   const addCard = document.createElement('div');
+  addCard.id = 'addHanjaCard';
   addCard.className = 'add-hanja-card';
   
   const title = document.createElement('h3');
@@ -917,7 +1068,13 @@ function showAddForm(word) {
   
   const desc = document.createElement('p');
   desc.className = 'add-desc';
-  desc.innerHTML = `단어/음 '<b>${word}</b>'에 대한 한자 정보를 새로 등록합니다.`;
+  if (prefillKorean) {
+    desc.textContent = `'${prefillKorean}' 음에 해당하는 한자 정보를 새로 등록합니다.`;
+  } else if (prefillHanja) {
+    desc.textContent = `'${prefillHanja}' 한자의 음과 뜻을 새로 등록합니다.`;
+  } else {
+    desc.textContent = '새 한자의 한글 음과 뜻 정보를 사전에 등록합니다.';
+  }
   addCard.appendChild(desc);
   
   // 추가할 한자 입력그룹
@@ -928,6 +1085,7 @@ function showAddForm(word) {
   const charInput = document.createElement('input');
   charInput.type = 'text';
   charInput.id = 'addHanjaChar';
+  charInput.value = prefillHanja;
   charInput.placeholder = '예: 韓';
   charInput.maxLength = 10;
   charGroup.appendChild(charLabel);
@@ -942,7 +1100,7 @@ function showAddForm(word) {
   const korInput = document.createElement('input');
   korInput.type = 'text';
   korInput.id = 'addHanjaKorean';
-  korInput.value = word;
+  korInput.value = prefillKorean;
   korInput.placeholder = '예: 한';
   korGroup.appendChild(korLabel);
   korGroup.appendChild(korInput);
@@ -974,8 +1132,14 @@ function showAddForm(word) {
   cancelBtn.style.margin = '0';
   cancelBtn.textContent = '취소';
   cancelBtn.addEventListener('click', () => {
-    // 이전 검색 결과 다시 노출
-    input.dispatchEvent(new Event('input'));
+    if (input && input.value.trim()) {
+      input.dispatchEvent(new Event('input'));
+    } else {
+      resultList.innerHTML = '';
+      statusText.textContent = '입력 대기 중...';
+      statusText.classList.add('show');
+      if (input) input.focus();
+    }
   });
   
   // 등록 버튼
@@ -994,8 +1158,8 @@ function showAddForm(word) {
     const addedKorean = korInput.value.trim();
     const addedMeaning = meaningInput.value.trim();
     
-    if (!addedHanja || !addedKorean) {
-      alert('한자와 한글 음을 입력해 주세요.');
+    if (!addedHanja || !addedKorean || addedKorean === '?') {
+      alert('한자와 유효한 한글 음을 입력해 주세요. (음 미상 "?" 상태로는 등록할 수 없습니다.)');
       return;
     }
     
@@ -1085,6 +1249,7 @@ function showAddForm(word) {
     });
     
     if (isSingleCodePoint(addedHanja)) {
+      removeCharPlaceholderEntry(addedHanja);
       upsertSingleCharInList(addedKorean, addedHanja, processedMeaning, file);
     }
     
@@ -1098,9 +1263,16 @@ function showAddForm(word) {
   btnGroup.appendChild(submitBtn);
   addCard.appendChild(btnGroup);
   resultList.appendChild(addCard);
+
+  if (prefillHanja && !prefillKorean) {
+    korInput.focus();
+  } else {
+    charInput.focus();
+  }
 }
 
-function renderSearchResultsForWord(word, exactMatches, meaningMatches) {
+function renderSearchResultsForWord(word, exactMatches, meaningMatches, options = {}) {
+  const customWord = options.customWord !== undefined ? options.customWord : word;
   resultList.innerHTML = '';
   meaningDisplay.textContent = '';
   meaningDisplay.classList.remove('show');
@@ -1119,7 +1291,7 @@ function renderSearchResultsForWord(word, exactMatches, meaningMatches) {
 
       const pGrid = document.createElement('div');
       pGrid.className = 'result-container';
-      renderHanjaListToGrid(exactMatches, pGrid, word);
+      renderHanjaListToGrid(exactMatches, pGrid, customWord);
       pSection.appendChild(pGrid);
       resultList.appendChild(pSection);
 
@@ -1136,19 +1308,13 @@ function renderSearchResultsForWord(word, exactMatches, meaningMatches) {
       mSection.appendChild(mGrid);
       resultList.appendChild(mSection);
     } else if (exactMatches.length > 0) {
-      renderHanjaList(exactMatches, true, word);
+      renderHanjaList(exactMatches, true, customWord);
     } else {
       renderHanjaList(meaningMatches, false);
     }
-
-    // 일치 결과가 있는 경우에도 하단에 '추가' 버튼 노출!
-    appendAddButton(word);
   } else {
-    statusText.textContent = '일치하는 한자가 없습니다.';
+    statusText.textContent = '일치하는 한자가 없습니다. 상단의 "한자 추가" 버튼으로 새로 등록할 수 있습니다.';
     statusText.classList.add('show');
-
-    // 일치 결과가 없는 경우 폼을 바로 노출
-    showAddForm(word);
   }
 }
 
@@ -1161,13 +1327,23 @@ function refreshActiveSearchResultsIfNeeded() {
     return;
   }
 
-  const addHanjaCharInput = document.getElementById('addHanjaChar');
-  if (addHanjaCharInput && addHanjaCharInput.value.trim()) {
+  if (document.getElementById('addHanjaCard')) {
     return;
   }
 
   const word = input ? input.value.trim() : '';
   if (!word) return;
+
+  const directResult = findHanjaByDirectOrUnicode(word);
+  if (directResult) {
+    renderSearchResultsForWord(word, directResult.items, [], { customWord: null });
+    const uniInfo = getUnicodeBlockInfo(directResult.char);
+    if (uniInfo) {
+      statusText.textContent = `${directResult.char} (${uniInfo.label}) — 클릭하여 상세 정보 확인`;
+      statusText.classList.add('show');
+    }
+    return;
+  }
 
   const exactMatches = findHanja(word);
   const meaningMatches = findHanjaByMeaning(word);
@@ -1185,6 +1361,17 @@ if (btnClearSearch) {
     input.value = '';
     input.dispatchEvent(new Event('input'));
     input.focus();
+  });
+}
+
+if (btnOpenAddHanja) {
+  btnOpenAddHanja.addEventListener('click', () => {
+    if (!isLoggedIn) {
+      alert('새 한자 등록은 로그인한 사용자만 가능합니다. 먼저 로그인해 주세요.');
+      if (loginDialog) loginDialog.showModal();
+      return;
+    }
+    showAddForm(input ? input.value.trim() : '');
   });
 }
 
@@ -1213,6 +1400,18 @@ input.addEventListener('input', () => {
     return;
   }
 
+  // 한자 직접 입력 또는 유니코드 코드포인트(U+20000, 20000) 검색 우선 처리
+  const directResult = findHanjaByDirectOrUnicode(word);
+  if (directResult) {
+    renderSearchResultsForWord(word, directResult.items, [], { customWord: null });
+    const uniInfo = getUnicodeBlockInfo(directResult.char);
+    if (uniInfo) {
+      statusText.textContent = `${directResult.char} (${uniInfo.label}) — 클릭하여 상세 정보 확인`;
+      statusText.classList.add('show');
+    }
+    return;
+  }
+
   const initialExactMatches = findHanja(word);
   const initialMeaningMatches = findHanjaByMeaning(word);
   const initialExactHanjaSet = new Set(initialExactMatches.map(m => m.hanja));
@@ -1236,8 +1435,7 @@ input.addEventListener('input', () => {
         return;
       }
 
-      const addHanjaCharInput = document.getElementById('addHanjaChar');
-      if (addHanjaCharInput && addHanjaCharInput.value.trim()) {
+      if (document.getElementById('addHanjaCard')) {
         return;
       }
 
@@ -1467,7 +1665,7 @@ async function searchHanjaCharacter(char) {
   meaningDisplay.textContent = '';
   meaningDisplay.classList.remove('show');
 
-  const matches = hanjaList.filter(item => item.hanja === char);
+  const matches = getPreferredEntriesForChar(char);
   let itemObj;
 
   if (matches.length > 0) {
@@ -1477,9 +1675,9 @@ async function searchHanjaCharacter(char) {
       // 여러 개 있으면 합쳐서 노출
       itemObj = {
         hanja: char,
-        korean: matches.map(m => m.korean).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', '),
-        meaning: matches.map((m, idx) => {
-          const sound = m.korean ? `[${m.korean}] ` : '';
+        korean: matches.map(m => m.korean).filter(k => k && k !== '?').filter((v, i, a) => a.indexOf(v) === i).join(', '),
+        meaning: matches.filter(m => m.meaning).map((m, idx) => {
+          const sound = m.korean && m.korean !== '?' ? `[${m.korean}] ` : '';
           return `${idx + 1}. ${sound}${m.meaning}`;
         }).join('\n\n')
       };
@@ -1604,13 +1802,24 @@ function selectRadical(radical) {
   document.getElementById('selectedRadicalName').textContent = dispName;
   document.getElementById('selectedRadicalStrokes').textContent = radical.strokes;
   
-  // 이 부수를 사용하는 모든 한자 검색
+  // 이 부수를 사용하는 모든 한자 검색 (알려진 음이 있는 한자의 '?' 중복 항목은 제외)
+  const charsWithKnownReading = new Set();
+  for (const item of hanjaList) {
+    const radInfo = characterRadicalsMap.get(item.hanja);
+    if (radInfo && radInfo[0] === radical.id && item.korean && item.korean !== '?') {
+      charsWithKnownReading.add(item.hanja);
+    }
+  }
+
   const matchingHanjas = [];
   const remStrokesSet = new Set();
   
   for (const item of hanjaList) {
     const radInfo = characterRadicalsMap.get(item.hanja);
     if (radInfo && radInfo[0] === radical.id) {
+      if (item.korean === '?' && charsWithKnownReading.has(item.hanja)) {
+        continue;
+      }
       matchingHanjas.push(item);
       remStrokesSet.add(radInfo[1]);
     }
@@ -1665,7 +1874,7 @@ function applyRadicalFilter(matchingHanjas) {
     });
   }
   
-  // 나머지 획수 순 정렬
+  // 나머지 획수 순 → 알려진 음 우선 → 음 가나다순 / 미상 음은 코드포인트 순 정렬
   filtered.sort((a, b) => {
     const radInfoA = characterRadicalsMap.get(a.hanja);
     const radInfoB = characterRadicalsMap.get(b.hanja);
@@ -1675,13 +1884,22 @@ function applyRadicalFilter(matchingHanjas) {
     if (remA !== remB) {
       return remA - remB;
     }
-    return a.korean.localeCompare(b.korean);
+    const hasKorA = Boolean(a.korean && a.korean !== '?');
+    const hasKorB = Boolean(b.korean && b.korean !== '?');
+    if (hasKorA !== hasKorB) {
+      return hasKorA ? -1 : 1;
+    }
+    if (hasKorA) {
+      const cmp = a.korean.localeCompare(b.korean);
+      if (cmp !== 0) return cmp;
+    }
+    return a.hanja.codePointAt(0) - b.hanja.codePointAt(0);
   });
   
   if (filtered.length > 0) {
-    statusText.textContent = `${filtered.length}개의 한자를 찾았습니다. 클릭하여 복사하세요.`;
+    statusText.textContent = `${filtered.length.toLocaleString()}개의 한자를 찾았습니다. 클릭하여 복사하세요.`;
     statusText.classList.add('show');
-    renderHanjaList(filtered, false);
+    renderHanjaList(filtered, false, undefined, false);
   } else {
     statusText.textContent = '부수에 일치하는 한자가 없습니다.';
     statusText.classList.add('show');
@@ -2113,22 +2331,23 @@ function searchByPaja(rawQuery, includeVariants = true) {
   for (const ch of matchedChars) {
     if (seenChars.has(ch)) continue;
     seenChars.add(ch);
-    const matches = hanjaByCharMap.get(ch);
-    if (matches && matches.length > 0) {
+    const matches = getPreferredEntriesForChar(ch);
+    if (matches.length > 0) {
       if (matches.length === 1) {
         dictItems.push(matches[0]);
       } else {
         const combinedKorean = matches
           .map(m => m.korean)
-          .filter(Boolean)
+          .filter(k => k && k !== '?')
           .filter((v, i, a) => a.indexOf(v) === i)
           .join(', ');
         const combinedMeaning = matches
-          .map((m, idx) => `${idx + 1}. ${m.korean ? `[${m.korean}] ` : ''}${m.meaning}`)
+          .filter(m => m.meaning)
+          .map((m, idx) => `${idx + 1}. ${m.korean && m.korean !== '?' ? `[${m.korean}] ` : ''}${m.meaning}`)
           .join('\n\n');
         dictItems.push({
           hanja: ch,
-          korean: combinedKorean,
+          korean: combinedKorean || '?',
           meaning: combinedMeaning,
           file: matches[0].file || ''
         });
@@ -2150,6 +2369,11 @@ function searchByPaja(rawQuery, includeVariants = true) {
     const strokesB = strokeMap.get(b.hanja) || 999;
     if (strokesA !== strokesB) {
       return strokesA - strokesB;
+    }
+    const hasKorA = Boolean(a.korean && a.korean !== '?');
+    const hasKorB = Boolean(b.korean && b.korean !== '?');
+    if (hasKorA !== hasKorB) {
+      return hasKorA ? -1 : 1;
     }
     return a.hanja.codePointAt(0) - b.hanja.codePointAt(0);
   });
@@ -2708,6 +2932,7 @@ function updateAppAuthState() {
       input.disabled = true;
       input.placeholder = SEARCH_PLACEHOLDER_LOGGED_OUT;
     }
+    if (btnOpenAddHanja) btnOpenAddHanja.disabled = true;
     updateKoreanClearButton();
 
     // 결과 및 뜻 표시 초기화
@@ -2770,6 +2995,7 @@ function updateAppAuthState() {
       input.placeholder = SEARCH_PLACEHOLDER_LOGGED_IN;
       if (firstStageLoaded) {
         input.disabled = false;
+        if (btnOpenAddHanja) btnOpenAddHanja.disabled = false;
         updateKoreanClearButton();
         if (pendingPajaQuery) {
           const q = pendingPajaQuery;
@@ -2793,6 +3019,7 @@ function updateAppAuthState() {
         }
       } else {
         input.disabled = true;
+        if (btnOpenAddHanja) btnOpenAddHanja.disabled = true;
         if (statusText) {
           statusText.textContent = '사전 데이터 불러오는 중...';
           statusText.classList.add('show');
@@ -3622,7 +3849,7 @@ function applyOverridesToMemory(items, options = {}) {
 
   for (const item of items) {
     const { hanja, korean, meaning } = item;
-    if (!hanja || !korean || meaning === undefined) continue;
+    if (!hanja || !korean || korean === '?' || meaning === undefined) continue;
 
     // hanjaMap 확인 및 반영
     if (!hanjaMap.has(korean)) {
@@ -3657,6 +3884,7 @@ function applyOverridesToMemory(items, options = {}) {
 
     // hanjaList 반영 (단일 한자만 대상)
     if (isSingleCodePoint(hanja)) {
+      removeCharPlaceholderEntry(hanja);
       upsertSingleCharInList(korean, hanja, meaning, existing.file || '');
     }
 
@@ -3786,16 +4014,38 @@ if (startEditBtn) {
       .replace(/<\/br>/gi, '\n')
       .replace(/<br\s*\/?>/gi, '\n');
     editMeaningInput.value = rawMeaning;
+
+    const currentKor = currentDetailItem.korean || '';
+    const canEditKorean = Boolean(
+      editKoreanRow &&
+      editKoreanInput &&
+      (isSingleCodePoint(currentDetailItem.hanja) || !currentKor || currentKor === '?') &&
+      !currentKor.includes(',')
+    );
+    if (editKoreanRow && editKoreanInput) {
+      if (canEditKorean) {
+        editKoreanInput.value = currentKor === '?' ? '' : currentKor;
+        editKoreanRow.style.display = 'flex';
+      } else {
+        editKoreanRow.style.display = 'none';
+      }
+    }
+
     detailMeaning.style.display = 'none';
     startEditBtn.style.display = 'none';
     editArea.style.display = 'flex';
-    editMeaningInput.focus();
+    if (canEditKorean && !editKoreanInput.value) {
+      editKoreanInput.focus();
+    } else {
+      editMeaningInput.focus();
+    }
   });
 }
 
 if (cancelEditBtn) {
   cancelEditBtn.addEventListener('click', () => {
     editArea.style.display = 'none';
+    if (editKoreanRow) editKoreanRow.style.display = 'none';
     detailMeaning.style.display = 'block';
     if (isLoggedIn) {
       startEditBtn.style.display = 'flex';
@@ -3817,11 +4067,18 @@ if (saveEditBtn) {
     // 줄바꿈을 </br>로 치환하여 저장
     const processedMeaning = rawInput.replace(/\n/g, '</br>');
 
+    const isKoreanEditable = Boolean(editKoreanRow && editKoreanRow.style.display !== 'none' && editKoreanInput);
+    const koreanSound = isKoreanEditable ? editKoreanInput.value.trim() : (currentDetailItem.korean || '').trim();
+    if (!koreanSound || koreanSound === '?') {
+      alert('한글 음을 입력해 주세요. (음 미상 "?" 상태로는 저장할 수 없습니다.)');
+      if (isKoreanEditable && editKoreanInput) editKoreanInput.focus();
+      return;
+    }
+
     saveEditBtn.disabled = true;
     saveEditBtn.textContent = '저장 중...';
 
     const hanjaChar = currentDetailItem.hanja;
-    const koreanSound = currentDetailItem.korean || '';
     let saveOk = false;
     let errorMessage = '';
 
@@ -3896,10 +4153,12 @@ if (saveEditBtn) {
     }
 
     // 메모리 데이터 동기화
+    currentDetailItem.korean = koreanSound;
     currentDetailItem.meaning = processedMeaning;
+    detailKorean.textContent = `${koreanSound} (${currentDetailItem.hanja})`;
 
     // hanjaMap 업데이트
-    if (currentDetailItem.korean) {
+    if (currentDetailItem.korean && currentDetailItem.korean !== '?') {
       if (!hanjaMap.has(currentDetailItem.korean)) {
         hanjaMap.set(currentDetailItem.korean, new Map());
       }
@@ -3917,8 +4176,9 @@ if (saveEditBtn) {
       }
     }
 
-    // hanjaList 업데이트
+    // hanjaList / hanjaByCharMap 업데이트
     if (isSingleCodePoint(currentDetailItem.hanja)) {
+      removeCharPlaceholderEntry(currentDetailItem.hanja);
       upsertSingleCharInList(
         currentDetailItem.korean,
         currentDetailItem.hanja,
@@ -3934,6 +4194,7 @@ if (saveEditBtn) {
       detailMeaning.textContent = '뜻 정보 없음';
     }
     editArea.style.display = 'none';
+    if (editKoreanRow) editKoreanRow.style.display = 'none';
     detailMeaning.style.display = 'block';
     if (isLoggedIn) {
       startEditBtn.style.display = 'flex';
