@@ -37,7 +37,6 @@ const panelFilter = document.getElementById('panelFilter');
 const pajaInput = document.getElementById('pajaInput');
 const pajaClearBtn = document.getElementById('pajaClearBtn');
 const pajaVariantToggle = document.getElementById('pajaVariantToggle');
-const pajaPaletteToggleBtn = document.getElementById('pajaPaletteToggleBtn');
 const pajaPalette = document.getElementById('pajaPalette');
 const pajaRadicalTabs = document.getElementById('pajaRadicalTabs');
 const pajaRadicalList = document.getElementById('pajaRadicalList');
@@ -1700,83 +1699,228 @@ async function searchHanjaCharacter(char) {
   showDetailView(itemObj);
 }
 
+// ── 공용 가로 2줄 부수 피커 ──
+function createHorizontalRadicalPicker({ tabsEl, listEl, items, onSelect }) {
+  if (!tabsEl || !listEl) return null;
+
+  const groupsMap = new Map();
+  for (const item of items) {
+    if (!groupsMap.has(item.strokes)) {
+      groupsMap.set(item.strokes, []);
+    }
+    groupsMap.get(item.strokes).push(item);
+  }
+
+  const strokeCounts = Array.from(groupsMap.keys()).sort((a, b) => a - b);
+  tabsEl.innerHTML = '';
+  listEl.innerHTML = '';
+
+  const tabByStroke = new Map();
+  const groupEntries = [];
+  let activeStroke = null;
+  let programmaticLock = false;
+  let unlockTimer = null;
+  let scrollRafId = null;
+
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const clearProgrammaticLock = () => {
+    programmaticLock = false;
+    if (unlockTimer !== null) {
+      clearTimeout(unlockTimer);
+      unlockTimer = null;
+    }
+  };
+
+  const setActiveStroke = (strokes) => {
+    if (activeStroke === strokes) return;
+    activeStroke = strokes;
+    for (const [st, tabEl] of tabByStroke.entries()) {
+      tabEl.classList.toggle('active', st === strokes);
+    }
+    for (const entry of groupEntries) {
+      entry.groupEl.classList.toggle('active', entry.strokes === strokes);
+    }
+  };
+
+  const syncFromScroll = () => {
+    if (programmaticLock || listEl.clientWidth === 0 || groupEntries.length === 0) return;
+    const maxScroll = Math.max(0, listEl.scrollWidth - listEl.clientWidth);
+    let anchorX = listEl.scrollLeft + 24;
+
+    if (maxScroll > 0) {
+      const rem = maxScroll - listEl.scrollLeft;
+      const tailZone = Math.min(listEl.clientWidth * 0.6, maxScroll);
+      if (tailZone > 0 && rem < tailZone) {
+        const t = 1 - rem / tailZone;
+        anchorX = listEl.scrollLeft + 24 + t * Math.max(0, listEl.clientWidth - 36);
+      }
+    }
+
+    let matchedStroke = groupEntries[0].strokes;
+    for (const entry of groupEntries) {
+      if (entry.groupEl.offsetLeft <= anchorX) {
+        matchedStroke = entry.strokes;
+      } else {
+        break;
+      }
+    }
+    setActiveStroke(matchedStroke);
+  };
+
+  const scrollToStroke = (strokes, smooth = true) => {
+    const entry = groupEntries.find(e => e.strokes === strokes);
+    if (!entry) return;
+    setActiveStroke(strokes);
+
+    const targetLeft = Math.max(0, entry.groupEl.offsetLeft - 6);
+    clearProgrammaticLock();
+    programmaticLock = true;
+    const behavior = smooth && !prefersReducedMotion() ? 'smooth' : 'auto';
+    listEl.scrollTo({ left: targetLeft, behavior });
+
+    unlockTimer = setTimeout(() => {
+      clearProgrammaticLock();
+    }, behavior === 'smooth' ? 700 : 120);
+  };
+
+  strokeCounts.forEach(strokes => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'radical-tab';
+    tab.dataset.strokes = String(strokes);
+    tab.textContent = `${strokes}획`;
+    tab.addEventListener('click', () => {
+      scrollToStroke(strokes, true);
+    });
+    tabsEl.appendChild(tab);
+    tabByStroke.set(strokes, tab);
+
+    const groupEl = document.createElement('div');
+    groupEl.className = 'radical-stroke-group';
+    groupEl.dataset.strokes = String(strokes);
+
+    const badge = document.createElement('span');
+    badge.className = 'radical-stroke-badge';
+    badge.textContent = `${strokes}획`;
+    badge.setAttribute('aria-hidden', 'true');
+    groupEl.appendChild(badge);
+
+    const itemsGrid = document.createElement('div');
+    itemsGrid.className = 'radical-stroke-items';
+
+    for (const item of groupsMap.get(strokes)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'radical-btn' + (item.isExtra ? ' is-extra-component' : '');
+      if (selectedRadicalId !== null && listEl.id === 'radicalListContainer' && selectedRadicalId === item.id) {
+        btn.classList.add('active');
+      }
+
+      if (item.variants) {
+        btn.title = `${item.name} (변형: ${item.variants})`;
+      } else if (item.isExtra) {
+        btn.title = `${item.name} (자주 쓰이는 부품)`;
+      } else {
+        btn.title = item.name;
+      }
+
+      const charSpan = document.createElement('span');
+      charSpan.className = 'rad-char';
+      charSpan.textContent = item.radical;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'rad-name';
+      nameSpan.textContent = item.name;
+
+      btn.appendChild(charSpan);
+      btn.appendChild(nameSpan);
+
+      btn.addEventListener('click', () => {
+        onSelect(item, btn);
+      });
+
+      itemsGrid.appendChild(btn);
+    }
+
+    groupEl.appendChild(itemsGrid);
+    listEl.appendChild(groupEl);
+    groupEntries.push({ strokes, groupEl });
+  });
+
+  if (strokeCounts.length > 0) {
+    setActiveStroke(strokeCounts[0]);
+  }
+
+  listEl.addEventListener('scroll', () => {
+    if (programmaticLock) return;
+    if (scrollRafId !== null) return;
+    scrollRafId = requestAnimationFrame(() => {
+      scrollRafId = null;
+      syncFromScroll();
+    });
+  }, { passive: true });
+
+  listEl.addEventListener('scrollend', () => {
+    if (programmaticLock) {
+      clearProgrammaticLock();
+    }
+  });
+
+  const onUserInteract = () => {
+    if (programmaticLock) {
+      clearProgrammaticLock();
+    }
+  };
+  listEl.addEventListener('pointerdown', onUserInteract, { passive: true });
+  listEl.addEventListener('touchstart', onUserInteract, { passive: true });
+
+  listEl.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && listEl.scrollWidth > listEl.clientWidth) {
+      e.preventDefault();
+      clearProgrammaticLock();
+      listEl.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+
+  const reset = () => {
+    clearProgrammaticLock();
+    listEl.scrollLeft = 0;
+    if (strokeCounts.length > 0) {
+      setActiveStroke(strokeCounts[0]);
+    }
+  };
+
+  return { setActiveStroke, scrollToStroke, reset };
+}
+
 // ── 3. 부수/획수 검색 구현 ──
 let selectedRadicalId = null;
 let selectedRemainingStrokes = null; // null이면 '전체'
+let radicalSearchPicker = null;
 
 function initRadicalSearch() {
   const groupTabsContainer = document.getElementById('radicalGroupTabs');
-  if (!groupTabsContainer) return;
+  const listContainer = document.getElementById('radicalListContainer');
+  if (!groupTabsContainer || !listContainer) return;
 
   const changeRadicalBtn = document.getElementById('changeRadicalBtn');
   if (changeRadicalBtn) {
     changeRadicalBtn.addEventListener('click', resetRadicalFilters);
   }
-  
-  // 1. 부수를 획수별로 그룹화
-  const groups = {}; // 획수 -> 부수 리스트
-  radicalsList.forEach(rad => {
-    if (!groups[rad.strokes]) {
-      groups[rad.strokes] = [];
-    }
-    groups[rad.strokes].push(rad);
-  });
 
-  groupTabsContainer.innerHTML = '';
-  const strokeCounts = Object.keys(groups).map(Number).sort((a, b) => a - b);
-  
-  strokeCounts.forEach((strokes, idx) => {
-    const tab = document.createElement('button');
-    tab.className = 'radical-tab';
-    tab.textContent = `${strokes}획`;
-    tab.addEventListener('click', () => {
-      groupTabsContainer.querySelectorAll('.radical-tab').forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
-      renderRadicalsInGroup(groups[strokes]);
-    });
-    groupTabsContainer.appendChild(tab);
-    
-    // 첫 번째 획수 탭 기본 활성화
-    if (idx === 0) {
-      tab.click();
-    }
-  });
-}
-
-function renderRadicalsInGroup(radicals) {
-  const container = document.getElementById('radicalListContainer');
-  if (!container) return;
-  container.innerHTML = '';
-  
-  radicals.forEach(rad => {
-    const btn = document.createElement('button');
-    btn.className = 'radical-btn';
-    if (selectedRadicalId === rad.id) {
-      btn.classList.add('active');
-    }
-    
-    const charSpan = document.createElement('span');
-    charSpan.className = 'rad-char';
-    charSpan.textContent = rad.radical;
-    
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'rad-name';
-    let dispName = rad.name;
-    if (rad.variants) {
-      dispName += `(${rad.variants.split(', ')[0]})`;
-    }
-    nameSpan.textContent = dispName;
-    
-    btn.appendChild(charSpan);
-    btn.appendChild(nameSpan);
-    
-    btn.addEventListener('click', () => {
-      container.querySelectorAll('.radical-btn').forEach(b => b.classList.remove('active'));
+  radicalSearchPicker = createHorizontalRadicalPicker({
+    tabsEl: groupTabsContainer,
+    listEl: listContainer,
+    items: radicalsList,
+    onSelect: (rad, btn) => {
+      listContainer.querySelectorAll('.radical-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       selectRadical(rad);
-    });
-    
-    container.appendChild(btn);
+    }
   });
 }
 
@@ -1911,6 +2055,9 @@ function resetRadicalFilters() {
   selectedRemainingStrokes = null;
   
   document.querySelectorAll('.radical-list-container .radical-btn').forEach(b => b.classList.remove('active'));
+  if (radicalSearchPicker) {
+    radicalSearchPicker.reset();
+  }
   
   const selectionArea = document.getElementById('radicalSelectionArea');
   if (selectionArea) {
@@ -1987,6 +2134,8 @@ const PAJA_SYMMETRIC_VARIANT_GROUPS = [
   ['糸', '糹', '纟'],
   ['小', '⺌', '⺍'],
   ['八', '丷'],
+  ['冂', '⺆'],
+  ['卜', '⺊'],
   ['卩', '㔾'],
   ['乙', '乚'],
   ['尢', '兀'],
@@ -2015,13 +2164,27 @@ for (const group of PAJA_SYMMETRIC_VARIANT_GROUPS) {
 }
 
 const PAJA_ASYMMETRIC_VARIANT_MAP = {
-  '肉': ['肉', '⺼', '月'],
-  '⺼': ['⺼', '月', '肉'],
-  '月': ['月', '⺼'],
+  '肉': ['肉', '⺼', '月', '⺝'],
+  '⺼': ['⺼', '月', '⺝', '肉'],
+  '月': ['月', '⺼', '⺝'],
+  '⺝': ['⺝', '月', '⺼', '肉'],
   '阝': ['阝', '邑', '阜'],
   '邑': ['邑', '阝'],
   '阜': ['阜', '阝']
 };
+
+// 파자 검색 팔레트 전용 비부수 고빈도 부품 (부수/획수 검색 214부수 목록은 미변경)
+const PAJA_EXTRA_COMPONENTS = [
+  { radical: '㇉', name: '꺾을', strokes: 1, isExtra: true },
+  { radical: '丷', name: '팔머리', strokes: 2, isExtra: true },
+  { radical: '⺈', name: '칼도머리', strokes: 2, isExtra: true },
+  { radical: '⺆', name: '멀경몸', strokes: 2, isExtra: true },
+  { radical: '𠂉', name: '누운인', strokes: 2, isExtra: true },
+  { radical: '⺊', name: '점복변형', strokes: 2, isExtra: true },
+  { radical: '𠆢', name: '인머리', strokes: 2, isExtra: true },
+  { radical: '䒑', name: '풀초변형', strokes: 3, isExtra: true },
+  { radical: '出', name: '날출', strokes: 5, isExtra: true }
+];
 
 const PAJA_UNENCODED_TOKEN_RE = /\{\d+\}/g;
 const PAJA_RENDER_STEP = 300;
@@ -2038,7 +2201,7 @@ let pendingPajaQuery = '';
 let lastPajaSuggestCandidates = [];
 let lastPajaSuggestToken = '';
 let pajaPaletteInitialized = false;
-let pajaPaletteUserToggled = false;
+let pajaPalettePicker = null;
 
 function normalizePajaChar(ch) {
   if (!ch) return ch;
@@ -2641,47 +2804,12 @@ function initPajaPalette() {
   if (!pajaRadicalTabs || !pajaRadicalList) return;
   pajaPaletteInitialized = true;
 
-  const groups = {};
-  radicalsList.forEach(rad => {
-    if (!groups[rad.strokes]) groups[rad.strokes] = [];
-    groups[rad.strokes].push(rad);
-  });
-
-  pajaRadicalTabs.innerHTML = '';
-  const strokeCounts = Object.keys(groups).map(Number).sort((a, b) => a - b);
-
-  const renderGroup = (rads) => {
-    pajaRadicalList.innerHTML = '';
-    for (const rad of rads) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'radical-btn';
-      const charSpan = document.createElement('span');
-      charSpan.className = 'rad-char';
-      charSpan.textContent = rad.radical;
-      const nameSpan = document.createElement('span');
-      nameSpan.className = 'rad-name';
-      nameSpan.textContent = rad.name;
-      btn.appendChild(charSpan);
-      btn.appendChild(nameSpan);
-      btn.addEventListener('click', () => appendCharToPajaInput(rad.radical));
-      pajaRadicalList.appendChild(btn);
-    }
-  };
-
-  strokeCounts.forEach((strokes, idx) => {
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.className = 'radical-tab' + (idx === 0 ? ' active' : '');
-    tab.textContent = `${strokes}획`;
-    tab.addEventListener('click', () => {
-      pajaRadicalTabs.querySelectorAll('.radical-tab').forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
-      renderGroup(groups[strokes]);
-    });
-    pajaRadicalTabs.appendChild(tab);
-    if (idx === 0) {
-      renderGroup(groups[strokes]);
+  pajaPalettePicker = createHorizontalRadicalPicker({
+    tabsEl: pajaRadicalTabs,
+    listEl: pajaRadicalList,
+    items: [...radicalsList, ...PAJA_EXTRA_COMPONENTS],
+    onSelect: (item) => {
+      appendCharToPajaInput(item.radical);
     }
   });
 }
@@ -2767,15 +2895,6 @@ function initPajaEvents() {
       if (pajaInput && pajaInput.value.trim()) {
         handlePajaInput();
       }
-    });
-  }
-
-  if (pajaPaletteToggleBtn && pajaPalette) {
-    pajaPaletteToggleBtn.addEventListener('click', () => {
-      const isOpen = getComputedStyle(pajaPalette).display !== 'none';
-      pajaPalette.style.display = isOpen ? 'none' : 'flex';
-      pajaPaletteToggleBtn.setAttribute('aria-expanded', String(!isOpen));
-      pajaPaletteUserToggled = true;
     });
   }
 }
@@ -2913,12 +3032,6 @@ function updateAppAuthState() {
     if (pajaClearBtn) pajaClearBtn.disabled = true;
     updatePajaClearButton();
     if (pajaVariantToggle) pajaVariantToggle.disabled = true;
-    if (pajaPaletteToggleBtn) {
-      pajaPaletteToggleBtn.disabled = true;
-      pajaPaletteToggleBtn.setAttribute('aria-expanded', 'false');
-    }
-    if (pajaPalette) pajaPalette.style.display = 'none';
-    pajaPaletteUserToggled = false;
     updatePajaSuggestBar('');
     renderPajaStrokeFilters([]);
     lastPajaMatchedItems = [];
@@ -2976,11 +3089,6 @@ function updateAppAuthState() {
     if (pajaClearBtn) pajaClearBtn.disabled = false;
     updatePajaClearButton();
     if (pajaVariantToggle) pajaVariantToggle.disabled = false;
-    if (pajaPaletteToggleBtn) pajaPaletteToggleBtn.disabled = false;
-    if (pajaPalette && pajaPaletteToggleBtn && !pajaPaletteUserToggled) {
-      pajaPalette.style.display = 'flex';
-      pajaPaletteToggleBtn.setAttribute('aria-expanded', 'true');
-    }
     document.querySelectorAll('#panelPaja button').forEach(btn => {
       btn.disabled = false;
     });

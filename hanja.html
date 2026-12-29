@@ -586,26 +586,34 @@
     /* ── 부수/획수 검색 디자인 ── */
     .radical-search-container {
       width: 100%;
-      max-width: 700px;
+      max-width: 100%;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 8px;
       background: rgba(0, 0, 0, 0.03);
       border: 1px solid var(--glass-border);
       border-radius: 16px;
-      padding: 16px;
+      padding: 10px 12px;
+    }
+
+    .radical-search-container .filter-group {
+      gap: 5px;
+    }
+
+    .radical-search-container .filter-title {
+      font-size: 11px;
     }
 
     .radical-group-tabs {
       display: flex;
       flex-wrap: wrap;
-      gap: 5px;
+      gap: 3px;
       border-bottom: 1px solid var(--glass-border);
-      padding-bottom: 10px;
+      padding-bottom: 6px;
     }
 
     .radical-tab {
-      padding: 6px 10px;
+      padding: 4px 7px;
       border-radius: 6px;
       border: 1px solid transparent;
       background: rgba(0, 0, 0, 0.03);
@@ -622,20 +630,76 @@
     }
 
     .radical-tab.active {
-      background: rgba(37, 99, 235, 0.08);
-      color: var(--accent);
-      border-color: rgba(37, 99, 235, 0.2);
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+      font-weight: 700;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
     }
 
-    .radical-list-container {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+    .radical-horizontal-list {
+      position: relative;
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
       gap: 6px;
-      max-height: 180px;
-      overflow-y: auto;
-      padding: 4px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 4px 6px;
       border-radius: 8px;
       background: rgba(0, 0, 0, 0.02);
+      scrollbar-width: thin;
+      overscroll-behavior-x: contain;
+      -webkit-overflow-scrolling: touch;
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .radical-stroke-group {
+      flex: none;
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      gap: 4px;
+      padding-right: 6px;
+      border-right: 1px solid rgba(15, 23, 42, 0.08);
+    }
+
+    .radical-stroke-group:last-child {
+      padding-right: 0;
+      border-right: none;
+    }
+
+    .radical-stroke-badge {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      background: rgba(0, 0, 0, 0.04);
+      border-radius: 6px;
+      padding: 4px 2px;
+      min-width: 18px;
+      line-height: 1;
+      user-select: none;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .radical-stroke-group.active .radical-stroke-badge {
+      background: rgba(37, 99, 235, 0.14);
+      color: var(--accent);
+    }
+
+    .radical-stroke-items {
+      display: grid;
+      grid-template-rows: repeat(2, 1fr);
+      grid-auto-flow: column;
+      grid-auto-columns: 46px;
+      gap: 3px;
     }
 
     .radical-btn {
@@ -643,14 +707,29 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 6px 4px;
-      border-radius: 8px;
+      padding: 3px 2px;
+      border-radius: 6px;
       border: 1px solid var(--glass-border);
       background: rgba(0, 0, 0, 0.03);
       color: var(--text-main);
       cursor: pointer;
       transition: all 0.2s ease;
-      gap: 2px;
+      gap: 1px;
+      box-sizing: border-box;
+      overflow: hidden;
+    }
+
+    .radical-horizontal-list .radical-btn {
+      width: 46px;
+      min-width: 46px;
+      padding: 3px 2px;
+      border-radius: 6px;
+      gap: 1px;
+    }
+
+    .radical-btn.is-extra-component {
+      background: rgba(37, 99, 235, 0.04);
+      border-color: rgba(37, 99, 235, 0.18);
     }
 
     .radical-btn:hover {
@@ -668,12 +747,14 @@
 
     .rad-char {
       font-family: var(--hanja-serif-font);
-      font-size: 16px;
+      font-size: 14px;
+      line-height: 1.15;
       font-weight: bold;
     }
 
     .rad-name {
-      font-size: 10px;
+      font-size: 9px;
+      line-height: 1.1;
       color: var(--text-muted);
       white-space: nowrap;
       overflow: hidden;
@@ -818,13 +899,6 @@
       cursor: pointer;
     }
 
-    .paja-palette-toggle {
-      flex: none;
-      width: auto;
-      padding: 6px 12px;
-      font-size: 12px;
-    }
-
     .paja-palette {
       display: flex;
       flex-direction: column;
@@ -840,42 +914,6 @@
 
     .paja-palette .filter-title {
       font-size: 11px;
-    }
-
-    .paja-palette .radical-group-tabs {
-      gap: 3px;
-      padding-bottom: 6px;
-    }
-
-    .paja-palette .radical-tab {
-      padding: 4px 7px;
-      font-size: 11px;
-    }
-
-    .paja-radical-list {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
-      gap: 3px;
-      overflow: visible;
-      padding: 4px;
-      border-radius: 8px;
-      background: rgba(0, 0, 0, 0.02);
-    }
-
-    .paja-radical-list .radical-btn {
-      padding: 3px 2px;
-      border-radius: 6px;
-      gap: 1px;
-    }
-
-    .paja-radical-list .rad-char {
-      font-size: 14px;
-      line-height: 1.15;
-    }
-
-    .paja-radical-list .rad-name {
-      font-size: 9px;
-      line-height: 1.1;
     }
 
     .paja-stroke-filter-row {
@@ -956,17 +994,20 @@
         font-size: 16px;
       }
 
-      .paja-radical-list {
-        grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
-        max-height: none;
-        overflow: visible;
+      .radical-stroke-items {
+        grid-auto-columns: 40px;
       }
 
-      .paja-radical-list .rad-char {
+      .radical-horizontal-list .radical-btn {
+        width: 40px;
+        min-width: 40px;
+      }
+
+      .radical-horizontal-list .rad-char {
         font-size: 13px;
       }
 
-      .paja-radical-list .rad-name {
+      .radical-horizontal-list .rad-name {
         font-size: 8.5px;
       }
 
@@ -992,13 +1033,8 @@
       }
 
       .radical-search-container {
-        padding: 10px;
-        gap: 10px;
-      }
-
-      .radical-list-container {
-        grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
-        max-height: 140px;
+        padding: 8px;
+        gap: 6px;
       }
 
       .filter-btn {
@@ -1645,13 +1681,12 @@
             <input type="checkbox" id="pajaVariantToggle" checked disabled>
             변형자 포함 (人↔亻, 水↔氵 등)
           </label>
-          <button type="button" id="pajaPaletteToggleBtn" class="control-btn paja-palette-toggle" aria-expanded="true" aria-controls="pajaPalette" disabled>📋 부수/변형 팔레트</button>
         </div>
         <div id="pajaPalette" class="paja-palette">
           <div class="filter-group">
             <div class="filter-title">획수별 부수</div>
             <div id="pajaRadicalTabs" class="radical-group-tabs"></div>
-            <div id="pajaRadicalList" class="paja-radical-list"></div>
+            <div id="pajaRadicalList" class="paja-radical-list radical-horizontal-list"></div>
           </div>
         </div>
         <div id="pajaStrokeFilterRow" class="paja-stroke-filter-row" style="display: none;">
@@ -1683,15 +1718,15 @@
     <!-- 3. 부수/획수 검색 패널 -->
     <div id="panelFilter" class="search-panel">
       <div class="radical-search-container">
-        <div id="radicalSelectionArea" style="display: flex; flex-direction: column; gap: 12px; width: 100%;">
+        <div id="radicalSelectionArea" style="display: flex; flex-direction: column; gap: 6px; width: 100%;">
           <div class="filter-group">
             <div class="filter-title">부수 획수 선택</div>
             <div class="radical-group-tabs" id="radicalGroupTabs"></div>
           </div>
           <div class="filter-group">
             <div class="filter-title">부수 선택</div>
-            <div class="radical-list-container" id="radicalListContainer">
-              <span class="no-candidates">위의 부수 획수를 선택해 주세요</span>
+            <div class="radical-list-container radical-horizontal-list" id="radicalListContainer">
+              <span class="no-candidates">부수 데이터를 불러오는 중입니다</span>
             </div>
           </div>
         </div>
@@ -1775,7 +1810,7 @@
   </dialog>
 
   <script src="js/auth-role.js"></script>
-  <script src="js/hanja_app.js?v=20261227_2"></script>
+  <script src="js/hanja_app.js?v=20261229_1"></script>
 </body>
 
 </html>
