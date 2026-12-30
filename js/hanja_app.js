@@ -3966,14 +3966,15 @@ function applyOverridesToMemory(items, options = {}) {
     const inner = hanjaMap.get(korean);
     const existing = inner.get(hanja) || {};
 
-    // 로컬 사전의 뜻이 구버전 캐시나 DB 레코드보다 더 상세한 경우(새로 추가된 표·그림 포함) 로컬 뜻을 유지하고 DB 동기화 대상에 포함
-    // 단, 실시간 DB 조회나 최신 변경분 동기화(preferRemote: true)에서는 DB의 최신 수정 뜻을 우선 적용
-    const localIsRicher = !preferRemote && Boolean(
-      existing.meaning &&
-      existing.meaning.length > (meaning || '').length
+    // Supabase(원격 DB)에 비어 있지 않은 뜻이 존재하면 글자 수와 무관하게 원격 데이터를 우선 적용함.
+    // (웹에서 오탈자·중복을 삭제해 길이가 짧아진 수정본을 구버전 txt가 덮어쓰는 문제 방지)
+    // 원격 레코드의 뜻이 비어 있고 로컬 txt에만 뜻이 있는 경우에만 로컬 뜻을 유지하고 DB 보완 대상에 포함함.
+    const localOnlyHasMeaning = !preferRemote && Boolean(
+      existing.meaning && existing.meaning.trim() &&
+      !(meaning && meaning.trim())
     );
 
-    if (localIsRicher) {
+    if (localOnlyHasMeaning) {
       if (trackPendingMap) {
         trackPendingMap.set(`${hanja}_${korean}`, {
           hanja,
