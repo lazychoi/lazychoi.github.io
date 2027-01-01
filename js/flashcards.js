@@ -52,6 +52,9 @@ let examStageToastTimer = null;
 let examMotivation = null;
 let examCheckpointOpenedAt = 0;
 let examPendingCheckpointTransition = false;
+let examPaceAlternatorTimer = null;
+let examPaceDisplayMode = 'pace'; // 'pace' | 'cheer'
+let examJustTriggeredCheer = false;
 let lastRecommendedQuota = 0;
 let wasFlippedBeforeEdit = false;
 let editingCardContext = null;
@@ -1278,6 +1281,7 @@ function startNextChunk() {
 }
 
 function backToList() {
+    stopExamPaceAlternator();
     const checkpointModal = document.getElementById('examCheckpointModal');
     if (checkpointModal && checkpointModal.open) {
         examPendingCheckpointTransition = false;
@@ -1302,6 +1306,7 @@ function renderCurrentCard() {
     }
 
     // Ensure normal mode UI state is restored cleanly
+    stopExamPaceAlternator();
     const flashcardReset = document.getElementById('flashcard');
     if (flashcardReset) flashcardReset.classList.remove('is-exam-card');
     const examBanner = document.getElementById('examStudyBanner');
@@ -2296,6 +2301,8 @@ function getResumableExamSession() {
     examSession = rolled;
     examUndoStack = [];
     examMotivation = null;
+    examJustTriggeredCheer = false;
+    stopExamPaceAlternator();
     return examSession;
 }
 
@@ -2317,6 +2324,8 @@ function loadExamDataFromText(rawText) {
     }
     examUndoStack = [];
     examMotivation = null;
+    examJustTriggeredCheer = false;
+    stopExamPaceAlternator();
     syncExamSettingInputsFromState();
     renderExamDashboard();
     updateStartButtonCount();
@@ -2653,19 +2662,24 @@ function pickRoundCheerMessage(roundNumber, tier) {
     return pool[(Math.max(1, roundNumber) - 1) % pool.length];
 }
 
-function computeInitialCheerKey(session) {
-    if (!window.FlashcardsExam || !session) return 0;
+function computeInitialCheerState(session) {
+    if (!window.FlashcardsExam || !session) return { key: 0, message: '' };
     const plan = window.FlashcardsExam.computeRoundPlan(session.dailyQuota, session.todayKnown);
+    if (plan.isAllDone) return { key: 0, message: '' };
     const tiers = [80, 50, 20];
     for (let i = 0; i < tiers.length; i++) {
         if (plan.inRoundPct >= tiers[i]) {
-            return plan.roundNumber * 100 + tiers[i];
+            return {
+                key: plan.roundNumber * 100 + tiers[i],
+                message: pickRoundCheerMessage(plan.roundNumber, tiers[i])
+            };
         }
     }
-    return 0;
+    return { key: 0, message: '' };
 }
 
 function createFreshExamMotivation(session) {
+    const initCheer = computeInitialCheerState(session);
     return {
         sessionDate: session ? session.date : '',
         deckSignature: session ? session.deckSignature : '',
@@ -2676,7 +2690,8 @@ function createFreshExamMotivation(session) {
         roundUnknown: 0,
         masteredTodayCount: 0,
         lastCheckpointKnown: session ? (session.todayKnown || 0) : 0,
-        lastCheerKey: computeInitialCheerKey(session)
+        lastCheerKey: initCheer.key,
+        activeCheerMessage: initCheer.message
     };
 }
 
@@ -2762,12 +2777,70 @@ function computeExamPaceEstimate(session) {
     };
 }
 
+function getExamPaceLiveText(session) {
+    const pace = computeExamPaceEstimate(session);
+    if (!pace) return '';
+    return pace.etaMs < 60000
+        ? '오늘 목표 1분 미만 남음'
+        : `오늘 목표 ${pace.etaLabel} (${pace.finishTimeStr} 예상)`;
+}
+
+function stopExamPaceAlternator() {
+    if (examPaceAlternatorTimer) {
+        clearInterval(examPaceAlternatorTimer);
+        examPaceAlternatorTimer = null;
+    }
+}
+
+function updateExamPaceLiveSlot() {
+    const paceLiveEl = document.getElementById('examPaceLive');
+    if (!paceLiveEl) return;
+    const paceText = examSession ? getExamPaceLiveText(examSession) : '';
+    const cheerText = (examMotivation && examMotivation.activeCheerMessage) ? examMotivation.activeCheerMessage : '';
+
+    if (paceText && cheerText) {
+        const showCheer = examPaceDisplayMode === 'cheer';
+        paceLiveEl.textContent = showCheer ? cheerText : paceText;
+        paceLiveEl.classList.toggle('is-cheer', showCheer);
+    } else if (cheerText) {
+        paceLiveEl.textContent = cheerText;
+        paceLiveEl.classList.add('is-cheer');
+    } else if (paceText) {
+        paceLiveEl.textContent = paceText;
+        paceLiveEl.classList.remove('is-cheer');
+    } else {
+        paceLiveEl.textContent = '';
+        paceLiveEl.classList.remove('is-cheer');
+    }
+}
+
+function syncExamPaceAlternator(forceMode) {
+    if (forceMode === 'cheer' || forceMode === 'pace') {
+        examPaceDisplayMode = forceMode;
+    }
+    const studyView = document.getElementById('studyView');
+    const isStudyVisible = Boolean(studyView && studyView.style.display === 'block' && studyMode === 'exam' && examSession);
+    const paceText = isStudyVisible ? getExamPaceLiveText(examSession) : '';
+    const cheerText = (isStudyVisible && examMotivation && examMotivation.activeCheerMessage) ? examMotivation.activeCheerMessage : '';
+    const canAlternate = Boolean(isStudyVisible && paceText && cheerText);
+
+    if (!canAlternate) {
+        stopExamPaceAlternator();
+    } else if (forceMode || !examPaceAlternatorTimer) {
+        stopExamPaceAlternator();
+        examPaceAlternatorTimer = setInterval(() => {
+            examPaceDisplayMode = examPaceDisplayMode === 'cheer' ? 'pace' : 'cheer';
+            updateExamPaceLiveSlot();
+        }, 10000);
+    }
+    updateExamPaceLiveSlot();
+}
+
 function renderExamRoundProgress() {
     if (!window.FlashcardsExam || !examSession) return;
     const normalProgressBar = document.getElementById('normalProgressBar');
     const examRoundProgress = document.getElementById('examRoundProgress');
     const roundLabelEl = document.getElementById('examRoundLabel');
-    const paceLiveEl = document.getElementById('examPaceLive');
     const barFillEl = document.getElementById('examRoundBarFill');
 
     if (normalProgressBar) normalProgressBar.style.display = 'none';
@@ -2784,15 +2857,11 @@ function renderExamRoundProgress() {
         }
     }
 
-    if (paceLiveEl) {
-        const pace = computeExamPaceEstimate(examSession);
-        if (pace) {
-            paceLiveEl.textContent = pace.etaMs < 60000
-                ? '오늘 목표 1분 미만 남음'
-                : `오늘 목표 ${pace.etaLabel} (${pace.finishTimeStr} 예상)`;
-        } else {
-            paceLiveEl.textContent = '';
-        }
+    if (examJustTriggeredCheer) {
+        examJustTriggeredCheer = false;
+        syncExamPaceAlternator('cheer');
+    } else {
+        syncExamPaceAlternator();
     }
 
     if (barFillEl) {
@@ -2901,6 +2970,9 @@ function openExamCheckpointModal(completedRoundNumber, plan) {
     examMotivation.roundKnown = 0;
     examMotivation.roundUnknown = 0;
     examMotivation.roundElapsedMs = 0;
+    examMotivation.activeCheerMessage = '';
+    examJustTriggeredCheer = false;
+    stopExamPaceAlternator();
 
     updateExamSaveStatus();
     examCheckpointOpenedAt = Date.now();
@@ -2978,7 +3050,11 @@ function initExamCheckpointListeners() {
     }
 
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState !== 'visible' || !examMotivation) return;
+        if (document.visibilityState === 'hidden') {
+            stopExamPaceAlternator();
+            return;
+        }
+        if (!examMotivation) return;
         const studyView = document.getElementById('studyView');
         if (!studyView || studyView.style.display !== 'block') return;
         const anyOpen = ['guideModal', 'searchCardsModal', 'deleteCardConfirmModal', 'editCardModal', 'examCheckpointModal']
@@ -2988,6 +3064,7 @@ function initExamCheckpointListeners() {
             });
         if (!anyOpen) {
             examMotivation.cardShownAt = Date.now();
+            syncExamPaceAlternator();
         }
     });
 }
@@ -4431,8 +4508,7 @@ function markExamCard(result) {
         examSession.todayKnown > examMotivation.lastCheckpointKnown
     );
 
-    // Round progress cheer milestone (20% / 50% / 80%)
-    let cheerMsg = '';
+    // Round progress cheer milestone (20% / 50% / 80%) — shown in #examPaceLive slot (no layout shift)
     if (!shouldShowCheckpoint && result === 'known' && outcome.nextItem && !plan.isAllDone && examMotivation) {
         const tiers = [80, 50, 20];
         let matchedTier = 0;
@@ -4446,12 +4522,14 @@ function markExamCard(result) {
             const cheerKey = plan.roundNumber * 100 + matchedTier;
             if (cheerKey > (examMotivation.lastCheerKey || 0)) {
                 examMotivation.lastCheerKey = cheerKey;
-                cheerMsg = pickRoundCheerMessage(plan.roundNumber, matchedTier);
+                examMotivation.activeCheerMessage = pickRoundCheerMessage(plan.roundNumber, matchedTier);
+                examPaceDisplayMode = 'cheer';
+                examJustTriggeredCheer = true;
             }
         }
     }
 
-    // Priority feedback toast
+    // Priority feedback toast (stage promotion & card mastery only)
     if (outcome.stageAdvancedTo) {
         showExamStageToast(outcome.stageAdvancedTo);
     } else if (cardJustMastered && examMotivation) {
@@ -4460,8 +4538,6 @@ function markExamCard(result) {
             'mastered',
             3200
         );
-    } else if (cheerMsg) {
-        showExamFeedbackToast(cheerMsg, 'cheer', 3500);
     }
 
     if (shouldShowCheckpoint) {
@@ -4491,7 +4567,9 @@ function undoExamGrade() {
     if (snapshot && snapshot._motivationSnapshot) {
         examMotivation = JSON.parse(JSON.stringify(snapshot._motivationSnapshot));
         examMotivation.cardShownAt = Date.now();
+        examPaceDisplayMode = examMotivation.activeCheerMessage ? 'cheer' : 'pace';
     }
+    examJustTriggeredCheer = false;
     syncExamTextareaFromState();
 
     const studyView = document.getElementById('studyView');
@@ -4505,6 +4583,7 @@ function undoExamGrade() {
 }
 
 function showExamStats() {
+    stopExamPaceAlternator();
     if (!window.FlashcardsExam) return;
     const analytics = window.FlashcardsExam.computeDeckAnalytics(examCards, examSettings);
     const totalDone = examSession ? (examSession.todayKnown + examSession.todayUnknown) : 0;

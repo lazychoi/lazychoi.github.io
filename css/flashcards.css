@@ -2643,6 +2643,30 @@
   margin-bottom: 14px;
 }
 
+.exam-mcq-stem.has-passage {
+  margin-bottom: 10px;
+}
+
+.exam-mcq-passage {
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 12px 15px;
+  border: 1.5px solid rgba(15, 23, 42, 0.28);
+  border-radius: 10px;
+  background: transparent;
+  font-size: 16.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--text-main);
+  box-sizing: border-box;
+}
+
+.exam-mcq-passage p:first-child { margin-top: 0; }
+.exam-mcq-passage p:last-child { margin-bottom: 0; }
+.exam-mcq-passage ul,
+.exam-mcq-passage ol { margin: 4px 0; padding-left: 20px; }
+.exam-mcq-passage .image-container { margin: 4px 0; }
+
 .exam-question-text b,
 .exam-question-text strong,
 .exam-mcq-stem b,
@@ -2668,6 +2692,16 @@
 
 .card-back .exam-mcq-stem {
   font-size: 16px;
+  margin-bottom: 10px;
+}
+
+.card-back .exam-mcq-stem.has-passage {
+  margin-bottom: 8px;
+}
+
+.card-back .exam-mcq-passage {
+  font-size: 15px;
+  padding: 10px 13px;
   margin-bottom: 10px;
 }
 
@@ -2970,6 +3004,16 @@
     font-size: 15px;
   }
 
+  .exam-mcq-passage {
+    font-size: 15px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+  }
+
+  .card-back .exam-mcq-passage {
+    font-size: 14px;
+  }
+
   .exam-mcq-option {
     padding: 8px 10px;
     font-size: 14px;
@@ -3153,6 +3197,12 @@
   margin-bottom: 8px;
 }
 
+.search-result-body .exam-mcq-passage {
+  font-size: 14px;
+  padding: 9px 12px;
+  margin-bottom: 8px;
+}
+
 .search-result-body .exam-mcq-option {
   padding: 6px 10px;
   font-size: 13.5px;
@@ -3278,22 +3328,50 @@ mark.search-hl {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
+  min-height: 20px;
   font-size: 12.5px;
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .exam-round-label {
   font-weight: 700;
   color: var(--text-main);
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .exam-pace-live {
   font-weight: 600;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 1.35em;
+}
+
+.exam-pace-live.is-cheer {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .exam-round-meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .exam-pace-live {
+    width: 100%;
+    text-align: left;
+  }
 }
 
 .exam-round-bar-track {
@@ -3356,12 +3434,6 @@ mark.search-hl {
   background: linear-gradient(135deg, #fefce8, #ecfdf5);
   border-color: rgba(217, 119, 6, 0.38);
   color: #92400e;
-}
-
-.exam-stage-toast.is-cheer {
-  background: linear-gradient(135deg, #eff6ff, #ecfdf5);
-  border-color: rgba(37, 99, 235, 0.3);
-  color: #1e40af;
 }
 
 .exam-checkpoint-dialog {

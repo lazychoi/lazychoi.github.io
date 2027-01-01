@@ -1560,6 +1560,70 @@
         return null;
     }
 
+    function splitStemIntoPromptAndPassage(stemLines) {
+        const lines = Array.isArray(stemLines) ? stemLines.slice() : [];
+        while (lines.length > 0 && !String(lines[0] || '').trim()) lines.shift();
+        while (lines.length > 0 && !String(lines[lines.length - 1] || '').trim()) lines.pop();
+        if (lines.length === 0) {
+            return { prompt: '', passage: '' };
+        }
+
+        const stripTags = (s) => String(s || '').replace(/<[^>]+>/g, '').trim();
+        const imgTagRe = /\[\[.+?\]\]|!\[[^\]]*\]\([^)]+\)|<img\b/i;
+        const imperativeEndRe = /(?:시오|하시오|하라|것인가|것은|는)\s*[.:]\s*$/;
+        const hasNonEmptyAfter = (idx) => lines.slice(idx + 1).some(l => String(l || '').trim().length > 0);
+        const endsWithQuestion = (line) => {
+            const clean = stripTags(line);
+            return /[?？](?:\s*\([^)\n]{1,40}\))?\s*$/.test(clean) && !/\(\s*[?？]\s*\)\s*$/.test(clean);
+        };
+
+        // 규칙 1: 단일 줄 안에 "발문? [[이미지]]"가 함께 있는 경우
+        const nonEmptyLines = lines.filter(l => String(l || '').trim().length > 0);
+        if (nonEmptyLines.length === 1) {
+            const single = String(nonEmptyLines[0]).trim();
+            const inlineImgMatch = single.match(/^(.+?[?？])(\s+(?:\[\[.+?\]\]|!\[[^\]]*\]\([^)]+\)|<img\b)[\s\S]*)$/i);
+            if (inlineImgMatch && !/\(\s*[?？]\s*\)$/.test(stripTags(inlineImgMatch[1]))) {
+                return {
+                    prompt: inlineImgMatch[1].trim(),
+                    passage: inlineImgMatch[2].trim()
+                };
+            }
+            return { prompt: single, passage: '' };
+        }
+
+        // 규칙 2: 줄 단위 '?' 발문
+        for (let i = 0; i < lines.length; i++) {
+            if (endsWithQuestion(lines[i]) && hasNonEmptyAfter(i)) {
+                return {
+                    prompt: lines.slice(0, i + 1).join('\n').trim(),
+                    passage: lines.slice(i + 1).join('\n').trim()
+                };
+            }
+        }
+
+        // 규칙 3: 줄 단위 지시형 발문 (고르시오. 등)
+        for (let i = 0; i < lines.length; i++) {
+            if (imperativeEndRe.test(stripTags(lines[i])) && hasNonEmptyAfter(i)) {
+                return {
+                    prompt: lines.slice(0, i + 1).join('\n').trim(),
+                    passage: lines.slice(i + 1).join('\n').trim()
+                };
+            }
+        }
+
+        // 규칙 4: 문장 부호 없는 발문 + 다음 줄 이후 이미지 태그
+        for (let i = 1; i < lines.length; i++) {
+            if (imgTagRe.test(lines[i]) && lines.slice(0, i).some(l => String(l || '').trim().length > 0)) {
+                return {
+                    prompt: lines.slice(0, i).join('\n').trim(),
+                    passage: lines.slice(i).join('\n').trim()
+                };
+            }
+        }
+
+        return { prompt: lines.join('\n').trim(), passage: '' };
+    }
+
     function parseMcqQuestion(questionText, answerText) {
         const rawQ = String(questionText || '').replace(/\r\n?/g, '\n').replace(/\\n/g, '\n');
         const lines = rawQ.split('\n');
@@ -1602,7 +1666,7 @@
         });
 
         if (options.length < 2) {
-            return { isMcq: false, stem: rawQ, options: [] };
+            return { isMcq: false, stem: rawQ, prompt: rawQ, passage: '', options: [] };
         }
 
         const ansIndices = extractAnswerIndices(answerText);
@@ -1620,9 +1684,12 @@
             }
         }
 
+        const split = splitStemIntoPromptAndPassage(stemLines);
         return {
             isMcq: true,
             stem: stemLines.join('\n').trim(),
+            prompt: split.prompt,
+            passage: split.passage,
             options
         };
     }
@@ -1645,8 +1712,14 @@
             return `<div class="exam-question-text">${rich(questionText)}</div>`;
         }
 
-        const stemHtml = parsed.stem
-            ? `<div class="exam-mcq-stem">${rich(parsed.stem)}</div>`
+        const hasPassage = Boolean(parsed.passage);
+        const stemCls = hasPassage ? 'exam-mcq-stem has-passage' : 'exam-mcq-stem';
+        const stemText = hasPassage ? parsed.prompt : parsed.stem;
+        const stemHtml = stemText
+            ? `<div class="${stemCls}">${rich(stemText)}</div>`
+            : '';
+        const passageHtml = hasPassage
+            ? `<div class="exam-mcq-passage">${rich(parsed.passage)}</div>`
             : '';
 
         const optionsHtml = parsed.options.map((opt) => {
@@ -1658,7 +1731,7 @@
             return `<li class="${cls}"><span class="exam-mcq-marker">${escapeHtmlFallback(opt.marker)}</span><span class="exam-mcq-body">${inline(opt.text)}</span>${check}</li>`;
         }).join('');
 
-        return `${stemHtml}<ul class="exam-mcq-list">${optionsHtml}</ul>`;
+        return `${stemHtml}${passageHtml}<ul class="exam-mcq-list">${optionsHtml}</ul>`;
     }
 
     // ── 7. Card Search Helpers ──
@@ -1730,6 +1803,7 @@
         applyUndoSnapshot,
         updateCardContent,
         deleteCard,
+        splitStemIntoPromptAndPassage,
         parseMcqQuestion,
         renderExamQuestionHtml,
         stripHtmlForSearch,
