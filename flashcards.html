@@ -20,7 +20,7 @@
   <script src="js/nav.js?v=20261224_1" defer></script>
 
   <link rel="stylesheet" href="css/common.css?v=20261224_1">
-  <link rel="stylesheet" href="css/flashcards.css?v=30">
+  <link rel="stylesheet" href="css/flashcards.css?v=31">
   <!-- KaTeX for rendering LaTeX math formulas -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
@@ -271,13 +271,15 @@
       <div id="examStudyBanner" class="exam-study-banner" style="display: none;"></div>
       <div id="examStageToast" class="exam-stage-toast" style="display: none;" role="status" aria-live="polite"></div>
 
-      <!-- 시험 대비 세트 분할 프로그레스바 -->
+      <!-- 시험 대비 세트 진행 프로그레스바 -->
       <div id="examRoundProgress" class="exam-round-progress" style="display: none;" aria-label="세트별 학습 진행도">
         <div class="exam-round-meta">
-          <span id="examRoundLabel" class="exam-round-label">세트 1 / 8 · 0 / 25</span>
+          <span id="examRoundLabel" class="exam-round-label">세트 1/8 · 0/25 (0%)</span>
           <span id="examPaceLive" class="exam-pace-live"></span>
         </div>
-        <div id="examRoundSegments" class="exam-round-segments"></div>
+        <div class="exam-round-bar-track">
+          <div id="examRoundBarFill" class="exam-round-bar-fill" style="width: 0%;"></div>
+        </div>
       </div>
 
       <!-- 프로그레스바 -->
@@ -490,12 +492,12 @@
             <span id="examCpDurationSub" class="exam-cp-sub">-</span>
           </div>
           <div class="exam-cp-stat">
-            <span class="exam-cp-label">남은 예상 시간</span>
+            <span class="exam-cp-label">오늘 목표 남은 시간</span>
             <strong id="examCpEta" class="exam-cp-value">-</strong>
             <span id="examCpEtaSub" class="exam-cp-sub">-</span>
           </div>
           <div class="exam-cp-stat is-highlight">
-            <span class="exam-cp-label">오늘 성장 · 최고 콤보</span>
+            <span class="exam-cp-label">오늘 목표 달성률</span>
             <strong id="examCpGrowth" class="exam-cp-value">-</strong>
             <span id="examCpGrowthSub" class="exam-cp-sub">-</span>
           </div>
@@ -688,7 +690,7 @@
 
   <script src="js/flashcards-exam.js?v=29"></script>
   <script src="js/flashcards-storage.js?v=28"></script>
-  <script src="js/flashcards.js?v=30"></script>
+  <script src="js/flashcards.js?v=31"></script>
 </body>
 
 </html>
