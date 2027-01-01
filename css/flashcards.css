@@ -3200,6 +3200,16 @@ mark.search-hl {
   flex-shrink: 0;
 }
 
+.btn-search-delete-card {
+  color: #b91c1c;
+}
+
+.btn-search-delete-card:hover {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.28);
+  color: #991b1b;
+}
+
 .delete-card-dialog {
   max-width: 460px;
   width: min(92vw, 460px);

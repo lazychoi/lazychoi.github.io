@@ -1823,7 +1823,7 @@ function createHorizontalRadicalPicker({ tabsEl, listEl, items, onSelect }) {
       if (item.variants) {
         btn.title = `${item.name} (변형: ${item.variants})`;
       } else if (item.isExtra) {
-        btn.title = `${item.name} (자주 쓰이는 부품)`;
+        btn.title = item.name ? `${item.name} (자주 쓰이는 부품)` : '자주 쓰이는 부품';
       } else {
         btn.title = item.name;
       }
@@ -1834,7 +1834,7 @@ function createHorizontalRadicalPicker({ tabsEl, listEl, items, onSelect }) {
 
       const nameSpan = document.createElement('span');
       nameSpan.className = 'rad-name';
-      nameSpan.textContent = item.name;
+      nameSpan.textContent = item.name || '\u00A0';
 
       btn.appendChild(charSpan);
       btn.appendChild(nameSpan);
@@ -2184,7 +2184,7 @@ const PAJA_EXTRA_COMPONENTS = [
   { radical: '𠆢', name: '인머리', strokes: 2, isExtra: true },
   { radical: '䒑', name: '풀초변형', strokes: 3, isExtra: true },
   { radical: '出', name: '날출', strokes: 5, isExtra: true },
-  { radical: '𥝢', name: '려머리', strokes: 8, isExtra: true }
+  { radical: '𥝢', name: '', strokes: 8, isExtra: true }
 ];
 
 const PAJA_UNENCODED_TOKEN_RE = /\{\d+\}/g;

@@ -3804,7 +3804,7 @@ function renderExamSearchResults() {
                     </div>
                     <div class="search-result-actions">
                         <button type="button" class="btn btn-secondary btn-mini btn-search-edit-card" data-card-id="${escapeHtml(card.id)}">✏️ 편집</button>
-                        <button type="button" class="btn btn-danger btn-mini btn-search-delete-card" data-card-id="${escapeHtml(card.id)}">🗑️ 삭제</button>
+                        <button type="button" class="btn btn-secondary btn-mini btn-search-delete-card" data-card-id="${escapeHtml(card.id)}">🗑️ 삭제</button>
                     </div>
                 </div>
                 <div class="search-result-body">
