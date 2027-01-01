@@ -2629,57 +2629,123 @@ function startExamStudy(isExtra, extraCount) {
     renderCurrentExamCard();
 }
 
-const EXAM_ROUND_CHEER_MESSAGES = {
-    20: [
-        '🌱 시동 완료! 가장 어려운 첫 구간을 넘겼어',
-        '🚀 리듬 잡혔다! 이 속도로 쭉 밀고 가자',
-        '✨ 벌써 20% 돌파! 몸이 완전히 풀렸어',
-        '🧭 좋은 흐름이야! 한 장씩 차곡차곡 쌓이는 중',
-        '⚡ 출발 산뜻해! 지금 집중력 그대로 이어가자',
-        '🌤️ 첫 고비 통과! 생각보다 훨씬 빠르게 가는 중'
-    ],
-    50: [
-        '⛰️ 반환점 통과! 지금부터는 가벼운 내리막이야',
-        '🔥 벌써 반 이상 해냈어! 남은 건 금방이야',
-        '💡 절반 클리어! 머릿속에 확실히 자리 잡는 중',
-        '🏃‍♂️ 50% 돌파! 이 페이스면 이번 세트 순식간이야',
-        '🎯 딱 절반 넘겼어! 여기서 흐름만 유지하자',
-        '🌊 탄력 제대로 붙었어! 남은 절반도 가볍게 밀자'
-    ],
-    80: [
-        '🏁 결승선 코앞! 딱 몇 장만 더 넘기면 세트 완료',
-        '⚡ 마지막 스퍼트! 이번 세트 마무리가 눈앞이야',
-        '🌟 80% 돌파! 여기까지 온 김에 깔끔하게 끝내자',
-        '🔥 거의 다 왔어! 마지막 구간만 집중해서 마무리',
-        '🚀 세트 완료 카운트다운! 끝까지 깔끔하게 가자',
-        '🎉 8부 능선 넘었어! 몇 문제 뒤면 잠깐 쉴 수 있어'
-    ]
-};
+const EXAM_CHEER_QUOTES = [
+    '의욕이 없어도 손은 움직여라. 기분은 태도가 아니다.',
+    '천재를 이기는 건 노력이 아니라, 지루함을 견디는 능력이다.',
+    '공부는 엉덩이가 아니라, 딴생각을 다시 책으로 끌어오는 횟수로 결정된다.',
+    '완벽한 계획은 대부분 안 하기 위한 정교한 핑계다.',
+    '오늘 100점을 맞으려 하지 말고, 어제 틀린 1문제만 확실히 내 것으로 만들어라.',
+    '슬럼프는 공부량이 적을 때가 아니라, 기준이 너무 높을 때 온다.',
+    '동기부여는 불꽃놀이지만, 습관은 가스레인지 불이다. 오래 끓여야 익는다.',
+    '대충이라도 시작해라. 시작하지 않은 완벽함은 그냥 0점이다.',
+    '머리가 안 돌아가는 날엔 그냥 펜만 잡고 앉아 있어라. 출석 체크만 해도 반은 간다.',
+    '잘하는 사람은 원래 잘해서가 아니라, 못하는 상태를 오래 견뎌낸 사람이다.',
+    '남의 속도에 맞추다간 내 엔진이 먼저 터진다.',
+    '불안함은 네가 망해서 생기는 게 아니라, 잘 해내고 싶다는 알림이다.',
+    'SNS 속 남의 하이라이트와 내 공부방의 비하인드 씬을 비교하지 마라.',
+    '걱정은 내일의 슬픔을 덜어주는 게 아니라, 오늘의 힘을 갉아먹을 뿐이다.',
+    '다들 여유로워 보여도 물 밑에서는 미친 듯이 발을 구르고 있다.',
+    '시험은 너의 인격이 아니라, 그날의 컨디션과 암기량을 채점할 뿐이다.',
+    '모르는 문제가 나왔다는 건, 공부할 구멍을 시험 전에 미리 찾았다는 뜻이다.',
+    '멘탈이 흔들릴 땐 마음을 다잡으려 하지 말고, 그냥 찬물 한 잔 마시고 문제 하나를 더 풀어라.',
+    '지금 겪는 막막함은 네가 낯선 영토로 잘 들어가고 있다는 증거다.',
+    '어차피 시험날이 오면 다 끝난다. 이 지겨운 시간에도 유통기한이 있다.',
+    '도망쳐도 괜찮은데, 도망친 곳에 낙원은 없다. 차라리 여기서 끝내자.',
+    '어차피 공부 안 해도 불안하고, 해도 불안하다. 그럼 하고 불안한 게 낫다.',
+    '네가 지금 책상 앞에서 멍때리는 이 시간에도, 경쟁자 중 한 명은 1점을 올린다. (그리고 반대로 네가 1줄 읽으면 네가 앞선다.)',
+    '합격증은 대단한 위인이 아니라, 그냥 그날 거기 앉아 있던 사람에게 주어진다.',
+    '100% 준비된 채로 시험장에 가는 사람은 세상에 없다. 다들 70% 상태로 가서 운과 깡으로 비빈다.',
+    '뇌는 원래 게으르다. 공부하기 싫은 건 네 의지가 약해서가 아니라, 네가 정상적인 인간이라서 그렇다.',
+    '시험은 인생의 전부는 아니지만, 지금 당장 네가 멋지게 이겨볼 만한 가장 확실한 게임이다.',
+    '포기할 땐 포기하더라도, 일단 오늘 분량은 끝내고 내일 포기해라.',
+    '기적을 바라지 말고, 네가 그동안 쌓아둔 데이터의 힘을 믿어라.',
+    '딱 한 번만 제대로 미쳐보자. 이 지긋지긋한 수험 생활을 다시 반복하기는 싫으니까.',
+    '겨울을 지나지 않은 나무는 자신의 나이테를 갖지 못한다.',
+    '불 꺼진 방에서도 잉크는 조용히 마르고, 문장은 네 편에 남는다.',
+    '어떤 계절은 잎을 다 떨구고 나서야 비로소 제 뼈대를 드러낸다.',
+    '서두르지 않아도 해는 뜬다. 다만 너는 네 몫의 새벽을 지키면 된다.',
+    '오늘 그은 밑줄 하나가 훗날 너를 건너게 할 징검다리가 된다.',
+    '오래 들여다본 문장은 시험지가 닫힌 뒤에도 눈꺼풀 안쪽에 남는다.',
+    '바람이 어디서 부는지 묻지 말고, 네가 세운 돛이 단단한지 먼저 살펴라.',
+    '밤이 길다고 탓할 필요 없다. 깊은 잠을 잔 뒤에야 아침이 또렷해지듯, 지금의 고요도 그와 같다.',
+    '꽃은 피어나는 속도를 남과 의논하지 않는다.',
+    '펜촉이 닳아가는 소리는 네가 오늘을 헛되이 보내지 않았다는 가장 정직한 기록이다.',
+    '안개 속을 걸을 때는 멀리 보려 애쓰지 마라. 발끝에서 두 걸음 앞만 보이면 충분하다.',
+    '무거운 책장을 덮는 순간, 무게는 종이에서 사라지고 너의 단단함으로 옮겨간다.',
+    '모든 강은 굽이돌며 바다로 간다. 지금의 우회도 결국 네 흐름의 일부다.',
+    '기다림은 아무것도 하지 않는 시간이 아니라, 안에서 조용히 여무는 시간이다.',
+    '어제의 너는 오늘의 너에게 이미 꽤 괜찮은 발판을 남겨두었다.',
+    '등불을 든 사람은 제 그림자를 두려워하지 않는다.',
+    '차가운 새벽 공기를 마시며 책상 앞에 앉았던 날들은 쉽게 바래지 않는다.',
+    '시험지의 여백은 비어 있는 것이 아니라, 네가 지나온 시간이 고요히 머무는 자리다.',
+    '단단한 껍질을 깨고 나오는 일은 언제나 안쪽에서 시작된다.',
+    '이 긴 문장의 마침표를 찍는 날, 너는 훨씬 맑은 얼굴로 다음 장을 넘기게 될 것이다.',
+    '오늘 쉬고 싶다는 그 마음, 작년에도 했고 재작년에도 했던 변명이다.',
+    '네가 스마트폰 10분 보는 동안, 네가 가고 싶은 자리에 앉을 사람은 문제 3개를 더 푼다.',
+    '재능 탓하기 전에, 네가 진짜로 토할 만큼 공부해 본 적이 있는지부터 가슴에 손을 얹고 생각해라.',
+    '"어제 많이 했으니까 오늘은 좀 쉬어야지"는 결국 안 하겠다는 뜻이다. 시험날은 네 컨디션을 안 봐준다.',
+    '합격은 간절한 사람한테 오는 게 아니라, 그냥 미친 듯이 많이 맞힌 사람한테 온다.',
+    '슬럼프는 공부할 시간이 부족해서가 아니라, 네가 너무 한가해서 생기는 사치다.',
+    '지금 안 하면 나중에 더 비참한 상태로 똑같은 책을 다시 펴게 된다.',
+    '핑계 대면 지금 당장은 편하다. 대신 결과표 나오는 날 피눈물 흘릴 준비나 해라.',
+    '"이 정도면 되겠지"라고 안심하는 순간이 바로 떨어지는 순간이다.',
+    '네가 지금 앓는 소리를 내도, 세상은 네 사정 따위 1도 궁금해하지 않는다. 오직 점수만 본다.',
+    '공부하기 싫은 건 당연한 거다. 싫은데도 책상 앞에 엉덩이 붙이는 게 실력이고, 도망치는 게 본능이다.',
+    '계획만 화려하게 짜지 마라. 실천 안 하는 계획표는 그냥 예쁜 쓰레기다.',
+    '오늘의 게으름은 내일의 불안으로 돌아오고, 결국 내년의 후회로 끝난다.',
+    '대단한 기적 같은 건 없다. 그냥 지금 당장 닥치고 외우는 놈이 이긴다.',
+    '네가 "열심히 했다"고 말하는 기준은 남들 눈에는 그냥 "적당히 버텼다" 수준일 수 있다.',
+    '포기하고 싶으면 포기해라. 대신 평생 "그때 조금만 더 해볼걸" 하면서 찌질하게 후회하지는 마라.',
+    '머리가 나쁜 게 아니라, 안 외워질 때까지 반복할 끈기가 없는 거다.',
+    '시험장은 네 노력을 위로해 주는 곳이 아니라, 네 약점을 잔인하게 발라내는 곳이다.',
+    '지금 편하게 누워있으면, 나중에 남들 웃을 때 너 혼자 좁은 방에서 울게 된다.',
+    '딱 이 한 번만 죽었다 생각하고 끝내라. 이 지겨운 짓거리를 또 하고 싶으면 지금처럼 대충 해라.'
+];
 
-function pickRoundCheerMessage(roundNumber, tier) {
-    const pool = EXAM_ROUND_CHEER_MESSAGES[tier];
-    if (!Array.isArray(pool) || pool.length === 0) return '';
-    return pool[(Math.max(1, roundNumber) - 1) % pool.length];
+let examCheerBag = [];
+let examLastCheerQuote = '';
+
+function pickRandomExamCheerQuote() {
+    if (EXAM_CHEER_QUOTES.length === 0) return '';
+    if (examCheerBag.length === 0) {
+        examCheerBag = EXAM_CHEER_QUOTES.slice();
+        for (let i = examCheerBag.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = examCheerBag[i];
+            examCheerBag[i] = examCheerBag[j];
+            examCheerBag[j] = tmp;
+        }
+        if (examCheerBag.length > 1 && examCheerBag[examCheerBag.length - 1] === examLastCheerQuote) {
+            const lastIdx = examCheerBag.length - 1;
+            const tmp = examCheerBag[lastIdx];
+            examCheerBag[lastIdx] = examCheerBag[0];
+            examCheerBag[0] = tmp;
+        }
+    }
+    const picked = examCheerBag.pop();
+    examLastCheerQuote = picked;
+    return picked;
+}
+
+function getExamCheerBucketKey(plan) {
+    if (!plan || plan.isAllDone) return 0;
+    const bucket = Math.min(90, Math.floor(plan.inRoundPct / 10) * 10);
+    return plan.roundNumber * 100 + bucket;
 }
 
 function computeInitialCheerState(session) {
     if (!window.FlashcardsExam || !session) return { key: 0, message: '' };
     const plan = window.FlashcardsExam.computeRoundPlan(session.dailyQuota, session.todayKnown);
     if (plan.isAllDone) return { key: 0, message: '' };
-    const tiers = [80, 50, 20];
-    for (let i = 0; i < tiers.length; i++) {
-        if (plan.inRoundPct >= tiers[i]) {
-            return {
-                key: plan.roundNumber * 100 + tiers[i],
-                message: pickRoundCheerMessage(plan.roundNumber, tiers[i])
-            };
-        }
-    }
-    return { key: 0, message: '' };
+    return {
+        key: getExamCheerBucketKey(plan),
+        message: pickRandomExamCheerQuote()
+    };
 }
 
 function createFreshExamMotivation(session) {
     const initCheer = computeInitialCheerState(session);
+    examPaceDisplayMode = initCheer.message ? 'cheer' : 'pace';
     return {
         sessionDate: session ? session.date : '',
         deckSignature: session ? session.deckSignature : '',
@@ -2836,26 +2902,27 @@ function syncExamPaceAlternator(forceMode) {
     updateExamPaceLiveSlot();
 }
 
+function formatExamRoundChipText(session) {
+    if (!window.FlashcardsExam || !session) return '';
+    const plan = window.FlashcardsExam.computeRoundPlan(session.dailyQuota, session.todayKnown);
+    if (plan.totalRounds > 1) {
+        return plan.isAllDone
+            ? `마무리 복습 · ${session.todayKnown}/${session.dailyQuota} (100%)`
+            : `세트 ${plan.roundNumber}/${plan.totalRounds} · ${plan.inRoundDone}/${plan.inRoundTarget} (${plan.inRoundPct}%)`;
+    }
+    return `오늘 ${session.todayKnown}/${session.dailyQuota} (${plan.overallPct}%)`;
+}
+
 function renderExamRoundProgress() {
     if (!window.FlashcardsExam || !examSession) return;
     const normalProgressBar = document.getElementById('normalProgressBar');
     const examRoundProgress = document.getElementById('examRoundProgress');
-    const roundLabelEl = document.getElementById('examRoundLabel');
     const barFillEl = document.getElementById('examRoundBarFill');
 
     if (normalProgressBar) normalProgressBar.style.display = 'none';
     if (examRoundProgress) examRoundProgress.style.display = 'flex';
 
     const plan = window.FlashcardsExam.computeRoundPlan(examSession.dailyQuota, examSession.todayKnown);
-    if (roundLabelEl) {
-        if (plan.totalRounds > 1) {
-            roundLabelEl.textContent = plan.isAllDone
-                ? `마무리 복습 · 오늘 ${examSession.todayKnown}/${examSession.dailyQuota} (100%)`
-                : `세트 ${plan.roundNumber}/${plan.totalRounds} · ${plan.inRoundDone}/${plan.inRoundTarget} (${plan.inRoundPct}%)`;
-        } else {
-            roundLabelEl.textContent = `오늘 ${examSession.todayKnown}/${examSession.dailyQuota} (${plan.overallPct}%)`;
-        }
-    }
 
     if (examJustTriggeredCheer) {
         examJustTriggeredCheer = false;
@@ -2966,12 +3033,14 @@ function openExamCheckpointModal(completedRoundNumber, plan) {
         growthSubEl.textContent = `${examSession.todayKnown}/${examSession.dailyQuota}장 · ${examMotivation.masteredTodayCount > 0 ? `완전정복 +${examMotivation.masteredTodayCount}장` : `남은 ${remainCards}장`}`;
     }
 
-    // Reset current round counters for the next set
+    // Reset current round counters and prepare fresh 0% cheer quote for the next set
     examMotivation.roundKnown = 0;
     examMotivation.roundUnknown = 0;
     examMotivation.roundElapsedMs = 0;
-    examMotivation.activeCheerMessage = '';
-    examJustTriggeredCheer = false;
+    examMotivation.lastCheerKey = getExamCheerBucketKey(plan);
+    examMotivation.activeCheerMessage = pickRandomExamCheerQuote();
+    examPaceDisplayMode = 'cheer';
+    examJustTriggeredCheer = true;
     stopExamPaceAlternator();
 
     updateExamSaveStatus();
@@ -4379,9 +4448,11 @@ function refreshExamStudyBanner() {
     if (!banner || !examSession) return;
     banner.style.display = 'flex';
     const retryWait = examSession.retryQueue ? examSession.retryQueue.length : 0;
-    const chips = [
-        `<span class="exam-banner-chip">맞춤 ${examSession.todayKnown} · 틀림 ${examSession.todayUnknown}</span>`
-    ];
+    const chips = [];
+    const roundText = formatExamRoundChipText(examSession);
+    if (roundText) {
+        chips.push(`<span class="exam-banner-chip is-round">${escapeHtml(roundText)}</span>`);
+    }
     if (retryWait > 0) {
         chips.push(`<span class="exam-banner-chip is-retry">재출제 대기 ${retryWait}</span>`);
     }
@@ -4508,24 +4579,14 @@ function markExamCard(result) {
         examSession.todayKnown > examMotivation.lastCheckpointKnown
     );
 
-    // Round progress cheer milestone (20% / 50% / 80%) — shown in #examPaceLive slot (no layout shift)
+    // Round progress cheer quote every 10% (0%, 10%, 20%, ..., 90%) — shown in #examPaceLive slot
     if (!shouldShowCheckpoint && result === 'known' && outcome.nextItem && !plan.isAllDone && examMotivation) {
-        const tiers = [80, 50, 20];
-        let matchedTier = 0;
-        for (let i = 0; i < tiers.length; i++) {
-            if (plan.inRoundPct >= tiers[i]) {
-                matchedTier = tiers[i];
-                break;
-            }
-        }
-        if (matchedTier > 0) {
-            const cheerKey = plan.roundNumber * 100 + matchedTier;
-            if (cheerKey > (examMotivation.lastCheerKey || 0)) {
-                examMotivation.lastCheerKey = cheerKey;
-                examMotivation.activeCheerMessage = pickRoundCheerMessage(plan.roundNumber, matchedTier);
-                examPaceDisplayMode = 'cheer';
-                examJustTriggeredCheer = true;
-            }
+        const cheerKey = getExamCheerBucketKey(plan);
+        if (cheerKey > (examMotivation.lastCheerKey || 0)) {
+            examMotivation.lastCheerKey = cheerKey;
+            examMotivation.activeCheerMessage = pickRandomExamCheerQuote();
+            examPaceDisplayMode = 'cheer';
+            examJustTriggeredCheer = true;
         }
     }
 
