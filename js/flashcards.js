@@ -49,6 +49,10 @@ let examSettings = {
 let examSession = null;
 let examUndoStack = [];
 let examStageToastTimer = null;
+let examMotivation = null;
+let examCheckpointOpenedAt = 0;
+let examPendingCheckpointTransition = false;
+let examLastComboPop = 0;
 let lastRecommendedQuota = 0;
 let wasFlippedBeforeEdit = false;
 let editingCardContext = null;
@@ -344,6 +348,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     initEditCardModalListeners();
     initSearchCardsModalListeners();
+    initExamCheckpointListeners();
     
     const btnNextChunk = document.getElementById('btnNextChunk');
     if (btnNextChunk) {
@@ -1274,6 +1279,11 @@ function startNextChunk() {
 }
 
 function backToList() {
+    const checkpointModal = document.getElementById('examCheckpointModal');
+    if (checkpointModal && checkpointModal.open) {
+        examPendingCheckpointTransition = false;
+        checkpointModal.close();
+    }
     document.getElementById('selectionView').style.display = 'block';
     document.getElementById('studyView').style.display = 'none';
     document.getElementById('statsView').style.display = 'none';
@@ -1299,6 +1309,10 @@ function renderCurrentCard() {
     if (examBanner) examBanner.style.display = 'none';
     const examToast = document.getElementById('examStageToast');
     if (examToast) examToast.style.display = 'none';
+    const examRoundProgress = document.getElementById('examRoundProgress');
+    if (examRoundProgress) examRoundProgress.style.display = 'none';
+    const normalProgressBar = document.getElementById('normalProgressBar');
+    if (normalProgressBar) normalProgressBar.style.display = '';
     const frontMeta = document.getElementById('examCardFrontMeta');
     if (frontMeta) frontMeta.style.display = 'none';
     const backMeta = document.getElementById('examCardBackMeta');
@@ -2037,6 +2051,8 @@ function handleKeyboardShortcuts(e) {
     if (deleteCardModal && deleteCardModal.open) return;
     const editCardModal = document.getElementById('editCardModal');
     if (editCardModal && editCardModal.open) return;
+    const checkpointModal = document.getElementById('examCheckpointModal');
+    if (checkpointModal && checkpointModal.open) return;
     const targetTag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
     if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT' || (e.target && e.target.isContentEditable)) {
         return;
@@ -2280,6 +2296,8 @@ function getResumableExamSession() {
     const rolled = window.FlashcardsExam.rolloverSessionForNewDay(examCards, examSettings, examSession);
     examSession = rolled;
     examUndoStack = [];
+    examMotivation = null;
+    examLastComboPop = 0;
     return examSession;
 }
 
@@ -2300,6 +2318,8 @@ function loadExamDataFromText(rawText) {
         examSession = null;
     }
     examUndoStack = [];
+    examMotivation = null;
+    examLastComboPop = 0;
     syncExamSettingInputsFromState();
     renderExamDashboard();
     updateStartButtonCount();
@@ -2361,6 +2381,7 @@ async function handleSaveExamFile() {
 function updateExamSaveStatus(customMessage) {
     const el = document.getElementById('examSaveStatus');
     const searchHintEl = document.getElementById('examSearchSaveHint');
+    const checkpointHintEl = document.getElementById('examCheckpointSaveHint');
     const studySaveBtn = document.getElementById('btnSaveExamInStudy');
     const dashSaveBtn = document.getElementById('btnSaveExamFile');
     if (customMessage) {
@@ -2371,6 +2392,10 @@ function updateExamSaveStatus(customMessage) {
         if (searchHintEl) {
             searchHintEl.textContent = customMessage;
             searchHintEl.classList.remove('is-dirty');
+        }
+        if (checkpointHintEl) {
+            checkpointHintEl.textContent = customMessage;
+            checkpointHintEl.classList.remove('is-dirty');
         }
         if (studySaveBtn) {
             studySaveBtn.classList.remove('has-unsaved');
@@ -2383,6 +2408,7 @@ function updateExamSaveStatus(customMessage) {
     if (!window.FlashcardsStorage) {
         if (el) el.textContent = '파일을 불러와 학습을 시작하세요';
         if (searchHintEl) searchHintEl.textContent = '';
+        if (checkpointHintEl) checkpointHintEl.textContent = '';
         if (studySaveBtn) studySaveBtn.classList.remove('has-unsaved');
         if (dashSaveBtn) dashSaveBtn.classList.remove('has-unsaved');
         return;
@@ -2410,6 +2436,7 @@ function updateExamSaveStatus(customMessage) {
     };
     applyStatusTo(el, true);
     applyStatusTo(searchHintEl, false);
+    applyStatusTo(checkpointHintEl, false);
 }
 
 function applyDDayBadgeStyle(el, daysLeft, label) {
@@ -2574,6 +2601,7 @@ function startExamStudy(isExtra, extraCount) {
     }
 
     safeSaveStorage(STORAGE_KEYS.EXAM_SESSION, JSON.stringify(examSession));
+    ensureExamMotivation(true);
 
     const deckTitleEl = document.getElementById('studyDeckTitle');
     if (deckTitleEl) {
@@ -2595,15 +2623,356 @@ function startExamStudy(isExtra, extraCount) {
     renderCurrentExamCard();
 }
 
-function showExamStageToast(newStage) {
+function createFreshExamMotivation(session, analytics) {
+    return {
+        sessionDate: session ? session.date : '',
+        deckSignature: session ? session.deckSignature : '',
+        scopeKey: examSettings.selectedSubject || '',
+        cardShownAt: 0,
+        recentDurationsMs: [],
+        roundElapsedMs: 0,
+        roundKnown: 0,
+        roundUnknown: 0,
+        combo: 0,
+        bestCombo: 0,
+        redemptionCount: 0,
+        masteredTodayCount: 0,
+        baselineGoalPct: analytics ? analytics.overallGoalPctExact : 0,
+        lastCheckpointKnown: session ? (session.todayKnown || 0) : 0
+    };
+}
+
+function ensureExamMotivation(resetBaselineIfScopeChanged) {
+    if (!window.FlashcardsExam || !examSession) return null;
+    const analytics = window.FlashcardsExam.computeDeckAnalytics(examCards, examSettings);
+    const scopeKey = examSettings.selectedSubject || '';
+    if (
+        !examMotivation ||
+        examMotivation.sessionDate !== examSession.date ||
+        examMotivation.deckSignature !== examSession.deckSignature
+    ) {
+        examMotivation = createFreshExamMotivation(examSession, analytics);
+        examLastComboPop = 0;
+        return examMotivation;
+    }
+    if (resetBaselineIfScopeChanged && examMotivation.scopeKey !== scopeKey) {
+        examMotivation.scopeKey = scopeKey;
+        examMotivation.baselineGoalPct = analytics.overallGoalPctExact;
+    }
+    return examMotivation;
+}
+
+function getAverageExamCardMs() {
+    if (!examMotivation || examMotivation.recentDurationsMs.length < 3) return null;
+    const sum = examMotivation.recentDurationsMs.reduce((a, b) => a + b, 0);
+    return sum / examMotivation.recentDurationsMs.length;
+}
+
+function recordExamCardDuration() {
+    if (!examMotivation) return;
+    const now = Date.now();
+    const raw = examMotivation.cardShownAt > 0 ? now - examMotivation.cardShownAt : 0;
+    if (raw >= 500 && raw <= 60000) {
+        examMotivation.recentDurationsMs.push(raw);
+        if (examMotivation.recentDurationsMs.length > 20) {
+            examMotivation.recentDurationsMs.shift();
+        }
+        examMotivation.roundElapsedMs += raw;
+    } else if (raw > 60000) {
+        examMotivation.roundElapsedMs += getAverageExamCardMs() || 15000;
+    } else if (raw > 0) {
+        examMotivation.roundElapsedMs += raw;
+    }
+}
+
+function formatDurationShort(ms) {
+    const totalSec = Math.max(0, Math.round((ms || 0) / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    if (hrs > 0) return mins > 0 ? `${hrs}시간 ${mins}분` : `${hrs}시간`;
+    if (mins > 0) return secs > 0 ? `${mins}분 ${secs}초` : `${mins}분`;
+    return `${secs}초`;
+}
+
+function computeExamPaceEstimate(session) {
+    if (!session) return null;
+    const avgMs = getAverageExamCardMs();
+    if (!avgMs) return null;
+
+    const remainingPrimary = Math.max(0, session.dailyQuota - session.primaryCompleted);
+    const pendingRetries = getPendingRetryCount(session);
+    const totalAttempts = (session.todayKnown || 0) + (session.todayUnknown || 0);
+    const errRate = Math.min(0.45, ((session.todayUnknown || 0) + 1) / (totalAttempts + 5));
+    const estRemaining = remainingPrimary > 0
+        ? Math.ceil(remainingPrimary * (1 + errRate)) + pendingRetries
+        : Math.max(1, pendingRetries);
+    const etaMs = estRemaining * avgMs;
+    const finishDate = new Date(Date.now() + etaMs);
+    const finishTimeStr = `${String(finishDate.getHours()).padStart(2, '0')}:${String(finishDate.getMinutes()).padStart(2, '0')}`;
+
+    const totalMins = Math.round(etaMs / 60000);
+    let etaLabel = '';
+    if (etaMs < 60000) {
+        etaLabel = '1분 미만 남음';
+    } else if (totalMins < 60) {
+        etaLabel = `약 ${totalMins}분 남음`;
+    } else {
+        const hrs = Math.floor(totalMins / 60);
+        const mins = totalMins % 60;
+        etaLabel = mins > 0 ? `약 ${hrs}시간 ${mins}분 남음` : `약 ${hrs}시간 남음`;
+    }
+
+    return {
+        avgSec: Math.round((avgMs / 1000) * 10) / 10,
+        etaMs,
+        etaLabel,
+        finishTimeStr,
+        estRemaining
+    };
+}
+
+function renderExamRoundProgress() {
+    if (!window.FlashcardsExam || !examSession) return;
+    const normalProgressBar = document.getElementById('normalProgressBar');
+    const examRoundProgress = document.getElementById('examRoundProgress');
+    const roundLabelEl = document.getElementById('examRoundLabel');
+    const paceLiveEl = document.getElementById('examPaceLive');
+    const segmentsEl = document.getElementById('examRoundSegments');
+
+    if (normalProgressBar) normalProgressBar.style.display = 'none';
+    if (examRoundProgress) examRoundProgress.style.display = 'flex';
+
+    const plan = window.FlashcardsExam.computeRoundPlan(examSession.dailyQuota, examSession.todayKnown);
+    if (roundLabelEl) {
+        if (plan.totalRounds > 1) {
+            roundLabelEl.textContent = plan.isAllDone
+                ? `마무리 복습 · 오늘 ${examSession.todayKnown} / ${examSession.dailyQuota}`
+                : `세트 ${plan.roundNumber} / ${plan.totalRounds} · 이번 세트 ${plan.inRoundDone} / ${plan.inRoundTarget}`;
+        } else {
+            roundLabelEl.textContent = `오늘 ${examSession.todayKnown} / ${examSession.dailyQuota}`;
+        }
+    }
+
+    if (paceLiveEl) {
+        const pace = computeExamPaceEstimate(examSession);
+        if (pace) {
+            paceLiveEl.textContent = pace.etaMs < 60000
+                ? '1분 미만 남음 · 곧 완료'
+                : `${pace.etaLabel} · ${pace.finishTimeStr} 완료 예상`;
+        } else {
+            paceLiveEl.textContent = '';
+        }
+    }
+
+    if (segmentsEl) {
+        let html = '';
+        for (let i = 0; i < plan.totalRounds; i++) {
+            if (plan.isAllDone || i < plan.activeRoundIndex) {
+                html += '<span class="exam-round-seg is-done"></span>';
+            } else if (i === plan.activeRoundIndex) {
+                html += `<span class="exam-round-seg is-active"><span class="exam-round-seg-fill" style="width:${plan.inRoundPct}%"></span></span>`;
+            } else {
+                html += '<span class="exam-round-seg"></span>';
+            }
+        }
+        segmentsEl.innerHTML = html;
+    }
+}
+
+function showExamFeedbackToast(message, variant, durationMs) {
     const toast = document.getElementById('examStageToast');
     if (!toast) return;
-    toast.textContent = `🎉 80% 도달! 단계 ${newStage}/${examSettings.targetReps}로 진입했습니다 (뒤처진 카드부터 우선 출제)`;
+    toast.textContent = message;
+    toast.className = `exam-stage-toast is-${variant || 'stage'}`;
     toast.style.display = 'block';
     if (examStageToastTimer) clearTimeout(examStageToastTimer);
     examStageToastTimer = setTimeout(() => {
         toast.style.display = 'none';
-    }, 4000);
+    }, durationMs || 2600);
+}
+
+function showExamStageToast(newStage) {
+    showExamFeedbackToast(
+        `🎉 80% 도달! 단계 ${newStage}/${examSettings.targetReps}로 진입했습니다 (뒤처진 카드부터 우선 출제)`,
+        'stage',
+        4200
+    );
+}
+
+function openExamCheckpointModal(completedRoundNumber, plan) {
+    const modal = document.getElementById('examCheckpointModal');
+    if (!modal || !examSession || !examMotivation || !window.FlashcardsExam) return;
+
+    const analytics = window.FlashcardsExam.computeDeckAnalytics(examCards, examSettings);
+    const pace = computeExamPaceEstimate(examSession);
+    const rKnown = examMotivation.roundKnown || 0;
+    const rUnknown = examMotivation.roundUnknown || 0;
+    const rTotal = rKnown + rUnknown;
+    const rElapsed = examMotivation.roundElapsedMs || 0;
+    const ratio = examSession.todayKnown / Math.max(1, examSession.dailyQuota);
+
+    const titleEl = document.getElementById('examCheckpointTitle');
+    const subtitleEl = document.getElementById('examCheckpointSubtitle');
+    const segsEl = document.getElementById('examCheckpointSegments');
+    const accEl = document.getElementById('examCpAccuracy');
+    const accSubEl = document.getElementById('examCpAccuracySub');
+    const durEl = document.getElementById('examCpDuration');
+    const durSubEl = document.getElementById('examCpDurationSub');
+    const etaEl = document.getElementById('examCpEta');
+    const etaSubEl = document.getElementById('examCpEtaSub');
+    const growthEl = document.getElementById('examCpGrowth');
+    const growthSubEl = document.getElementById('examCpGrowthSub');
+
+    if (titleEl) {
+        titleEl.textContent = `🏁 세트 ${completedRoundNumber} / ${plan.totalRounds} 완료! (${examSession.todayKnown} / ${examSession.dailyQuota}장)`;
+    }
+    if (subtitleEl) {
+        if (completedRoundNumber === plan.totalRounds - 1) {
+            subtitleEl.textContent = '마지막 1세트 남음 · 스퍼트 구간 진입';
+        } else if (ratio >= 0.74) {
+            subtitleEl.textContent = '3/4 돌파 · 끝이 바로 눈앞';
+        } else if (ratio >= 0.49) {
+            subtitleEl.textContent = '절반 돌파 · 이제 내리막 구간';
+        } else if (ratio >= 0.24) {
+            subtitleEl.textContent = '1/4 돌파 · 좋은 리듬 유지 중';
+        } else {
+            subtitleEl.textContent = '이번 세트 완료 · 잠깐 숨 고르고 다음 세트로 이동';
+        }
+    }
+    if (segsEl) {
+        let html = '';
+        for (let i = 0; i < plan.totalRounds; i++) {
+            if (i === completedRoundNumber - 1) {
+                html += '<span class="exam-round-seg is-done is-just-completed"></span>';
+            } else if (i < completedRoundNumber) {
+                html += '<span class="exam-round-seg is-done"></span>';
+            } else {
+                html += '<span class="exam-round-seg"></span>';
+            }
+        }
+        segsEl.innerHTML = html;
+    }
+
+    const acc = rTotal > 0 ? Math.round((rKnown / rTotal) * 100) : 100;
+    if (accEl) accEl.textContent = `${acc}%`;
+    if (accSubEl) accSubEl.textContent = `맞춤 ${rKnown} · 틀림 ${rUnknown}`;
+
+    if (durEl) durEl.textContent = formatDurationShort(rElapsed);
+    if (durSubEl) durSubEl.textContent = rTotal > 0 ? `장당 ${(rElapsed / 1000 / rTotal).toFixed(1)}초` : '-';
+
+    if (pace) {
+        if (etaEl) etaEl.textContent = pace.etaLabel.replace(' 남음', '');
+        if (etaSubEl) etaSubEl.textContent = `${pace.finishTimeStr} 완료 예상`;
+    } else {
+        const remain = Math.max(0, examSession.dailyQuota - examSession.todayKnown);
+        if (etaEl) etaEl.textContent = `${remain}장 남음`;
+        if (etaSubEl) etaSubEl.textContent = '페이스 계산 중';
+    }
+
+    const delta = Math.round((analytics.overallGoalPctExact - examMotivation.baselineGoalPct) * 10) / 10;
+    if (growthEl) {
+        growthEl.textContent = delta >= 0.1
+            ? `도달률 +${delta.toFixed(1)}%`
+            : `최고 ${examMotivation.bestCombo}연속`;
+    }
+    if (growthSubEl) {
+        growthSubEl.textContent = `최고 ${examMotivation.bestCombo}연속${examMotivation.masteredTodayCount > 0 ? ` · 완전정복 +${examMotivation.masteredTodayCount}장` : ''}`;
+    }
+
+    // Reset current round counters for the next set
+    examMotivation.roundKnown = 0;
+    examMotivation.roundUnknown = 0;
+    examMotivation.roundElapsedMs = 0;
+
+    updateExamSaveStatus();
+    examCheckpointOpenedAt = Date.now();
+    if (typeof modal.showModal === 'function') {
+        modal.showModal();
+    } else {
+        modal.setAttribute('open', '');
+    }
+    const btnContinue = document.getElementById('btnExamCheckpointContinue');
+    if (btnContinue) btnContinue.focus();
+}
+
+function initExamCheckpointListeners() {
+    const modal = document.getElementById('examCheckpointModal');
+    const btnClose = document.getElementById('btnCloseExamCheckpoint');
+    const btnSave = document.getElementById('btnExamCheckpointSave');
+    const btnContinue = document.getElementById('btnExamCheckpointContinue');
+
+    const closeModal = () => {
+        if (!modal) return;
+        if (typeof modal.close === 'function') {
+            modal.close();
+        } else {
+            modal.removeAttribute('open');
+        }
+    };
+
+    if (btnClose) btnClose.addEventListener('click', closeModal);
+    if (btnContinue) btnContinue.addEventListener('click', closeModal);
+    if (btnSave) {
+        btnSave.addEventListener('click', async () => {
+            await handleSaveExamFile();
+        });
+    }
+
+    if (modal) {
+        modal.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                if (Date.now() - examCheckpointOpenedAt < 250) {
+                    e.preventDefault();
+                    return;
+                }
+                const active = document.activeElement;
+                if (active !== btnSave && active !== btnClose) {
+                    e.preventDefault();
+                    closeModal();
+                }
+            }
+        });
+
+        modal.addEventListener('close', () => {
+            if (examPendingCheckpointTransition) {
+                examPendingCheckpointTransition = false;
+                renderCurrentExamCard();
+                scrollStudyViewIntoViewIfNeeded();
+            } else if (examMotivation) {
+                examMotivation.cardShownAt = Date.now();
+            }
+        });
+
+        // Fallback for browsers without <dialog closedby="any">
+        if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+            modal.addEventListener('click', (event) => {
+                if (event.target !== modal) return;
+                const rect = modal.getBoundingClientRect();
+                const inside = (
+                    rect.top <= event.clientY &&
+                    event.clientY <= rect.top + rect.height &&
+                    rect.left <= event.clientX &&
+                    event.clientX <= rect.left + rect.width
+                );
+                if (!inside) closeModal();
+            });
+        }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || !examMotivation) return;
+        const studyView = document.getElementById('studyView');
+        if (!studyView || studyView.style.display !== 'block') return;
+        const anyOpen = ['guideModal', 'searchCardsModal', 'deleteCardConfirmModal', 'editCardModal', 'examCheckpointModal']
+            .some(id => {
+                const el = document.getElementById(id);
+                return Boolean(el && el.open);
+            });
+        if (!anyOpen) {
+            examMotivation.cardShownAt = Date.now();
+        }
+    });
 }
 
 function renderCurrentExamCard() {
@@ -2624,6 +2993,11 @@ function renderCurrentExamCard() {
         return;
     }
 
+    ensureExamMotivation(false);
+    if (examMotivation) {
+        examMotivation.cardShownAt = Date.now();
+    }
+
     // Header & Progress
     const progressEl = document.getElementById('progressText');
     if (progressEl) {
@@ -2633,18 +3007,10 @@ function renderCurrentExamCard() {
     }
     const progressPct = Math.min(100, (examSession.todayKnown / Math.max(1, examSession.dailyQuota)) * 100);
     document.getElementById('progressBarFill').style.width = `${progressPct}%`;
+    renderExamRoundProgress();
 
-    // Exam Study Banner
-    const banner = document.getElementById('examStudyBanner');
-    if (banner) {
-        banner.style.display = 'flex';
-        const retryWait = examSession.retryQueue ? examSession.retryQueue.length : 0;
-        banner.innerHTML = `
-            <span class="exam-banner-chip">맞춤 ${examSession.todayKnown} · 틀림 ${examSession.todayUnknown}</span>
-            ${retryWait > 0 ? `<span class="exam-banner-chip is-retry">재출제 대기 ${retryWait}</span>` : ''}
-            ${examSession.cramActive ? `<span class="exam-cram-chip">🔥 시험 직전</span>` : ''}
-        `;
-    }
+    // Exam Study Banner (single source of truth)
+    refreshExamStudyBanner();
 
     // Reset flip & hide feedback buttons on front face
     const cardInner = document.getElementById('cardInner');
@@ -3441,6 +3807,9 @@ function closeEditCardModal() {
     } else {
         modal.removeAttribute('open');
     }
+    if (examMotivation) {
+        examMotivation.cardShownAt = Date.now();
+    }
 }
 
 function remapExamUndoCardId(oldId, newId) {
@@ -3685,6 +4054,9 @@ function closeSearchCardsModal() {
     } else {
         modal.removeAttribute('open');
     }
+    if (examMotivation) {
+        examMotivation.cardShownAt = Date.now();
+    }
 }
 
 function escapeRegExp(str) {
@@ -3913,11 +4285,57 @@ function refreshExamStudyBanner() {
     if (!banner || !examSession) return;
     banner.style.display = 'flex';
     const retryWait = examSession.retryQueue ? examSession.retryQueue.length : 0;
-    banner.innerHTML = `
-        <span class="exam-banner-chip">맞춤 ${examSession.todayKnown} · 틀림 ${examSession.todayUnknown}</span>
-        ${retryWait > 0 ? `<span class="exam-banner-chip is-retry">재출제 대기 ${retryWait}</span>` : ''}
-        ${examSession.cramActive ? `<span class="exam-cram-chip">🔥 시험 직전</span>` : ''}
-    `;
+    const chips = [
+        `<span class="exam-banner-chip">맞춤 ${examSession.todayKnown} · 틀림 ${examSession.todayUnknown}</span>`
+    ];
+    if (retryWait > 0) {
+        chips.push(`<span class="exam-banner-chip is-retry">재출제 대기 ${retryWait}</span>`);
+    }
+
+    if (examMotivation && examMotivation.combo >= 3) {
+        const combo = examMotivation.combo;
+        let comboCls = 'exam-banner-chip is-combo';
+        let comboIcon = '🔥';
+        if (combo >= 20) {
+            comboCls = 'exam-banner-chip is-combo is-combo-max';
+            comboIcon = '🌟';
+        } else if (combo >= 10) {
+            comboCls = 'exam-banner-chip is-combo is-combo-hot';
+            comboIcon = '⚡';
+        }
+        if (combo > examLastComboPop) {
+            comboCls += ' is-pop';
+            examLastComboPop = combo;
+        }
+        chips.push(`<span class="${comboCls}">${comboIcon} ${combo}연속</span>`);
+    } else {
+        examLastComboPop = 0;
+    }
+
+    if (window.FlashcardsExam && examCards.length > 0) {
+        const countdown = window.FlashcardsExam.getNextStageCountdown(examCards, examSettings);
+        if (countdown && countdown.remainingCards > 0 && countdown.remainingCards <= 15) {
+            if (countdown.remainingTo80 > 0) {
+                chips.push(`<span class="exam-banner-chip is-stage-near">🎯 ${countdown.nextStage}단계까지 ${countdown.remainingCards}장</span>`);
+            } else if (countdown.unseenCount > 0) {
+                chips.push(`<span class="exam-banner-chip is-stage-near">🎯 ${countdown.nextStage}단계 진입까지 미학습 ${countdown.unseenCount}장</span>`);
+            }
+        }
+
+        if (examMotivation) {
+            const analytics = window.FlashcardsExam.computeDeckAnalytics(examCards, examSettings);
+            const delta = Math.round((analytics.overallGoalPctExact - examMotivation.baselineGoalPct) * 10) / 10;
+            if (delta >= 0.1) {
+                chips.push(`<span class="exam-banner-chip is-gain">📈 오늘 +${delta.toFixed(1)}%</span>`);
+            }
+        }
+    }
+
+    if (examSession.cramActive) {
+        chips.push('<span class="exam-cram-chip">🔥 시험 직전</span>');
+    }
+
+    banner.innerHTML = chips.join('');
 }
 
 function confirmDeleteExamCard() {
@@ -3981,16 +4399,85 @@ function scrollStudyViewIntoViewIfNeeded() {
 function markExamCard(result) {
     if (!window.FlashcardsExam || !examSession || !examSession.currentItem) return;
 
+    ensureExamMotivation(false);
+    const curItem = examSession.currentItem;
+    const curCard = examCards.find(c => c.id === curItem.cardId);
+    const wasRetry = Boolean(curItem.isRetry);
+    const wasMastered = curCard ? (curCard.correctCount || 0) >= examSettings.targetReps : false;
+    const motivationSnapshot = examMotivation ? JSON.parse(JSON.stringify(examMotivation)) : null;
+
+    recordExamCardDuration();
+
     const outcome = window.FlashcardsExam.gradeCurrentItem(examCards, examSettings, examSession, result);
     if (outcome.undoSnapshot) {
+        if (motivationSnapshot) {
+            outcome.undoSnapshot._motivationSnapshot = motivationSnapshot;
+        }
         examUndoStack.push(outcome.undoSnapshot);
         if (examUndoStack.length > 20) examUndoStack.shift();
     }
 
+    let cardJustMastered = false;
+    if (examMotivation) {
+        if (result === 'known') {
+            examMotivation.combo += 1;
+            examMotivation.bestCombo = Math.max(examMotivation.bestCombo, examMotivation.combo);
+            examMotivation.roundKnown += 1;
+            if (wasRetry) examMotivation.redemptionCount += 1;
+            cardJustMastered = Boolean(curCard && !wasMastered && (curCard.correctCount || 0) >= examSettings.targetReps);
+            if (cardJustMastered) examMotivation.masteredTodayCount += 1;
+        } else {
+            examMotivation.combo = 0;
+            examMotivation.roundUnknown += 1;
+        }
+    }
+
     syncExamTextareaFromState();
 
+    // Priority feedback toast
     if (outcome.stageAdvancedTo) {
         showExamStageToast(outcome.stageAdvancedTo);
+    } else if (cardJustMastered && examMotivation) {
+        showExamFeedbackToast(
+            `🏆 완전 정복 +1장${wasRetry ? ' · 💪 설욕 성공!' : '!'} (오늘 ${examMotivation.masteredTodayCount}장)`,
+            'mastered',
+            3200
+        );
+    } else if (result === 'known' && wasRetry && examMotivation) {
+        showExamFeedbackToast(
+            `💪 복습 설욕 성공! (오늘 ${examMotivation.redemptionCount}회)`,
+            'redemption',
+            2400
+        );
+    } else if (result === 'known' && examMotivation && [5, 10, 15, 20, 30, 50].includes(examMotivation.combo)) {
+        showExamFeedbackToast(
+            `🔥 ${examMotivation.combo}연속 정답!`,
+            'combo',
+            2000
+        );
+    }
+
+    // Mini-round checkpoint check
+    const plan = window.FlashcardsExam.computeRoundPlan(examSession.dailyQuota, examSession.todayKnown);
+    const shouldShowCheckpoint = Boolean(
+        result === 'known' &&
+        outcome.nextItem &&
+        plan.totalRounds > 1 &&
+        examSession.todayKnown > 0 &&
+        examSession.todayKnown < examSession.dailyQuota &&
+        examSession.todayKnown % plan.roundSize === 0 &&
+        examMotivation &&
+        examSession.todayKnown > examMotivation.lastCheckpointKnown
+    );
+
+    if (shouldShowCheckpoint) {
+        const completedRoundNumber = Math.round(examSession.todayKnown / plan.roundSize);
+        examMotivation.lastCheckpointKnown = examSession.todayKnown;
+        examPendingCheckpointTransition = true;
+        renderExamRoundProgress();
+        refreshExamStudyBanner();
+        openExamCheckpointModal(completedRoundNumber, plan);
+        return;
     }
 
     if (outcome.nextItem) {
@@ -4007,6 +4494,11 @@ function undoExamGrade() {
     if (isAnimating || !window.FlashcardsExam || examUndoStack.length === 0) return;
     const snapshot = examUndoStack.pop();
     examSession = window.FlashcardsExam.applyUndoSnapshot(examCards, examSettings, snapshot);
+    if (snapshot && snapshot._motivationSnapshot) {
+        examMotivation = JSON.parse(JSON.stringify(snapshot._motivationSnapshot));
+        examMotivation.cardShownAt = Date.now();
+        examLastComboPop = examMotivation.combo >= 3 ? examMotivation.combo : 0;
+    }
     syncExamTextareaFromState();
 
     const studyView = document.getElementById('studyView');
@@ -4061,10 +4553,21 @@ function showExamStats() {
     if (examStatsSummary) {
         const dDayCls = analytics.daysLeft === null ? 'is-unset' : (analytics.daysLeft <= 3 ? 'is-urgent' : (analytics.daysLeft <= 7 ? 'is-soon' : ''));
         const stagePrefix = analytics.activeSubjectLabel ? `[${analytics.activeSubjectLabel}] ` : '';
+        const motivationBadges = [];
+        if (examMotivation && examMotivation.bestCombo >= 3) {
+            motivationBadges.push(`<span class="exam-banner-chip is-combo">🔥 최고 ${examMotivation.bestCombo}연속</span>`);
+        }
+        if (examMotivation && examMotivation.redemptionCount > 0) {
+            motivationBadges.push(`<span class="exam-banner-chip is-gain">💪 설욕 ${examMotivation.redemptionCount}회</span>`);
+        }
+        if (examMotivation && examMotivation.masteredTodayCount > 0) {
+            motivationBadges.push(`<span class="exam-banner-chip is-stage-near">🏆 완전정복 +${examMotivation.masteredTodayCount}장</span>`);
+        }
         examStatsSummary.innerHTML = `
             <span class="exam-dday-badge ${dDayCls}">${escapeHtml(analytics.dDayLabel)}</span>
             <span class="exam-stat-badge">${escapeHtml(stagePrefix)}단계 ${analytics.currentStage}/${analytics.targetReps} (${analytics.reachedCurrentStagePct}%)</span>
             <span class="exam-stat-badge is-today">${analytics.activeSubjectLabel ? `${escapeHtml(analytics.activeSubjectLabel)} ` : '전체 '}도달률 ${analytics.overallGoalPct}%</span>
+            ${motivationBadges.join('')}
         `;
     }
     if (examStatsPace) {

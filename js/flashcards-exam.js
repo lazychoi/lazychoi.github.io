@@ -802,6 +802,7 @@
             ? Math.round((reachedCurrentStageCount / totalCards) * 100)
             : 0;
         const overallGoalPct = totalCards > 0 ? Math.round(goalRateSum / totalCards) : 0;
+        const overallGoalPctExact = totalCards > 0 ? Math.round((goalRateSum / totalCards) * 10) / 10 : 0;
         const recentErrorRate = totalShown >= 5
             ? Math.max(0, Math.min(0.6, 1 - totalCorrect / totalShown))
             : 0;
@@ -857,6 +858,7 @@
             stageThresholdCount,
             masteredCount,
             overallGoalPct,
+            overallGoalPctExact,
             levelDistribution: levelCounts,
             remainingSlots,
             estimatedRemainingDraws,
@@ -871,6 +873,71 @@
             wholeDeckTotal,
             wholeDeckMastered,
             wholeDeckGoalPct
+        };
+    }
+
+    function computeRoundPlan(dailyQuota, todayKnown) {
+        const quota = Math.max(1, parseInt(dailyQuota, 10) || 1);
+        const done = Math.max(0, parseInt(todayKnown, 10) || 0);
+        let roundSize = 25;
+        if (quota < 20) {
+            roundSize = quota;
+        } else if (quota < 50) {
+            roundSize = 10;
+        } else if (quota > 300) {
+            roundSize = Math.ceil((quota / 12) / 5) * 5;
+        }
+
+        const totalRounds = Math.max(1, Math.ceil(quota / roundSize));
+        const clampedDone = Math.min(done, quota);
+        const isAllDone = done >= quota;
+        const activeRoundIndex = isAllDone
+            ? totalRounds - 1
+            : Math.min(totalRounds - 1, Math.floor(clampedDone / roundSize));
+        const roundStart = activeRoundIndex * roundSize;
+        const roundEnd = Math.min(quota, (activeRoundIndex + 1) * roundSize);
+        const inRoundTarget = Math.max(1, roundEnd - roundStart);
+        const inRoundDone = isAllDone
+            ? inRoundTarget
+            : Math.max(0, Math.min(inRoundTarget, clampedDone - roundStart));
+        const inRoundPct = Math.min(100, Math.round((inRoundDone / inRoundTarget) * 100));
+
+        return {
+            roundSize,
+            totalRounds,
+            activeRoundIndex,
+            roundNumber: activeRoundIndex + 1,
+            inRoundDone,
+            inRoundTarget,
+            inRoundPct,
+            isAllDone,
+            overallPct: Math.min(100, Math.round((clampedDone / quota) * 100))
+        };
+    }
+
+    function getNextStageCountdown(cards, settings) {
+        const scoped = getScopedCards(cards, settings);
+        const targetReps = Math.max(1, parseInt(settings && settings.targetReps, 10) || 10);
+        const activeStage = getActiveStage(cards, settings);
+        if (scoped.length === 0 || activeStage >= targetReps) {
+            return null;
+        }
+        const threshold = Math.ceil(scoped.length * 0.8);
+        const reachedCount = scoped.filter(c => (c.correctCount || 0) >= activeStage).length;
+        const unseenCount = scoped.filter(
+            c => (c.correctCount || 0) < activeStage && (c.lastStudiedStage || 0) < activeStage
+        ).length;
+        const remainingTo80 = Math.max(0, threshold - reachedCount);
+        const remainingCards = Math.max(remainingTo80, unseenCount);
+
+        return {
+            currentStage: activeStage,
+            nextStage: activeStage + 1,
+            remainingCards,
+            remainingTo80,
+            unseenCount,
+            reachedCount,
+            threshold
         };
     }
 
@@ -1651,6 +1718,8 @@
         isFinalDaysActive,
         getFinalModePool,
         computeDeckAnalytics,
+        computeRoundPlan,
+        getNextStageCountdown,
         createSession,
         rolloverSessionForNewDay,
         hydrateSessionFromMeta,
