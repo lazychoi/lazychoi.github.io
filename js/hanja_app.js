@@ -2183,7 +2183,8 @@ const PAJA_EXTRA_COMPONENTS = [
   { radical: '⺊', name: '점복변형', strokes: 2, isExtra: true },
   { radical: '𠆢', name: '인머리', strokes: 2, isExtra: true },
   { radical: '䒑', name: '풀초변형', strokes: 3, isExtra: true },
-  { radical: '出', name: '날출', strokes: 5, isExtra: true }
+  { radical: '出', name: '날출', strokes: 5, isExtra: true },
+  { radical: '𥝢', name: '려머리', strokes: 8, isExtra: true }
 ];
 
 const PAJA_UNENCODED_TOKEN_RE = /\{\d+\}/g;

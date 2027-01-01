@@ -20,7 +20,7 @@
   <script src="js/nav.js?v=20261224_1" defer></script>
 
   <link rel="stylesheet" href="css/common.css?v=20261224_1">
-  <link rel="stylesheet" href="css/flashcards.css?v=27">
+  <link rel="stylesheet" href="css/flashcards.css?v=28">
   <!-- KaTeX for rendering LaTeX math formulas -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
@@ -440,6 +440,25 @@
     </div>
   </dialog>
 
+  <!-- 카드 삭제 확인 모달 (시험 대비) -->
+  <dialog id="deleteCardConfirmModal" class="guide-dialog delete-card-dialog" closedby="any" aria-labelledby="deleteCardModalTitle">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="deleteCardModalTitle">🗑️ 카드 삭제</h3>
+        <button type="button" class="modal-close" id="btnCloseDeleteCardConfirm" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body delete-card-body">
+        <p class="delete-card-message">이 카드를 삭제하시겠습니까?</p>
+        <div id="deleteCardPreview" class="delete-card-preview"></div>
+        <p class="delete-card-hint">삭제 후 상단 또는 하단의 저장 버튼으로 파일에 저장해야 영구 반영됩니다.</p>
+      </div>
+      <div class="edit-card-footer">
+        <button type="button" id="btnCancelDeleteCard" class="btn btn-secondary">취소</button>
+        <button type="button" id="btnConfirmDeleteCard" class="btn btn-danger">삭제</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- 사용 설명서 모달 -->
   <dialog id="guideModal" class="guide-dialog" closedby="any" aria-labelledby="guideModalTitle">
     <div class="modal-content">
@@ -600,7 +619,7 @@
               </ul>
             </li>
             <li><b>항상 초기화 시작 &amp; 카드 편집:</b> 페이지를 열 때마다 빈 초기화 상태로 시작합니다. 학습 화면의 <code>✏️ 편집</code> 버튼으로 문제·정답·해설·과목명을 수정하고(텍스트를 선택하면 나타나는 서식 팝업으로 <code>&lt;b&gt;진하게&lt;/b&gt;</code>(<code>b</code>), <code>&lt;u&gt;밑줄&lt;/u&gt;</code>(<code>u</code>), <code>$수식$</code>(<code>k</code>) 적용 가능), <code>적용</code>으로 반영한 뒤 <code>💾 저장</code> 또는 <code>💾 iCloud 저장</code>으로 파일에 한 번에 저장하세요.</li>
-            <li><b>🔍 카드 검색 및 편집:</b> 대시보드의 <code>🔍 카드 검색</code> 또는 학습 화면의 <code>🔍 검색</code> 버튼으로 특정 단어를 포함한 카드를 찾아(문제·정답·해설·과목명 검색, 복수 단어 AND 조건 지원) 바로 확인하고 <code>✏️ 편집</code>으로 수정할 수 있습니다.</li>
+            <li><b>🔍 카드 검색 및 편집·삭제:</b> 대시보드의 <code>🔍 카드 검색</code> 또는 학습 화면의 <code>🔍 검색</code> 버튼으로 특정 단어를 포함한 카드를 찾아(문제·정답·해설·과목명 검색, 복수 단어 AND 조건 지원) 바로 확인하고 <code>✏️ 편집</code> 또는 <code>🗑️ 삭제</code>할 수 있습니다.</li>
             <li><b>단계별 80% 규칙 &amp; 오답 재출제:</b> 현재 단계(S)에서 <b>모든 카드를 1회 이상 풀고(<code>학습단계 ≥ S</code>) 80% 이상이 맞춘횟수 S에 도달</b>해야 다음 단계(S+1)로 진행됩니다. 틀린 카드는 <b>10~14장 무작위 간격</b> 뒤 재출제되며, 하루 공부량(기본 100장)에 포함되지 않고 맞히면 맞춘횟수로 인정됩니다.</li>
             <li><b>객관식 정답 강조:</b> 보기가 <code>①~⑩</code>, <code>ⓐ~ⓙ</code>, <code>1)</code>, <code>1.</code>, <code>(1)</code>, <code>A.</code> 등으로 시작하면 뒷면에서 정답 보기가 <b>빨간색 + 굵게 + ✔</b>로 강조됩니다(중복 정답 박스는 생략).</li>
             <li><b>시험 직전 모드:</b> 자동 설정 시 <b>D-3 ~ D-Day</b>에 정답률이 낮거나 아직 약한 카드 위주로 집중 출제됩니다.</li>
@@ -617,9 +636,9 @@
     </div>
   </dialog>
 
-  <script src="js/flashcards-exam.js?v=27"></script>
-  <script src="js/flashcards-storage.js?v=27"></script>
-  <script src="js/flashcards.js?v=27"></script>
+  <script src="js/flashcards-exam.js?v=28"></script>
+  <script src="js/flashcards-storage.js?v=28"></script>
+  <script src="js/flashcards.js?v=28"></script>
 </body>
 
 </html>

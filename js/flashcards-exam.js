@@ -574,6 +574,20 @@
             metaParts.push(`tstep=${Math.max(0, parseInt(session.stepCounter, 10) || 0)}`);
             metaParts.push(`tqueue=${queueStr}`);
             metaParts.push(`tcur=${curStr}`);
+        } else if (session && session.date && session.date !== todayStr) {
+            const carried = collectPendingRetries(cards, session.retryQueue, session.currentItem);
+            if (carried.length > 0) {
+                const queueStr = carried.map(r => `${r.cardId}:0`).join(',');
+                metaParts.push(`tdate=${todayStr}`);
+                metaParts.push('tdone=0');
+                metaParts.push(`tquota=${m.dailyQuota}`);
+                metaParts.push('tknown=0');
+                metaParts.push('tunknown=0');
+                metaParts.push('tretry=0');
+                metaParts.push('tstep=0');
+                metaParts.push(`tqueue=${queueStr}`);
+                metaParts.push('tcur=');
+            }
         }
 
         const lines = [
@@ -893,13 +907,73 @@
         return session;
     }
 
-    function hydrateSessionFromMeta(cards, settings, sessionMeta, now, rng) {
-        const todayStr = getLocalDateString(now);
-        if (!sessionMeta || !sessionMeta.tdate || sessionMeta.tdate !== todayStr) {
+    function collectPendingRetries(cards, retryQueue, currentItem) {
+        const validIds = new Set(Array.isArray(cards) ? cards.map(c => c.id) : []);
+        const seen = new Set();
+        const result = [];
+
+        if (currentItem && currentItem.isRetry && currentItem.cardId && validIds.has(currentItem.cardId)) {
+            seen.add(currentItem.cardId);
+            result.push({ cardId: currentItem.cardId, dueStep: 0 });
+        }
+
+        const sorted = (Array.isArray(retryQueue) ? retryQueue.slice() : []).sort(
+            (a, b) => (parseInt(a && a.dueStep, 10) || 0) - (parseInt(b && b.dueStep, 10) || 0)
+        );
+        sorted.forEach((r) => {
+            if (!r || !r.cardId || !validIds.has(r.cardId) || seen.has(r.cardId)) return;
+            seen.add(r.cardId);
+            result.push({ cardId: r.cardId, dueStep: 0 });
+        });
+
+        return result;
+    }
+
+    function rolloverSessionForNewDay(cards, settings, prevSession, now, rng) {
+        if (!prevSession || !Array.isArray(cards) || cards.length === 0) {
             return null;
         }
-        if (!Array.isArray(cards) || cards.length === 0) {
+        const carriedRetries = collectPendingRetries(cards, prevSession.retryQueue, prevSession.currentItem);
+        if (carriedRetries.length === 0) {
             return null;
+        }
+        const s = normalizeSettings(settings, DEFAULT_SETTINGS);
+        const todayStr = getLocalDateString(now);
+        const session = {
+            date: todayStr,
+            deckSignature: computeDeckSignature(cards),
+            stepCounter: 0,
+            primaryCompleted: 0,
+            retryCompleted: 0,
+            todayKnown: 0,
+            todayUnknown: 0,
+            dailyQuota: s.dailyQuota,
+            cramActive: isFinalDaysActive(s, now),
+            retryQueue: carriedRetries,
+            lastStepByCard: {},
+            tieBreakByCard: seedTieBreaks(cards, rng),
+            currentItem: null,
+            stageJustAdvancedTo: null,
+            extraSessionsCompleted: 0,
+            carriedOverRetryCount: carriedRetries.length
+        };
+        session.currentItem = pickNextItem(cards, s, session, rng);
+        return session;
+    }
+
+    function hydrateSessionFromMeta(cards, settings, sessionMeta, now, rng) {
+        const todayStr = getLocalDateString(now);
+        if (!sessionMeta || !sessionMeta.tdate || !Array.isArray(cards) || cards.length === 0) {
+            return null;
+        }
+        if (sessionMeta.tdate !== todayStr) {
+            return rolloverSessionForNewDay(
+                cards,
+                settings,
+                { retryQueue: sessionMeta.tqueue || [], currentItem: sessionMeta.tcur || null },
+                now,
+                rng
+            );
         }
         const s = normalizeSettings(settings, DEFAULT_SETTINGS);
         const allCardMap = new Map();
@@ -935,16 +1009,23 @@
         const scopedIds = new Set(getScopedCards(cards, s).map(c => c.id));
         const activeStage = getActiveStage(cards, s);
 
-        if (sessionMeta.tcur && sessionMeta.tcur.cardId && scopedIds.has(sessionMeta.tcur.cardId)) {
-            const curCard = allCardMap.get(sessionMeta.tcur.cardId);
-            if (sessionMeta.tcur.isRetry) {
-                session.retryQueue = session.retryQueue.filter(r => r.cardId !== curCard.id);
-                session.currentItem = { cardId: curCard.id, isRetry: true };
-            } else if (
-                session.primaryCompleted < session.dailyQuota &&
-                (session.cramActive || (curCard.correctCount || 0) < activeStage)
-            ) {
-                session.currentItem = { cardId: curCard.id, isRetry: false };
+        if (sessionMeta.tcur && sessionMeta.tcur.cardId) {
+            if (scopedIds.has(sessionMeta.tcur.cardId)) {
+                const curCard = allCardMap.get(sessionMeta.tcur.cardId);
+                if (sessionMeta.tcur.isRetry) {
+                    session.retryQueue = session.retryQueue.filter(r => r.cardId !== curCard.id);
+                    session.currentItem = { cardId: curCard.id, isRetry: true };
+                } else if (
+                    session.primaryCompleted < session.dailyQuota &&
+                    (session.cramActive || (curCard.correctCount || 0) < activeStage)
+                ) {
+                    session.currentItem = { cardId: curCard.id, isRetry: false };
+                }
+            } else if (sessionMeta.tcur.isRetry && allCardMap.has(sessionMeta.tcur.cardId)) {
+                const exists = session.retryQueue.some(r => r.cardId === sessionMeta.tcur.cardId);
+                if (!exists) {
+                    session.retryQueue.push({ cardId: sessionMeta.tcur.cardId, dueStep: session.stepCounter });
+                }
             }
         }
 
@@ -1257,6 +1338,56 @@
         return card;
     }
 
+    function deleteCard(cards, settings, session, cardId, rng) {
+        if (!Array.isArray(cards) || !cardId) return null;
+        const idx = cards.findIndex(c => c.id === cardId);
+        if (idx === -1) return null;
+
+        const [deletedCard] = cards.splice(idx, 1);
+        cards.forEach((c, i) => {
+            c.orderIndex = i;
+        });
+
+        const remainingSubjectKeys = new Set(getAvailableSubjects(cards).map(s => s.key));
+        if (settings) {
+            if (settings.selectedSubject && !remainingSubjectKeys.has(settings.selectedSubject)) {
+                settings.selectedSubject = '';
+            }
+            if (settings.subjectStages && typeof settings.subjectStages === 'object') {
+                Object.keys(settings.subjectStages).forEach((key) => {
+                    if (!remainingSubjectKeys.has(key)) {
+                        delete settings.subjectStages[key];
+                    }
+                });
+            }
+        }
+
+        let deletedWasCurrentItem = false;
+        if (session) {
+            session.retryQueue = (session.retryQueue || []).filter(r => r.cardId !== cardId);
+            if (session.lastStepByCard && Object.prototype.hasOwnProperty.call(session.lastStepByCard, cardId)) {
+                delete session.lastStepByCard[cardId];
+            }
+            if (session.tieBreakByCard && Object.prototype.hasOwnProperty.call(session.tieBreakByCard, cardId)) {
+                delete session.tieBreakByCard[cardId];
+            }
+            session.deckSignature = computeDeckSignature(cards);
+
+            if (session.currentItem && session.currentItem.cardId === cardId) {
+                deletedWasCurrentItem = true;
+                session.currentItem = cards.length > 0 ? pickNextItem(cards, settings, session, rng) : null;
+            } else if (cards.length === 0) {
+                session.currentItem = null;
+            }
+        }
+
+        return {
+            deletedCard,
+            deletedWasCurrentItem,
+            remainingCount: cards.length
+        };
+    }
+
     // ── 6. MCQ Detection & Rendering Helpers ──
     function markerToIndex(marker) {
         const clean = String(marker || '').trim();
@@ -1521,6 +1652,7 @@
         getFinalModePool,
         computeDeckAnalytics,
         createSession,
+        rolloverSessionForNewDay,
         hydrateSessionFromMeta,
         checkAndAdvanceStage,
         pickNextItem,
@@ -1528,6 +1660,7 @@
         gradeCurrentItem,
         applyUndoSnapshot,
         updateCardContent,
+        deleteCard,
         parseMcqQuestion,
         renderExamQuestionHtml,
         stripHtmlForSearch,

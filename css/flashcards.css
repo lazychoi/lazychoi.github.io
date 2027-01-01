@@ -3193,6 +3193,63 @@ mark.search-hl {
   justify-content: space-between;
 }
 
+.search-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.delete-card-dialog {
+  max-width: 460px;
+  width: min(92vw, 460px);
+}
+
+.delete-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.delete-card-message {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.delete-card-preview {
+  background: rgba(239, 68, 68, 0.05);
+  border: 1px solid rgba(239, 68, 68, 0.22);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-main);
+  word-break: break-word;
+}
+
+.delete-card-preview-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.delete-card-preview-text {
+  color: var(--text-main);
+}
+
+.delete-card-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 .search-cards-footer-actions {
   display: flex;
   align-items: center;

@@ -52,6 +52,7 @@ let examStageToastTimer = null;
 let lastRecommendedQuota = 0;
 let wasFlippedBeforeEdit = false;
 let editingCardContext = null;
+let pendingDeleteCardId = null;
 let examSearchDebounceTimer = null;
 let examSearchVisibleLimit = 100;
 
@@ -1065,7 +1066,9 @@ function updateStartButtonCount() {
             if (count === 0) {
                 examBtn.textContent = '학습 시작';
             } else if (resumable && resumable.currentItem) {
-                examBtn.textContent = `${subjPrefix}이어서 학습`;
+                examBtn.textContent = (resumable.primaryCompleted > 0 || resumable.retryCompleted > 0)
+                    ? `${subjPrefix}이어서 학습`
+                    : `${subjPrefix}학습 시작`;
             } else if (resumable && !resumable.currentItem) {
                 examBtn.textContent = `${subjPrefix}추가 학습`;
             } else {
@@ -2030,6 +2033,8 @@ function handleKeyboardShortcuts(e) {
     if (guideModal && guideModal.open) return;
     const searchCardsModal = document.getElementById('searchCardsModal');
     if (searchCardsModal && searchCardsModal.open) return;
+    const deleteCardModal = document.getElementById('deleteCardConfirmModal');
+    if (deleteCardModal && deleteCardModal.open) return;
     const editCardModal = document.getElementById('editCardModal');
     if (editCardModal && editCardModal.open) return;
     const targetTag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
@@ -2148,15 +2153,14 @@ function initExamEventListeners() {
             examCards.forEach((c) => {
                 c.goalRate = window.FlashcardsExam.computeGoalRate(c.correctCount, examSettings.targetReps);
             });
-            const todayStr = window.FlashcardsExam.getLocalDateString();
-            const deckSig = window.FlashcardsExam.computeDeckSignature(examCards);
-            if (examSession && examSession.date === todayStr && examSession.deckSignature === deckSig) {
+            const activeSession = getResumableExamSession();
+            if (activeSession) {
                 if (opts.dailyQuotaChanged) {
-                    examSession.dailyQuota = examSettings.dailyQuota;
+                    activeSession.dailyQuota = examSettings.dailyQuota;
                 }
-                examSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
+                activeSession.cramActive = window.FlashcardsExam.isFinalDaysActive(examSettings);
                 if (opts.reselectItem) {
-                    window.FlashcardsExam.reselectCurrentItem(examCards, examSettings, examSession);
+                    window.FlashcardsExam.reselectCurrentItem(examCards, examSettings, activeSession);
                 }
             }
             markExamDirty();
@@ -2258,14 +2262,25 @@ function syncExamTextareaFromState() {
     markExamDirty();
 }
 
+function getPendingRetryCount(session) {
+    if (!session) return 0;
+    const queueCount = Array.isArray(session.retryQueue) ? session.retryQueue.length : 0;
+    const curRetry = session.currentItem && session.currentItem.isRetry ? 1 : 0;
+    return queueCount + curRetry;
+}
+
 function getResumableExamSession() {
     if (!window.FlashcardsExam || !examSession || examCards.length === 0) return null;
     const todayStr = window.FlashcardsExam.getLocalDateString();
     const deckSig = window.FlashcardsExam.computeDeckSignature(examCards);
-    if (examSession.date === todayStr && examSession.deckSignature === deckSig) {
+    if (examSession.deckSignature !== deckSig) return null;
+    if (examSession.date === todayStr) {
         return examSession;
     }
-    return null;
+    const rolled = window.FlashcardsExam.rolloverSessionForNewDay(examCards, examSettings, examSession);
+    examSession = rolled;
+    examUndoStack = [];
+    return examSession;
 }
 
 function loadExamDataFromText(rawText) {
@@ -2302,7 +2317,13 @@ function handleExamFileLoaded(payload) {
         window.FlashcardsStorage.markClean(payload.filename);
     }
     const resumed = getResumableExamSession();
-    const resumeNote = resumed ? ` · 오늘 ${resumed.primaryCompleted}/${resumed.dailyQuota}장 이어하기` : '';
+    const pendingRetries = getPendingRetryCount(resumed);
+    let resumeNote = '';
+    if (resumed && (resumed.primaryCompleted > 0 || resumed.retryCompleted > 0)) {
+        resumeNote = ` · 오늘 ${resumed.primaryCompleted}/${resumed.dailyQuota}장 이어하기${pendingRetries > 0 ? ` (재출제 대기 ${pendingRetries}장)` : ''}`;
+    } else if (resumed && pendingRetries > 0) {
+        resumeNote = ` · 이전 재출제 대기 ${pendingRetries}장 이어받음`;
+    }
     updateExamSaveStatus(`불러옴: ${payload.filename}${payload.hasHandle ? ' (직접 저장 연결됨)' : ''}${resumeNote}`);
 }
 
@@ -2421,7 +2442,7 @@ function renderExamDashboard() {
     // 3열 KPI 카드 갱신
     const done = resumable ? resumable.primaryCompleted : 0;
     const quota = resumable ? resumable.dailyQuota : analytics.dailyQuota;
-    const retries = resumable ? resumable.retryQueue.length : 0;
+    const retries = getPendingRetryCount(resumable);
 
     const kpiTodayVal = document.getElementById('examKpiTodayVal');
     const kpiTodaySub = document.getElementById('examKpiTodaySub');
@@ -3568,11 +3589,40 @@ function initSearchCardsModalListeners() {
                 if (cardId) openEditCardModalForExamCard(cardId, 'search-exam');
                 return;
             }
+            const deleteBtn = event.target.closest('.btn-search-delete-card');
+            if (deleteBtn) {
+                const cardId = deleteBtn.getAttribute('data-card-id');
+                if (cardId) openDeleteCardConfirmModal(cardId);
+                return;
+            }
             const loadMoreBtn = event.target.closest('#btnSearchLoadMore');
             if (loadMoreBtn) {
                 examSearchVisibleLimit += 100;
                 renderExamSearchResults();
             }
+        });
+    }
+
+    const deleteModal = document.getElementById('deleteCardConfirmModal');
+    const btnCloseDelete = document.getElementById('btnCloseDeleteCardConfirm');
+    const btnCancelDelete = document.getElementById('btnCancelDeleteCard');
+    const btnConfirmDelete = document.getElementById('btnConfirmDeleteCard');
+
+    if (btnCloseDelete) btnCloseDelete.addEventListener('click', closeDeleteCardConfirmModal);
+    if (btnCancelDelete) btnCancelDelete.addEventListener('click', closeDeleteCardConfirmModal);
+    if (btnConfirmDelete) btnConfirmDelete.addEventListener('click', confirmDeleteExamCard);
+
+    if (deleteModal && typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+        deleteModal.addEventListener('click', (event) => {
+            if (event.target !== deleteModal) return;
+            const rect = deleteModal.getBoundingClientRect();
+            const isInside = (
+                rect.top <= event.clientY &&
+                event.clientY <= rect.top + rect.height &&
+                rect.left <= event.clientX &&
+                event.clientX <= rect.left + rect.width
+            );
+            if (!isInside) closeDeleteCardConfirmModal();
         });
     }
 
@@ -3752,7 +3802,10 @@ function renderExamSearchResults() {
                         ${subjectPill}
                         <span class="exam-meta-pill">출제 ${card.shownCount} · 맞춤 ${card.correctCount}/${examSettings.targetReps} (${goalRate}%)</span>
                     </div>
-                    <button type="button" class="btn btn-secondary btn-mini btn-search-edit-card" data-card-id="${escapeHtml(card.id)}">✏️ 편집</button>
+                    <div class="search-result-actions">
+                        <button type="button" class="btn btn-secondary btn-mini btn-search-edit-card" data-card-id="${escapeHtml(card.id)}">✏️ 편집</button>
+                        <button type="button" class="btn btn-danger btn-mini btn-search-delete-card" data-card-id="${escapeHtml(card.id)}">🗑️ 삭제</button>
+                    </div>
                 </div>
                 <div class="search-result-body">
                     ${questionHtml}
@@ -3771,6 +3824,150 @@ function renderExamSearchResults() {
     resultsEl.innerHTML = cardsHtml + loadMoreHtml;
     renderKaTeXInElement(resultsEl);
     highlightTermsInElement(resultsEl, terms);
+}
+
+function openDeleteCardConfirmModal(cardId) {
+    if (!window.FlashcardsExam || !cardId) return;
+    const card = examCards.find(c => c.id === cardId);
+    if (!card) return;
+
+    const modal = document.getElementById('deleteCardConfirmModal');
+    const previewEl = document.getElementById('deleteCardPreview');
+    const cancelBtn = document.getElementById('btnCancelDeleteCard');
+    if (!modal) return;
+
+    pendingDeleteCardId = card.id;
+
+    if (previewEl) {
+        const plainQ = String(card.question || '')
+            .replace(/<[^>]+>/g, '')
+            .replace(/\\n/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const snippet = plainQ.length > 140 ? `${plainQ.slice(0, 140)}…` : (plainQ || '(문제 없음)');
+        const subjectPill = card.subject
+            ? `<span class="exam-meta-pill is-subject">${escapeHtml(card.subject)}</span>`
+            : '';
+        previewEl.innerHTML = `
+            <div class="delete-card-preview-meta">
+                <span class="search-result-num">#${(card.orderIndex || 0) + 1}</span>
+                ${subjectPill}
+            </div>
+            <div class="delete-card-preview-text">${escapeHtml(snippet)}</div>
+        `;
+    }
+
+    if (typeof modal.showModal === 'function') {
+        modal.showModal();
+    } else {
+        modal.setAttribute('open', '');
+    }
+    if (cancelBtn) {
+        cancelBtn.focus();
+    }
+}
+
+function closeDeleteCardConfirmModal() {
+    const modal = document.getElementById('deleteCardConfirmModal');
+    pendingDeleteCardId = null;
+    if (!modal) return;
+    if (typeof modal.close === 'function') {
+        modal.close();
+    } else {
+        modal.removeAttribute('open');
+    }
+}
+
+function sanitizeExamUndoAfterDelete(deletedCardId) {
+    if (!deletedCardId || !Array.isArray(examUndoStack) || !window.FlashcardsExam) return;
+    let lastInvalidIdx = -1;
+    for (let i = 0; i < examUndoStack.length; i++) {
+        const snap = examUndoStack[i];
+        if (!snap) continue;
+        const hitsCard = snap.cardId === deletedCardId
+            || (snap.session && snap.session.currentItem && snap.session.currentItem.cardId === deletedCardId);
+        if (hitsCard) lastInvalidIdx = i;
+    }
+    if (lastInvalidIdx !== -1) {
+        examUndoStack = examUndoStack.slice(lastInvalidIdx + 1);
+    }
+    const newSig = window.FlashcardsExam.computeDeckSignature(examCards);
+    examUndoStack.forEach((snap) => {
+        if (!snap || !snap.session) return;
+        const s = snap.session;
+        if (Array.isArray(s.retryQueue)) {
+            s.retryQueue = s.retryQueue.filter(r => r && r.cardId !== deletedCardId);
+        }
+        if (s.lastStepByCard && Object.prototype.hasOwnProperty.call(s.lastStepByCard, deletedCardId)) {
+            delete s.lastStepByCard[deletedCardId];
+        }
+        if (s.tieBreakByCard && Object.prototype.hasOwnProperty.call(s.tieBreakByCard, deletedCardId)) {
+            delete s.tieBreakByCard[deletedCardId];
+        }
+        s.deckSignature = newSig;
+    });
+}
+
+function refreshExamStudyBanner() {
+    const banner = document.getElementById('examStudyBanner');
+    if (!banner || !examSession) return;
+    banner.style.display = 'flex';
+    const retryWait = examSession.retryQueue ? examSession.retryQueue.length : 0;
+    banner.innerHTML = `
+        <span class="exam-banner-chip">맞춤 ${examSession.todayKnown} · 틀림 ${examSession.todayUnknown}</span>
+        ${retryWait > 0 ? `<span class="exam-banner-chip is-retry">재출제 대기 ${retryWait}</span>` : ''}
+        ${examSession.cramActive ? `<span class="exam-cram-chip">🔥 시험 직전</span>` : ''}
+    `;
+}
+
+function confirmDeleteExamCard() {
+    if (!window.FlashcardsExam || !pendingDeleteCardId) {
+        closeDeleteCardConfirmModal();
+        return;
+    }
+    const cardId = pendingDeleteCardId;
+    const res = window.FlashcardsExam.deleteCard(examCards, examSettings, examSession, cardId);
+    if (!res) {
+        closeDeleteCardConfirmModal();
+        return;
+    }
+
+    sanitizeExamUndoAfterDelete(cardId);
+    markExamDirty();
+    closeDeleteCardConfirmModal();
+
+    if (examCards.length === 0) {
+        examSession = null;
+        examUndoStack = [];
+        closeSearchCardsModal();
+        document.getElementById('selectionView').style.display = 'block';
+        document.getElementById('studyView').style.display = 'none';
+        document.getElementById('statsView').style.display = 'none';
+        renderExamDashboard();
+        updateStartButtonCount();
+        return;
+    }
+
+    populateSearchSubjectFilter();
+    renderExamSearchResults();
+    renderExamDashboard();
+    updateStartButtonCount();
+
+    const studyView = document.getElementById('studyView');
+    if (studyView && studyView.style.display === 'block') {
+        if (res.deletedWasCurrentItem) {
+            renderCurrentExamCard();
+        } else {
+            refreshExamStudyBanner();
+            const btnUndoEl = document.getElementById('btnUndoExam');
+            if (btnUndoEl) btnUndoEl.disabled = examUndoStack.length === 0;
+        }
+    }
+
+    const statsView = document.getElementById('statsView');
+    if (statsView && statsView.style.display === 'block') {
+        showExamStats();
+    }
 }
 
 function scrollStudyViewIntoViewIfNeeded() {
